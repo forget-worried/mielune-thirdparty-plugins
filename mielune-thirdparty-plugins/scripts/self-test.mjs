@@ -134,14 +134,18 @@ async function main() {
     }
 
     if (manifest.id === 'melune-listen-together') {
+      await panel.onAction('saveRelay', { value: 'https://relay.example.com' });
       await panel.onAction('parseLink', { value: '网易云音乐 分享：《晴天》- 周杰伦 https://music.163.com/song?id=186016' });
       await panel.onAction('playTogether', {});
       assert.ok(played.length > 0, '一起听：解析后曲目已送入播放队列');
       await panel.onAction('createRoom', {});
+      await panel.onAction('copyInvite', {});
       await panel.onAction('joinRoom', { value: 'AB1234' });
+      await panel.onAction('syncNow', {});
+      await panel.onAction('leaveRoom', {});
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('一起听：链接解析 / 匹配开播 / 房间口令闭环');
+      ok('一起听：中继建房 / 加入对齐 / 邀请口令 / 离开闭环');
     }
 
     if (manifest.id === 'melune-multi-import') {
