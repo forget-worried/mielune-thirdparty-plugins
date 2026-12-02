@@ -127,30 +127,6 @@ async function main() {
     console.log(`\n● ${dir}`);
     const { manifest, panel, played, toasts, ctx } = await runPlugin(dir);
 
-    if (manifest.id === 'melune-theme-studio') {
-      await panel.onAction('setLyricStyle', { id: 'ts-poster' });
-      await panel.onAction('setLandscape', { id: 'ts-coverflow' });
-      await panel.onAction('toggleShortcut', {});
-      await panel.onAction('pickAccent', { hex: '#FF5C8A' });
-      await panel.onAction('setCustomAccent', { value: '#14B8A6' });
-      const view = panel.render();
-      validateView(view, manifest.id);
-      ok('外观定制：歌词样式 / 横屏舞台 / 快捷胶囊 / 配色动作闭环');
-    }
-
-    if (manifest.id === 'melune-sound-effects') {
-      await panel.onAction('selectEffect', { id: 'bass' });
-      await panel.onAction('pickCustomGlyph', { glyph: '♫' });
-      await panel.onAction('pickCustomColor', { hex: '#FF5C8A' });
-      await panel.onAction('saveCustomEffect', { value: '深夜电台' });
-      await panel.onAction('selectEffect', { id: 'bass' });
-      await panel.onAction('toggleEnabled');
-      await panel.onAction('resetEffect');
-      const view = panel.render();
-      validateView(view, manifest.id);
-      ok('音效增强：预设切换 / 自定义保存 / 开关 / 重置动作闭环');
-    }
-
     if (manifest.id === 'melune-genre-radio') {
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');

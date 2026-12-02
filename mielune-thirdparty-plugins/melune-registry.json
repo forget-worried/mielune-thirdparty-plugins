@@ -3,7 +3,7 @@
   "id": "mielune-thirdparty-plugins",
   "name": "弥音 · 第三方扩展插件",
   "maintainer": "忘忧",
-  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 外观定制 / 音效增强 / 曲风电台，全部插件附带强制 SHA-256 校验。",
+  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 曲风电台 / 一起听，全部插件附带强制 SHA-256 校验。",
   "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins",
   "updatedAt": "2026-12-02",
   "plugins": [
@@ -11,7 +11,7 @@
       "protocol": "melune-ext/v1",
       "id": "melune-genre-radio",
       "name": "曲风电台",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "author": "忘忧",
       "license": "MIT",
       "category": "audio",
@@ -19,10 +19,10 @@
       "featured": true,
       "presentation": "page",
       "entrySurface": "library",
-      "tagline": "44 种心情曲风 · 白色线性图标 · 聚合曲库随机开播",
-      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配参考图风格的白色线性图标；点击频道即用本机酷狗曲库按多组关键词聚合检索、去重洗牌（上限 60 首）后送入原生播放队列自动开播。插件入口声明在资料库分类页，方便直接打开。",
+      "tagline": "44 种心情曲风 · 矢量线性图标 · 单频道至多 300 首随机开播",
+      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配统一线宽的白色矢量线性图标（内联 SVG，深色圆角底，离线可用）；点击频道即用本机酷狗曲库按多组关键词聚合检索、去重洗牌（单频道至多 300 首）后送入原生播放队列自动开播。插件入口声明在资料库分类页，方便直接打开。",
       "entry": "index.js",
-      "sha256": "e2129735017f50b258da2c8b7af1d18f2e65a561488cb11da105f8612eee8975",
+      "sha256": "098d6adcc948dc5428aeee0ebed9b3b3f500df1c540cc44a08fe1f84dc9fee11",
       "minAppVersion": "2.6.2",
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "permissions": [
@@ -91,54 +91,6 @@
         "player.control"
       ],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-multi-import/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-sound-effects",
-      "name": "音效增强",
-      "version": "0.0.6",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "audio",
-      "icon": "wave-sine",
-      "featured": true,
-      "tagline": "九款音效预设 + 自定义音效 · 图标化面板（DSP 需宿主开放）",
-      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。所有 DSP 下发与音效处理器注册均先校验权限与桥接，未开放的宿主上面板与自定义音效仍可正常使用、方案本地留存。",
-      "entry": "index.js",
-      "sha256": "db2adf0ce9e68f2e7ec14bc354404f9a6cc2aa3f5761b0a9d76021073ae56be8",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-sound-effects",
-      "permissions": [
-        "storage",
-        "ui.panel"
-      ],
-      "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-sound-effects/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-theme-studio",
-      "name": "外观定制",
-      "version": "0.0.4",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "utility",
-      "icon": "sparkles",
-      "featured": true,
-      "tagline": "歌词样式 · 横屏舞台 · 快捷胶囊实时生效 · 配色本地方案",
-      "description": "在插件面板统一定制外观：经典 / 海报 / 杂志三种歌词样式、原生舞台 / 3D 封面流 / 蜂窝马赛克三种横屏舞台、播放器快捷胶囊开关，均直接下发宿主生效；另提供精选与自定义十六进制强调色作为本地方案留存（宿主未开放全局主题色写入）。",
-      "entry": "index.js",
-      "sha256": "8f7c86e78cfb7d93732d447654377a796690702457a18cc54492060e59bfd774",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-theme-studio",
-      "permissions": [
-        "storage",
-        "ui.panel",
-        "lyric.style",
-        "landscape.stage"
-      ],
-      "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-theme-studio/index.js"
     }
   ]
 }
