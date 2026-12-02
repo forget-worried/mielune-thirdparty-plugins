@@ -1,8 +1,8 @@
-// melune-genre-radio v0.0.2 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v0.0.3 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 语言曲风频道，点选后用酷狗曲库多关键词聚合检索、去重洗牌并送入原生播放队列。
-// v0.0.2：每个频道配专属配色图标；扩大曲目池（多关键词聚合 + 去重 + 上限 60 首）；清单声明资料库入口。
+// v0.0.3：每个频道配参考图风格的白色线性图标（内联 SVG data-URI）；扩大曲目池；清单声明资料库入口。
 
-const LAST_KEY = 'radio.last.v2';
+const LAST_KEY = 'radio.last.v3';
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -10,11 +10,20 @@ const GROUPS = [
   { id: 'style', title: '曲风语言', tag: '曲风' },
 ];
 
-const GROUP_PALETTE = {
-  mood: ['#7C6CFF', '#3D8BFF', '#14B8A6', '#8B5CF6', '#0EA5E9'],
-  scene: ['#22C55E', '#14B8A6', '#F5B544', '#84CC16', '#06B6D4'],
-  style: ['#FF5C8A', '#FF8A4C', '#F5B544', '#EC4899', '#F97316'],
+// 每个频道对应的线性图标字符（渲染为白色 SVG 图标，风格对齐参考图）
+const GLYPHS = {
+  chill: '❀', emo: '☹', sleep: '☾', happy: '☺', lucky: '✦', healing: '♡',
+  romantic: '♥', buddha: '☸', night: '☾', pub: '◈', slow08: '≋', heartbreak: '♡',
+  tangping: '○', mofish: '〜',
+  fitness: '➤', shower: '◇', commute: '□', cleaning: '／', library: '▤', gaming: '✚',
+  driving: '◉', wakeup: '☀', travel: '△', seaside: '♒', rainy: '☂', kids: '♪',
+  ktv: '♬', oldies: '▣',
+  dj: '♫', douyin: '♪', edm: '≡', guofeng: '◁', cantonese: '粤', western: 'E',
+  rap: '♬', lightmusic: '♪', rock: '♮', rnb: 'R', folk: '♪', sweetvoice: '♀',
+  kpop: '한', japanese: 'あ', country: '⌂', classical: '♫',
 };
+
+const TILE_BG = 'linear-gradient(135deg, #2B2E36, #1B1D22)';
 
 const GENRES = [
   // 心情氛围
@@ -89,10 +98,13 @@ function toTrack(song) {
   };
 }
 
-function genreColor(genre, index) {
-  const palette = GROUP_PALETTE[genre.group] || GROUP_PALETTE.mood;
-  const hex = palette[index % palette.length];
-  return `linear-gradient(135deg, ${hex}, ${hex}CC)`;
+// 内联白色线性图标（SVG data-URI），无需联网图片资源
+function iconUri(glyph) {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+    `<text x="32" y="34" font-size="28" text-anchor="middle" dominant-baseline="middle" ` +
+    `fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif">${glyph}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 module.exports = defineMelunePlugin({
@@ -180,12 +192,13 @@ module.exports = defineMelunePlugin({
         ];
 
         for (const group of GROUPS) {
-          const items = GENRES.filter((g) => g.group === group.id).map((g, i) => ({
+          const items = GENRES.filter((g) => g.group === group.id).map((g) => ({
             id: `genre-${g.id}`,
             title: g.label,
             subtitle: group.tag,
             badge: lastGenreId === g.id ? '播放中' : undefined,
-            placeholderColor: genreColor(g, i),
+            coverUrl: iconUri(GLYPHS[g.id] || '♪'),
+            placeholderColor: TILE_BG,
             active: lastGenreId === g.id,
             action: 'playGenre',
             payload: { id: g.id },

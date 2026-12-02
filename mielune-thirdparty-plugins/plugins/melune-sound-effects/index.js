@@ -1,8 +1,8 @@
-// melune-sound-effects v0.0.2 — 音效增强台 (melune-ext/v1)
+// melune-sound-effects v0.0.3 — 音效增强台 (melune-ext/v1)
 // 九款内置音效预设 + 自定义音效；注册宿主音频效果处理器，经 DSP 通道作用于当前播放。
-// v0.0.2：预设配专属配色图标；支持命名 / 选图标保存自定义音效；接入 registerAudioEffect 与 setVocalRemoval 真实下发。
+// v0.0.3：切歌后自动重新下发 DSP；状态字段对齐宿主音效面板契约；预设 / 自定义音效均可在播放页音效面板切换。
 
-const CONFIG_KEY = 'effects.config.v2';
+const CONFIG_KEY = 'effects.config.v3';
 
 const BAND_LABELS = ['60Hz', '150Hz', '400Hz', '1kHz', '3kHz', '8kHz'];
 
@@ -210,6 +210,11 @@ module.exports = defineMelunePlugin({
     }
 
     applyDsp();
+
+    // 切歌后重新下发当前音效，避免新曲目回到宿主默认曲线
+    if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
+      ctx.player.onTrackChange(() => applyDsp());
+    }
 
     ctx.registerPanel({
       getBadge() {

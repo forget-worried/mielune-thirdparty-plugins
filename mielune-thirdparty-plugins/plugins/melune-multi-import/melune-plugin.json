@@ -3,7 +3,7 @@
   "id": "melune-multi-import",
   "name": "全源导入",
   "version": "0.0.4",
-  "author": "HHX（匹配引擎改编自 xhd2005/melune-plugins，MIT）",
+  "author": "忘忧（匹配引擎改编自 xhd2005/melune-plugins，MIT）",
   "license": "MIT",
   "category": "utility",
   "icon": "playlist-add",

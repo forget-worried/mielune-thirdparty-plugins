@@ -75,7 +75,7 @@ const registry = {
   protocol: 'melune-registry/v1',
   id: config.registryId || 'my-melune-plugins',
   name: config.registryName || '我的弥音扩展源',
-  maintainer: config.maintainer || 'HHX',
+  maintainer: config.maintainer || '忘忧',
   description: '面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 外观定制 / 音效增强 / 曲风电台，全部插件附带强制 SHA-256 校验。',
   homepage: TREE_BASE,
   updatedAt: new Date().toISOString().slice(0, 10),
