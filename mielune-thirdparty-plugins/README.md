@@ -94,12 +94,10 @@
 2. 在 **扩展源与安全设置** 输入框粘贴本源 HTTPS 索引地址，点 **导入**：
 
    ```
-   https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/melune-registry.json
+   https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/melune-registry.json
    ```
 
-   也支持另外两种写法：
-   - 仓库地址：`https://github.com/forget-worried/mielune-thirdparty-plugins`（自动展开为 main 分支索引）
-   - 简写：`forget-worried/mielune-thirdparty-plugins`
+   > 本仓库插件源位于子目录 `mielune-thirdparty-plugins/` 下，请使用上面的索引直链；仓库地址 / 简写仅在插件源置于仓库根目录时可自动展开。
 3. 索引同步后，四款插件会一并出现在列表中；审阅权限与 SHA-256 指纹后逐个 / 批量安装即可。
 
 ### 一键深链拉起安装
@@ -107,20 +105,20 @@
 - 分享整个扩展源：
 
   ```
-  melune://ext/registry?url=https%3A%2F%2Fraw.githubusercontent.com%2Fforget-worried%2Fmielune-thirdparty-plugins%2Fmain%2Fmelune-registry.json
+  melune://ext/registry?url=https%3A%2F%2Fraw.githubusercontent.com%2Fforget-worried%2Fmielune-thirdparty-plugins%2Fmain%2Fmielune-thirdparty-plugins%2Fmelune-registry.json
   ```
 
 - 分享单款扩展（示例：曲风电台）：
 
   ```
-  melune://ext/install?id=melune-genre-radio&registry=https%3A%2F%2Fraw.githubusercontent.com%2Fforget-worried%2Fmielune-thirdparty-plugins%2Fmain%2Fmelune-registry.json
+  melune://ext/install?id=melune-genre-radio&registry=https%3A%2F%2Fraw.githubusercontent.com%2Fforget-worried%2Fmielune-thirdparty-plugins%2Fmain%2Fmielune-thirdparty-plugins%2Fmelune-registry.json
   ```
 
 > 索引与插件代码都必须走 **HTTPS**（明文 HTTP / `file://` 会被宿主拒绝）。除 GitHub Raw 外，Gitee Raw、自有静态 HTTPS 托管均可作为源地址。
 
 ## 发布到你自己的 GitHub 仓库
 
-1. 编辑 `source-config.json`：把 `owner` 改成你的 GitHub 用户名，`repo` 改成仓库名（`sourceDir` 留空表示仓库根目录即插件源）。
+1. 编辑 `source-config.json`：把 `owner` 改成你的 GitHub 用户名、`repo` 改成仓库名；`sourceDir` 为插件源在仓库内的子目录（置于根目录留空，本子目录发布填 `mielune-thirdparty-plugins`）。
 2. 本地构建索引并写入 SHA-256：
 
    ```bash
