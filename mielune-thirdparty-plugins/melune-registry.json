@@ -4,7 +4,7 @@
   "name": "弥音 · 第三方扩展插件",
   "maintainer": "HHX",
   "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 外观定制 / 音效增强 / 曲风电台，全部插件附带强制 SHA-256 校验。",
-  "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main",
+  "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins",
   "updatedAt": "2026-12-02",
   "plugins": [
     {
@@ -22,7 +22,7 @@
       "entry": "index.js",
       "sha256": "58eeda7563ae66617784fea111c781780b6c610c5e7bc6528cb214bb127b85f2",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-genre-radio",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "permissions": [
         "storage",
         "ui.panel",
@@ -31,7 +31,7 @@
       "hostPermissions": [
         "player.control"
       ],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-genre-radio/index.js"
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js"
     },
     {
       "protocol": "melune-ext/v1",
@@ -48,7 +48,7 @@
       "entry": "index.js",
       "sha256": "e5fd533ce642670436b81c554fca2ea42ae84ab2dbc8ce51626d7cd12ec4d391",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-multi-import",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-multi-import",
       "permissions": [
         "storage",
         "network",
@@ -59,7 +59,7 @@
         "kugou.playlist",
         "player.control"
       ],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-multi-import/index.js"
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-multi-import/index.js"
     },
     {
       "protocol": "melune-ext/v1",
@@ -76,13 +76,13 @@
       "entry": "index.js",
       "sha256": "a81b3cfda06d477941192e9ede66372f756b6b139c37b4025adc121054dde99c",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-sound-effects",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-sound-effects",
       "permissions": [
         "storage",
         "ui.panel"
       ],
       "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-sound-effects/index.js"
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-sound-effects/index.js"
     },
     {
       "protocol": "melune-ext/v1",
@@ -99,13 +99,13 @@
       "entry": "index.js",
       "sha256": "a4f23954884214872e87fdf63506ca121cd8dc60bf2d6edae0fe519cccdf0aa3",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-theme-studio",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-theme-studio",
       "permissions": [
         "storage",
         "ui.panel"
       ],
       "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-theme-studio/index.js"
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-theme-studio/index.js"
     }
   ]
 }
