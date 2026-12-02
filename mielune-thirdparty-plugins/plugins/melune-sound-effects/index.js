@@ -1,8 +1,9 @@
-// melune-sound-effects v0.0.3 — 音效增强台 (melune-ext/v1)
-// 九款内置音效预设 + 自定义音效；注册宿主音频效果处理器，经 DSP 通道作用于当前播放。
-// v0.0.3：切歌后自动重新下发 DSP；状态字段对齐宿主音效面板契约；预设 / 自定义音效均可在播放页音效面板切换。
+// melune-sound-effects v0.0.4 — 音效增强台 (melune-ext/v1)
+// 九款内置音效预设（专属线性图标）+ 自定义音效；注册宿主音频效果处理器，经 DSP 通道作用于当前播放。
+// v0.0.4：预设/自定义音效均以 SVG 图标渲染；注册宿主音效处理器使其出现在播放页/偏好音效面板；
+//         选中即下发 DSP，切歌后自动重发；自定义音效可命名、选图标、选配色并保存/删除。
 
-const CONFIG_KEY = 'effects.config.v3';
+const CONFIG_KEY = 'effects.config.v4';
 
 const BAND_LABELS = ['60Hz', '150Hz', '400Hz', '1kHz', '3kHz', '8kHz'];
 
@@ -13,7 +14,8 @@ const BUILTIN_EFFECTS = [
     desc: '跟随曲风智能适配',
     tag: '自适应',
     glyph: '✦',
-    gradient: 'linear-gradient(135deg, #7C6CFF, #5A48E8)',
+    from: '#7C6CFF',
+    to: '#5A48E8',
     bands: [0, 0, 0, 0, 0, 0],
     dsp: { bassBoostDb: 0, strength: 0.5, lowCutHz: 0, highCutHz: 0 },
   },
@@ -23,9 +25,10 @@ const BUILTIN_EFFECTS = [
     desc: '多角度超大声场',
     tag: '环绕',
     glyph: '◎',
-    gradient: 'linear-gradient(135deg, #3D8BFF, #1F6FE0)',
+    from: '#3D8BFF',
+    to: '#1F6FE0',
     bands: [2, 1, 0, 1, 2, 3],
-    dsp: { bassBoostDb: 2, strength: 0.6, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 2, strength: 0.6, lowCutHz: 80, highCutHz: 8000 },
   },
   {
     id: 'bass',
@@ -33,9 +36,10 @@ const BUILTIN_EFFECTS = [
     desc: '澎湃低音带来更多震撼',
     tag: '低音',
     glyph: '◉',
-    gradient: 'linear-gradient(135deg, #FF5C8A, #E83E72)',
+    from: '#FF5C8A',
+    to: '#E83E72',
     bands: [6, 4, 1, 0, -1, -1],
-    dsp: { bassBoostDb: 6, strength: 0.7, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 6, strength: 0.7, lowCutHz: 120, highCutHz: 0 },
   },
   {
     id: 'vocal',
@@ -43,9 +47,10 @@ const BUILTIN_EFFECTS = [
     desc: '更具穿透力的人声体验',
     tag: '人声',
     glyph: '♫',
-    gradient: 'linear-gradient(135deg, #22C55E, #16A34A)',
+    from: '#22C55E',
+    to: '#16A34A',
     bands: [-2, -1, 1, 3, 4, 2],
-    dsp: { bassBoostDb: 0, strength: 0.6, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 0, strength: 0.6, lowCutHz: 0, highCutHz: 9000 },
   },
   {
     id: 'sound3d',
@@ -53,9 +58,10 @@ const BUILTIN_EFFECTS = [
     desc: '足不出户享受现场',
     tag: '空间',
     glyph: '✧',
-    gradient: 'linear-gradient(135deg, #14B8A6, #0E9486)',
+    from: '#14B8A6',
+    to: '#0E9486',
     bands: [3, 2, 1, 2, 3, 2],
-    dsp: { bassBoostDb: 2, strength: 0.65, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 2, strength: 0.65, lowCutHz: 80, highCutHz: 8000 },
   },
   {
     id: 'hifi',
@@ -63,9 +69,10 @@ const BUILTIN_EFFECTS = [
     desc: '亲临最high音乐现场',
     tag: '现场',
     glyph: '♪',
-    gradient: 'linear-gradient(135deg, #F5B544, #E09A1F)',
+    from: '#F5B544',
+    to: '#E09A1F',
     bands: [2, 1, 1, 0, 1, 2],
-    dsp: { bassBoostDb: 1, strength: 0.55, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 1, strength: 0.55, lowCutHz: 0, highCutHz: 8500 },
   },
   {
     id: 'edm',
@@ -73,9 +80,10 @@ const BUILTIN_EFFECTS = [
     desc: '独具一格电子音乐风格',
     tag: '电音',
     glyph: '✹',
-    gradient: 'linear-gradient(135deg, #FF8A4C, #F26A24)',
+    from: '#FF8A4C',
+    to: '#F26A24',
     bands: [5, 3, 2, 1, 3, 4],
-    dsp: { bassBoostDb: 4, strength: 0.7, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 4, strength: 0.7, lowCutHz: 90, highCutHz: 0 },
   },
   {
     id: 'rock',
@@ -83,9 +91,10 @@ const BUILTIN_EFFECTS = [
     desc: '再现饱含激情音乐节奏',
     tag: '摇滚',
     glyph: '❋',
-    gradient: 'linear-gradient(135deg, #64748B, #475569)',
+    from: '#64748B',
+    to: '#475569',
     bands: [4, 3, 1, 2, 3, 1],
-    dsp: { bassBoostDb: 3, strength: 0.65, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 3, strength: 0.65, lowCutHz: 100, highCutHz: 0 },
   },
   {
     id: 'vinyl',
@@ -93,21 +102,22 @@ const BUILTIN_EFFECTS = [
     desc: '复古怀旧年代感',
     tag: '怀旧',
     glyph: '☾',
-    gradient: 'linear-gradient(135deg, #8B6F47, #6B5433)',
+    from: '#8B6F47',
+    to: '#6B5433',
     bands: [3, 2, 1, -1, -2, -4],
-    dsp: { bassBoostDb: 2, strength: 0.4, lowCutHz: 0, highCutHz: 0 },
+    dsp: { bassBoostDb: 2, strength: 0.4, lowCutHz: 0, highCutHz: 5000 },
   },
 ];
 
 const CUSTOM_GLYPHS = ['✦', '☾', '❀', '✹', '♥', '♫', '☁', '☀', '♪', '◎', '✧', '❋'];
 
 const CUSTOM_COLORS = [
-  { hex: '#7C6CFF', gradient: 'linear-gradient(135deg, #7C6CFF, #5A48E8)' },
-  { hex: '#3D8BFF', gradient: 'linear-gradient(135deg, #3D8BFF, #1F6FE0)' },
-  { hex: '#22C55E', gradient: 'linear-gradient(135deg, #22C55E, #16A34A)' },
-  { hex: '#FF8A4C', gradient: 'linear-gradient(135deg, #FF8A4C, #F26A24)' },
-  { hex: '#FF5C8A', gradient: 'linear-gradient(135deg, #FF5C8A, #E83E72)' },
-  { hex: '#14B8A6', gradient: 'linear-gradient(135deg, #14B8A6, #0E9486)' },
+  { hex: '#7C6CFF', from: '#7C6CFF', to: '#5A48E8' },
+  { hex: '#3D8BFF', from: '#3D8BFF', to: '#1F6FE0' },
+  { hex: '#22C55E', from: '#22C55E', to: '#16A34A' },
+  { hex: '#FF8A4C', from: '#FF8A4C', to: '#F26A24' },
+  { hex: '#FF5C8A', from: '#FF5C8A', to: '#E83E72' },
+  { hex: '#14B8A6', from: '#14B8A6', to: '#0E9486' },
 ];
 
 const DEFAULTS = { activeId: 'smart', enabled: true, strength: 0.6, customEffects: [] };
@@ -121,6 +131,23 @@ function clampStrength(v) {
 function formatGain(gain) {
   const n = Number(gain) || 0;
   return `${n > 0 ? '+' : ''}${n}dB`;
+}
+
+function gradientOf(from, to) {
+  return `linear-gradient(135deg, ${from}, ${to})`;
+}
+
+// 内联 SVG 线性图标：渐变底 + 白色字符，离线可用，无需联网图片资源
+function iconUri(glyph, from, to) {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/>` +
+    `</linearGradient></defs>` +
+    `<rect width="64" height="64" rx="14" fill="url(#g)"/>` +
+    `<text x="32" y="34" font-size="28" text-anchor="middle" dominant-baseline="middle" ` +
+    `fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif">${glyph}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 module.exports = defineMelunePlugin({
@@ -149,17 +176,17 @@ module.exports = defineMelunePlugin({
       ctx.ui.refreshPanel();
     }
 
-    // 经宿主 DSP 通道把当前音效作用于播放（接口不存在时静默保留本地方案）。
+    // 经宿主 DSP 通道把当前音效作用于播放（接口不存在或未授权时静默保留本地方案）。
     function applyDsp() {
       try {
         if (!ctx.audio || typeof ctx.audio.setVocalRemoval !== 'function') return;
         if (!cfg.enabled) {
-          ctx.audio.setVocalRemoval({ enabled: false });
+          void ctx.audio.setVocalRemoval({ enabled: false });
           return;
         }
         const effect = currentEffect();
         const dsp = effect.dsp || {};
-        ctx.audio.setVocalRemoval({
+        void ctx.audio.setVocalRemoval({
           enabled: true,
           strength: clampStrength(cfg.strength ?? dsp.strength ?? 0.6),
           lowCutHz: dsp.lowCutHz || 0,
@@ -197,7 +224,9 @@ module.exports = defineMelunePlugin({
           void save({ enabled: mode !== 'off' });
         },
         setEffect(effectId) {
-          if (allEffects().some((e) => e.id === String(effectId))) void save({ activeId: String(effectId), enabled: true });
+          if (allEffects().some((e) => e.id === String(effectId))) {
+            void save({ activeId: String(effectId), enabled: true });
+          }
         },
         setStrength(v) {
           void save({ strength: clampStrength(v) });
@@ -229,7 +258,8 @@ module.exports = defineMelunePlugin({
           title: e.name,
           subtitle: e.tag,
           badge: cfg.enabled && cfg.activeId === e.id ? '已选' : undefined,
-          placeholderColor: e.gradient,
+          coverUrl: iconUri(e.glyph, e.from, e.to),
+          placeholderColor: gradientOf(e.from, e.to),
           action: 'selectEffect',
           payload: { id: e.id },
         }));
@@ -238,7 +268,8 @@ module.exports = defineMelunePlugin({
           title: e.name,
           subtitle: '我的音效',
           badge: cfg.enabled && cfg.activeId === e.id ? '已选' : undefined,
-          placeholderColor: e.gradient || `linear-gradient(135deg, ${e.color}, ${e.color})`,
+          coverUrl: iconUri(e.glyph, e.from, e.to),
+          placeholderColor: gradientOf(e.from, e.to),
           action: 'selectEffect',
           payload: { id: e.id },
           secondaryAction: { label: '删除', action: 'deleteCustom', payload: { id: e.id } },
@@ -348,7 +379,7 @@ module.exports = defineMelunePlugin({
                     {
                       type: 'notice',
                       tone: 'info',
-                      text: '选中的音效会通过宿主 DSP 通道作用于当前播放；在播放页 / 偏好设置的音效面板中可看到本插件当前音效并切换。旧版宿主未开放 DSP 接口时，选择仅保存在隔离沙箱。',
+                      text: '选中的音效会通过宿主 DSP 通道作用于当前播放，并出现在播放页 / 偏好设置的音效面板中，可在那里切换开关与强度；切歌后自动重新下发。旧版宿主未开放 DSP 接口时，选择仅保存在隔离沙箱。',
                     },
                     {
                       type: 'button-row',
@@ -400,8 +431,9 @@ module.exports = defineMelunePlugin({
             id: `custom-${Date.now()}`,
             name: name.slice(0, 12),
             glyph: draft.glyph,
+            from: palette.from,
+            to: palette.to,
             color: palette.hex,
-            gradient: palette.gradient,
             bands: [0, 0, 0, 0, 0, 0],
             dsp: { bassBoostDb: 2, strength: 0.6, lowCutHz: 0, highCutHz: 0 },
           };
