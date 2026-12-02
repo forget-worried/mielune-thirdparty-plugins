@@ -1,0 +1,111 @@
+{
+  "protocol": "melune-registry/v1",
+  "id": "mielune-thirdparty-plugins",
+  "name": "弥音 · 第三方扩展插件",
+  "maintainer": "HHX",
+  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 外观定制 / 音效增强 / 曲风电台，全部插件附带强制 SHA-256 校验。",
+  "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main",
+  "updatedAt": "2026-12-02",
+  "plugins": [
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-genre-radio",
+      "name": "曲风电台",
+      "version": "0.0.1",
+      "author": "HHX",
+      "license": "MIT",
+      "category": "audio",
+      "icon": "layout-grid",
+      "featured": true,
+      "tagline": "44 种心情曲风 · 点选即随机匹配开播",
+      "description": "按心情与场景划分 44 个曲风频道：DJ / 电音 / 说唱 / 摇滚 / 国风 / 民谣 / 粤语 / 欧美 / K-pop / 日语 / 助眠 / 健身 / 通勤 / 失恋等；点击频道即用酷狗曲库随机检索对应曲目并送入原生播放队列，自动洗牌开播。",
+      "entry": "index.js",
+      "sha256": "58eeda7563ae66617784fea111c781780b6c610c5e7bc6528cb214bb127b85f2",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-genre-radio",
+      "permissions": [
+        "storage",
+        "ui.panel",
+        "kugou.api"
+      ],
+      "hostPermissions": [
+        "player.control"
+      ],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-genre-radio/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-multi-import",
+      "name": "全源导入",
+      "version": "0.0.3",
+      "author": "HHX（匹配引擎改编自 xhd2005/melune-plugins，MIT）",
+      "license": "MIT",
+      "category": "utility",
+      "icon": "playlist-add",
+      "featured": true,
+      "tagline": "9 平台专属标识 · 歌单一键迁入 · 整串 Cookie 粘贴即登录",
+      "description": "登录网易云 / QQ 音乐 / 汽水音乐 / Apple Music 账号自动列出全部歌单点选迁入；酷狗账号歌单哈希级无损直拷；酷我 / 波点 / 咪咕粘贴歌单链接全量导入；番茄音乐文本导入。九大平台各配专属品牌标识，面板一眼分辨来源。手机端友好：复制整串 Cookie 直接粘贴，插件自动识别平台并拆出 MUSIC_U / uin+qm_keyst / sessionid / media-user-token，无需电脑与开发者工具。请求由本机直连各平台官方域名（music.163.com、y.qq.com、api.qishui.com、music.apple.com、amp-api.music.apple.com、kugou.com、mobilecdn.kugou.com、nplserver.kuwo.cn、h5app.kuwo.cn、app.c.nf.migu.cn），Cookie 仅存插件隔离沙箱，4 路并发匹配 + 断点续传 + 超限自动分卷。",
+      "entry": "index.js",
+      "sha256": "e5fd533ce642670436b81c554fca2ea42ae84ab2dbc8ce51626d7cd12ec4d391",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-multi-import",
+      "permissions": [
+        "storage",
+        "network",
+        "kugou.api",
+        "ui.panel"
+      ],
+      "hostPermissions": [
+        "kugou.playlist",
+        "player.control"
+      ],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-multi-import/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-sound-effects",
+      "name": "音效增强",
+      "version": "0.0.1",
+      "author": "HHX",
+      "license": "MIT",
+      "category": "audio",
+      "icon": "wave-sine",
+      "featured": true,
+      "tagline": "九种沉浸音效预设 · 环绕 / 低音 / 人声 / 现场一键切换",
+      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款预设；每款附带六段均衡曲线建议，选中后保存在插件隔离沙箱，宿主开放 DSP 均衡接口时即时下发。",
+      "entry": "index.js",
+      "sha256": "a81b3cfda06d477941192e9ede66372f756b6b139c37b4025adc121054dde99c",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-sound-effects",
+      "permissions": [
+        "storage",
+        "ui.panel"
+      ],
+      "hostPermissions": [],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-sound-effects/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-theme-studio",
+      "name": "外观定制",
+      "version": "0.0.1",
+      "author": "HHX",
+      "license": "MIT",
+      "category": "utility",
+      "icon": "sparkles",
+      "featured": true,
+      "tagline": "外观模式 · 账号头像 · 强调色与自定义配色一站定制",
+      "description": "在插件面板内统一定制弥音外观：跟随系统 / 浅色 / 深色三档外观模式，八款精选强调色与自定义十六进制配色，八款专属头像标识任选；方案保存在插件隔离沙箱，宿主开放对应外观接口时即时下发，未开放时作为本地外观方案留存。",
+      "entry": "index.js",
+      "sha256": "a4f23954884214872e87fdf63506ca121cd8dc60bf2d6edae0fe519cccdf0aa3",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-theme-studio",
+      "permissions": [
+        "storage",
+        "ui.panel"
+      ],
+      "hostPermissions": [],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/plugins/melune-theme-studio/index.js"
+    }
+  ]
+}

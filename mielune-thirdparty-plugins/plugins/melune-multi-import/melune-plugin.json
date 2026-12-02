@@ -1,0 +1,27 @@
+{
+  "protocol": "melune-ext/v1",
+  "id": "melune-multi-import",
+  "name": "全源导入",
+  "version": "0.0.3",
+  "author": "HHX（匹配引擎改编自 xhd2005/melune-plugins，MIT）",
+  "license": "MIT",
+  "category": "utility",
+  "icon": "playlist-add",
+  "featured": true,
+  "tagline": "9 平台专属标识 · 歌单一键迁入 · 整串 Cookie 粘贴即登录",
+  "description": "登录网易云 / QQ 音乐 / 汽水音乐 / Apple Music 账号自动列出全部歌单点选迁入；酷狗账号歌单哈希级无损直拷；酷我 / 波点 / 咪咕粘贴歌单链接全量导入；番茄音乐文本导入。九大平台各配专属品牌标识，面板一眼分辨来源。手机端友好：复制整串 Cookie 直接粘贴，插件自动识别平台并拆出 MUSIC_U / uin+qm_keyst / sessionid / media-user-token，无需电脑与开发者工具。请求由本机直连各平台官方域名（music.163.com、y.qq.com、api.qishui.com、music.apple.com、amp-api.music.apple.com、kugou.com、mobilecdn.kugou.com、nplserver.kuwo.cn、h5app.kuwo.cn、app.c.nf.migu.cn），Cookie 仅存插件隔离沙箱，4 路并发匹配 + 断点续传 + 超限自动分卷。",
+  "entry": "index.js",
+  "sha256": "e5fd533ce642670436b81c554fca2ea42ae84ab2dbc8ce51626d7cd12ec4d391",
+  "minAppVersion": "2.6.2",
+  "homepage": "",
+  "permissions": [
+    "storage",
+    "network",
+    "kugou.api",
+    "ui.panel"
+  ],
+  "hostPermissions": [
+    "kugou.playlist",
+    "player.control"
+  ]
+}
