@@ -136,8 +136,9 @@ async function main() {
     if (manifest.id === 'melune-listen-together') {
       await panel.onAction('saveRelay', { value: 'https://relay.example.com' });
       await panel.onAction('parseLink', { value: '网易云音乐 分享：《晴天》- 周杰伦 https://music.163.com/song?id=186016' });
+      assert.ok(played.length > 0, '一起听：粘贴链接后自动匹配送入播放队列');
+      await panel.onAction('playCandidate', { hash: '' });
       await panel.onAction('playTogether', {});
-      assert.ok(played.length > 0, '一起听：解析后曲目已送入播放队列');
       await panel.onAction('createRoom', {});
       await panel.onAction('copyInvite', {});
       await panel.onAction('joinRoom', { value: 'AB1234' });
@@ -145,7 +146,7 @@ async function main() {
       await panel.onAction('leaveRoom', {});
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('一起听：中继建房 / 加入对齐 / 邀请口令 / 离开闭环');
+      ok('一起听：粘贴直达 / 候选点选 / 中继建房加入 / 邀请离开闭环');
     }
 
     if (manifest.id === 'melune-multi-import') {

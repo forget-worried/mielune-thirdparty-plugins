@@ -1,17 +1,18 @@
-// melune-listen-together v0.0.2 — 一起听（自建中继房间）(melune-ext/v1)
-// 粘贴各音乐平台的一起看 / 分享链接或文案，识别平台与曲目关键词，本机曲库匹配同名曲目开播。
-// 自建中继房间：房主把「当前曲目 + 播放/暂停」推到自建 HTTP 中继，客人轮询对齐同一首并镜像播放/暂停。
-// 边界：宿主插件沙箱不暴露播放进度读取与拖动接口，因此只能对齐曲目与播放/暂停状态，无法逐句锁定进度；
+// melune-listen-together v0.0.3 — 一起听（自建中继房间 · 直达同曲匹配）(melune-ext/v1)
+// 粘贴各音乐平台的一起看 / 分享链接或文案：自动去噪、拆分歌名与歌手，联合检索打分，
+// 粘贴即匹配同一首开播；候选曲目可手动点选。配合自建 HTTP 中继跨端对齐曲目与播放/暂停。
+// 边界：宿主插件沙箱不暴露播放进度读取与拖动接口，只能对齐曲目与播放/暂停，无法逐句锁定进度；
 //       中继地址需自行部署（参考 scripts/relay-server.mjs），未配置时退化为离线邀请口令对齐。
 
-const CONFIG_KEY = 'together.config.v2';
+const CONFIG_KEY = 'together.config.v3';
 const TOKEN_PREFIX = 'melune-together.';
 const POLL_INTERVAL_MS = 5000;
+const MAX_CANDIDATES = 8;
 
 const PLATFORMS = [
   { id: 'netease', label: '网易云', color: '#C20C0C', match: /music\.163\.com|163cn\.tv/i },
-  { id: 'qq', label: 'QQ音乐', color: '#31C27C', match: /y\.qq\.com|c\.y\.qq|u\.y\.qq/i },
-  { id: 'qishui', label: '汽水音乐', color: '#1D6FF2', match: /qishui|music\.douyin\.com/i },
+  { id: 'qq', label: 'QQ音乐', color: '#31C27C', match: /y\.qq\.com|c\.y\.qq|u\.y\.qq|qq\.com/i },
+  { id: 'qishui', label: '汽水音乐', color: '#1D6FF2', match: /qishui|music\.douyin\.com|douyin\.com\/music/i },
   { id: 'apple', label: 'Apple', color: '#FA243C', match: /music\.apple\.com|apple\.com\/music/i },
   { id: 'kugou', label: '酷狗', color: '#2B6CE5', match: /kugou\.com|kugou/i },
   { id: 'kuwo', label: '酷我', color: '#FFB017', match: /kuwo\.cn/i },
@@ -30,6 +31,7 @@ const DEFAULTS = {
   lastArtist: '',
   lastId: '',
   lastTrack: null,
+  candidates: [],
   remoteTitle: '',
   remoteArtist: '',
   remoteHash: '',
@@ -37,6 +39,9 @@ const DEFAULTS = {
   remoteTs: 0,
   remoteFrom: '',
 };
+
+const NOISE_RE = /(网易云音乐|QQ音乐|汽水音乐|Apple\s*Music|苹果音乐|酷狗音乐|酷我音乐|波点音乐|咪咕音乐|番茄音乐|一起来听|一起看|分享歌曲|分享[：:]?|歌曲|复制这条信息[，,]?|复制口令[，,]?|打开(我|网易云|QQ|汽水|酷狗|酷我|咪咕|番茄)?|来听这首|来听|快来听听?|这首|点击链接|https?:\/\/\S+|@\S+)/gi;
+const VERSION_WORDS = /live|现场|演唱会|伴奏|翻唱|cover|remix|dj版|纯音乐|钢琴版|吉他版|小提琴|古筝|民乐|official|mv|铃声|加速版|降速版|demo|小样|管弦乐|舞曲版/i;
 
 function platformById(id) {
   return PLATFORMS.find((p) => p.id === id);
@@ -51,8 +56,8 @@ function detectPlatform(text) {
 
 function extractId(text) {
   const patterns = [
-    /[?&](?:song|songid|id|disstid|playlistId|collection|hash)=([A-Za-z0-9_/-]+)/i,
-    /\/(?:song|playlist|album|songlist|playlist_detail)\/([A-Za-z0-9_/-]+)/i,
+    /[?&](?:song|songid|song_id|id|mid|musicid|music_id|hash|disstid|playlistId|collection|album|albumId)=([A-Za-z0-9_/-]+)/i,
+    /\/(?:song|songDetail|songdetail|play_detail|playlist|playlist_detail|album|songlist|music)\/([A-Za-z0-9_/-]+)/i,
     /\b(\d{6,})\b/,
   ];
   for (const re of patterns) {
@@ -63,24 +68,35 @@ function extractId(text) {
 }
 
 function splitTitleArtist(cleaned) {
-  const dash = cleaned.split(/[-—–|]/);
-  const title = (dash[0] || '').trim();
-  const artist = (dash[1] || '').trim();
+  const parts = cleaned.split(/[-—–|·，,、]/);
+  const title = (parts[0] || '').trim();
+  const artist = (parts[1] || '').trim();
   return { title, artist };
 }
 
+function escapeReg(s) { return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
 function extractTitleArtist(text) {
   const quoted = text.match(/《([^》]+)》/) || text.match(/“([^”]+)”/) || text.match(/「([^」]+)」/);
-  if (quoted && quoted[1]) {
-    const { title, artist } = splitTitleArtist(quoted[1]);
-    return { title, artist };
-  }
   const cleaned = text
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/[【】\[\]()（）]/g, ' ')
+    .replace(/[《》“”「」【】\[\]()（）]/g, ' ')
+    .replace(NOISE_RE, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
-  if (!cleaned) return { title: '', artist: '' };
-  const { title, artist } = splitTitleArtist(cleaned);
+  let title = '', artist = '';
+  if (quoted && quoted[1]) {
+    const sp = splitTitleArtist(quoted[1]);
+    title = sp.title; artist = sp.artist;
+    if (!artist && cleaned) {
+      const rest = cleaned.replace(new RegExp(escapeReg(title), 'g'), ' ').replace(NOISE_RE, ' ').trim();
+      if (rest && !/^[A-Za-z0-9_/.-]+$/.test(rest)) artist = rest;
+    }
+  } else {
+    if (!cleaned) return { title: '', artist: '' };
+    const sp = splitTitleArtist(cleaned);
+    title = sp.title; artist = sp.artist;
+  }
   if (title.length > 30 || /^[A-Za-z0-9_/.-]+$/.test(title)) return { title: '', artist: '' };
   return { title, artist };
 }
@@ -123,20 +139,38 @@ function norm(s) {
   return String(s || '').toLowerCase().replace(/[\s\-_·,，.。!！?？'’'"“”()（）]/g, '');
 }
 
+// 去掉括号标注后再做核心名比较（括号内常是版本 / 专辑 / 现场标注）
+function coreName(s) {
+  return norm(String(s || '').replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]|【[^】]*】/g, ''));
+}
+
+function artistNames(song) {
+  const names = [];
+  if (song.artist) names.push(...String(song.artist).split(/[\/、,，&]/));
+  if (Array.isArray(song.artists)) {
+    for (const a of song.artists) if (a && a.name) names.push(a.name);
+  }
+  return names.map((n) => n.trim()).filter(Boolean);
+}
+
 function scoreTrack(song, title, artist) {
-  const t = norm(song.title);
-  const a = norm(song.artist);
-  const nt = norm(title);
-  const na = norm(artist);
+  const t = coreName(song.title);
+  const a = artistNames(song).map(coreName).join(' ');
+  const nt = coreName(title);
+  const na = coreName(artist);
   let sc = 0;
   if (nt) {
-    if (t === nt) sc += 10;
-    else if (t.includes(nt) || nt.includes(t)) sc += 6;
+    if (t === nt) sc += 12;
+    else if (t.includes(nt) || nt.includes(t)) sc += 7;
   }
   if (na) {
-    if (a === na) sc += 6;
-    else if (a.includes(na) || na.includes(a)) sc += 3;
+    if (a === na) sc += 8;
+    else if (a.includes(na) || na.includes(a)) sc += 4;
   }
+  // 版本惩罚：目标是原唱时，避开 live / 伴奏 / 翻唱 / remix 等版本
+  const blob = `${song.title || ''} ${song.artist || ''}`.toLowerCase();
+  if (VERSION_WORDS.test(blob) && !VERSION_WORDS.test(String(title || ''))) sc -= 4;
+  if (song.isGray) sc -= 2;
   return sc;
 }
 
@@ -152,6 +186,14 @@ function toTrack(song) {
     duration: Number(song.duration || song.durationSec || 0),
     coverUrl: String(song.coverUrl || ''),
   };
+}
+
+function fmtDur(sec) {
+  const n = Number(sec) || 0;
+  if (!n) return '';
+  const m = Math.floor(n / 60);
+  const s = Math.round(n % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 function makeRoomCode() {
@@ -262,10 +304,10 @@ module.exports = defineMelunePlugin({
     function sameTrack(a, b) {
       if (!a || !b) return false;
       if (a.hash && b.hash && String(a.hash) === String(b.hash)) return true;
-      return norm(a.title) && norm(a.title) === norm(b.title) && (!norm(a.artist) || !norm(b.artist) || norm(a.artist) === norm(b.artist));
+      return coreName(a.title) && coreName(a.title) === coreName(b.title) && (!coreName(a.artist) || !coreName(b.artist) || coreName(a.artist) === coreName(b.artist));
     }
 
-    // 联合检索 + 打分，返回 [最佳曲目, 其余候选]；优先命中指定 hash
+    // 联合检索 + 打分排序，返回最佳曲目、其余候选与弱匹配标记
     async function resolveTracks(title, artist, preferHash) {
       if (!ctx.kugou || typeof ctx.kugou.searchSongs !== 'function') return null;
       const queries = [...new Set([
@@ -274,28 +316,33 @@ module.exports = defineMelunePlugin({
         artist && title ? `${artist} ${title}` : '',
       ].filter(Boolean))];
       const pool = new Map();
-      let best = null;
       for (const q of queries) {
         try {
-          const res = await ctx.kugou.searchSongs(q, 1, 12);
+          const res = await ctx.kugou.searchSongs(q, 1, 15);
           const songs = res && Array.isArray(res.songs) ? res.songs : [];
           for (const s of songs) {
             const t = toTrack(s);
             const key = t.hash || t.title;
             if (!key || pool.has(key)) continue;
-            pool.set(key, t);
             const sc = scoreTrack(t, title, artist) + (preferHash && t.hash && t.hash === preferHash ? 20 : 0);
-            if (!best || sc > best.sc) best = { t, sc };
+            pool.set(key, { ...t, score: sc });
           }
         } catch (err) {
           ctx.log('warn', `曲目子查询失败：${(err && err.message) || err}`);
         }
       }
-      const all = [...pool.values()];
+      const all = [...pool.values()].sort((x, y) => y.score - x.score);
       if (!all.length) return null;
-      const bestTrack = best ? best.t : all[0];
-      const rest = all.filter((t) => t !== bestTrack);
-      return { best: bestTrack, rest, weak: !best || best.sc <= 0 };
+      const best = all[0];
+      const weak = best.score < 6;
+      return { best, rest: all.slice(1), candidates: all.slice(0, MAX_CANDIDATES), weak };
+    }
+
+    async function playTrackList(first, rest) {
+      const tracks = [first, ...rest.filter((t) => t && t.hash !== first.hash)];
+      if (ctx.player && typeof ctx.player.playTracks === 'function') {
+        await ctx.player.playTracks(tracks, 0);
+      }
     }
 
     async function playResolved(title, artist, preferHash) {
@@ -304,19 +351,27 @@ module.exports = defineMelunePlugin({
         ctx.ui.toast('未在本机曲库匹配到该曲目');
         return null;
       }
-      const tracks = [resolved.best, ...resolved.rest];
-      if (ctx.player && typeof ctx.player.playTracks === 'function') {
-        await ctx.player.playTracks(tracks, 0);
-      }
+      await playTrackList(resolved.best, resolved.rest);
       await save({
         lastTitle: resolved.best.title,
         lastArtist: resolved.best.artist,
         lastTrack: resolved.best,
         lastKeyword: title || resolved.best.title,
+        candidates: resolved.candidates,
       });
       ctx.ui.haptic('success');
-      ctx.ui.toast(`${resolved.weak ? '弱匹配' : '已匹配'}「${resolved.best.title}」${resolved.best.artist ? ` - ${resolved.best.artist}` : ''}`);
+      ctx.ui.toast(`${resolved.weak ? '弱匹配，请从下方候选挑选' : '已匹配'}「${resolved.best.title}」${resolved.best.artist ? ` - ${resolved.best.artist}` : ''}`);
       return resolved.best;
+    }
+
+    async function playCandidate(hash) {
+      const list = Array.isArray(cfg.candidates) ? cfg.candidates : [];
+      const target = list.find((t) => t.hash === hash) || list[0];
+      if (!target) return;
+      await playTrackList(target, list.filter((t) => t.hash !== target.hash));
+      await save({ lastTrack: target, lastTitle: target.title, lastArtist: target.artist });
+      ctx.ui.haptic('selection');
+      if (cfg.role === 'host') await pushHostState();
     }
 
     async function pushHostState() {
@@ -420,6 +475,7 @@ module.exports = defineMelunePlugin({
         const platform = platformById(cfg.lastPlatform);
         const synced = cfg.remoteTs ? new Date(cfg.remoteTs).toLocaleTimeString() : '—';
         const relayConfigured = !!relayBase();
+        const candidates = Array.isArray(cfg.candidates) ? cfg.candidates : [];
 
         const platformItems = PLATFORMS.map((p) => ({
           id: `plat-${p.id}`,
@@ -431,15 +487,29 @@ module.exports = defineMelunePlugin({
           payload: {},
         }));
 
+        const candidateItems = candidates.slice(0, MAX_CANDIDATES).map((t, idx) => ({
+          id: `cand-${t.hash || idx}`,
+          title: t.title,
+          artist: t.artist,
+          album: t.album,
+          coverUrl: t.coverUrl,
+          durationText: fmtDur(t.duration),
+          badge: idx === 0 ? '推荐' : undefined,
+          badgeTone: idx === 0 ? 'accent' : 'muted',
+          active: cfg.lastTrack && cfg.lastTrack.hash === t.hash,
+          action: 'playCandidate',
+          payload: { hash: t.hash },
+        }));
+
         return {
-          subtitle: '粘贴分享链接 · 建房对齐同一首 · 中继镜像播放状态',
+          subtitle: '粘贴链接即自动匹配同一首 · 建房对齐播放状态',
           sections: [
             {
               blocks: [
                 {
                   type: 'hero-banner',
                   title: '一起听',
-                  subtitle: cfg.lastTitle ? `正在识别：${cfg.lastTitle}${cfg.lastArtist ? ` - ${cfg.lastArtist}` : ''}` : '把好友发来的分享链接 / 文案贴进来',
+                  subtitle: cfg.lastTitle ? `正在识别：${cfg.lastTitle}${cfg.lastArtist ? ` - ${cfg.lastArtist}` : ''}` : '把好友发来的一起看 / 分享链接贴进来，自动匹配开播',
                   badge: cfg.roomCode ? `${cfg.role === 'host' ? '房主' : '客人'} ${cfg.roomCode}` : '未建房',
                   tone: 'accent',
                 },
@@ -448,9 +518,9 @@ module.exports = defineMelunePlugin({
                   id: 'shareLink',
                   label: '分享链接 / 邀请口令',
                   placeholder: '粘贴网易云 / QQ / 汽水 / Apple / 酷狗 / 酷我 / 波点 / 咪咕 / 番茄 的链接，或一起听邀请口令',
-                  submitLabel: '解析分享',
+                  submitLabel: '解析并一起听',
                   action: 'parseLink',
-                  hint: '文案中带《歌名》或“歌名 - 歌手”时识别最准。',
+                  hint: '粘贴后自动识别歌名与歌手并匹配开播；文案带《歌名》或“歌名 - 歌手”时最准。',
                   multiline: true,
                   rows: 3,
                 },
@@ -473,7 +543,7 @@ module.exports = defineMelunePlugin({
                   buttons: [
                     {
                       id: 'playTogether',
-                      label: parsing ? '匹配中…' : '一起听开播',
+                      label: parsing ? '匹配中…' : '重新匹配开播',
                       action: 'playTogether',
                       variant: 'primary',
                       loading: parsing,
@@ -483,6 +553,17 @@ module.exports = defineMelunePlugin({
                 },
               ],
             },
+            ...(candidateItems.length ? [{
+              title: '匹配候选（点选切换）',
+              blocks: [
+                {
+                  type: 'track-list',
+                  title: '',
+                  emptyText: '暂无候选',
+                  items: candidateItems,
+                },
+              ],
+            }] : []),
             {
               title: '中继房间（自建）',
               blocks: [
@@ -558,7 +639,12 @@ module.exports = defineMelunePlugin({
             lastId: parsed.id,
           });
           ctx.ui.haptic('selection');
-          ctx.ui.toast(`识别到${parsed.platformLabel}${parsed.title ? `：${parsed.title}` : ''}`);
+          // 粘贴即自动匹配开播（无需再点开播按钮）
+          if (parsed.title || parsed.keyword) {
+            await matchAndPlay(parsed.keyword, parsed.title, parsed.artist, parsed.id);
+          } else {
+            ctx.ui.toast(`识别到${parsed.platformLabel}，但未提取到歌名，请补充歌名后重试`);
+          }
           return;
         }
 
@@ -572,6 +658,11 @@ module.exports = defineMelunePlugin({
 
         if (action === 'playTogether') {
           await matchAndPlay(cfg.lastKeyword, cfg.lastTitle, cfg.lastArtist, cfg.lastId);
+          return;
+        }
+
+        if (action === 'playCandidate') {
+          await playCandidate(String((payload && payload.hash) || ''));
           return;
         }
 
@@ -609,6 +700,8 @@ module.exports = defineMelunePlugin({
             title: track.title,
             artist: track.artist || '',
             hash: track.hash || '',
+            album: track.album || '',
+            duration: track.duration || 0,
             keyword: cfg.lastKeyword || track.title,
             platform: cfg.lastPlatform || '',
             ts: Date.now(),
@@ -637,6 +730,7 @@ module.exports = defineMelunePlugin({
             remotePlaying: false,
             remoteTs: 0,
             remoteFrom: '',
+            candidates: [],
           });
           ctx.ui.toast('已离开房间');
           return;
