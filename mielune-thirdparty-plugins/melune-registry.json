@@ -3,7 +3,7 @@
   "id": "mielune-thirdparty-plugins",
   "name": "弥音 · 第三方扩展插件",
   "maintainer": "忘忧",
-  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 曲风电台 / 一起听，全部插件附带强制 SHA-256 校验。",
+  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 曲风电台，全部插件附带强制 SHA-256 校验。",
   "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins",
   "updatedAt": "2026-12-02",
   "plugins": [
@@ -11,7 +11,7 @@
       "protocol": "melune-ext/v1",
       "id": "melune-genre-radio",
       "name": "曲风电台",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "author": "忘忧",
       "license": "MIT",
       "category": "audio",
@@ -19,10 +19,10 @@
       "featured": true,
       "presentation": "page",
       "entrySurface": "library",
-      "tagline": "44 种心情曲风 · 矢量线性图标 · 单频道至多 300 首随机开播",
-      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配统一线宽的白色矢量线性图标（内联 SVG，深色圆角底，离线可用）；点击频道即用本机酷狗曲库按多组关键词聚合检索、去重洗牌（单频道至多 300 首）后送入原生播放队列自动开播。插件入口声明在资料库分类页，方便直接打开。",
+      "tagline": "44 种心情曲风 · 开源线性图标 · 选中光圈高亮 · 单频道至多 300 首",
+      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配一枚 Lucide 开源线性图标（内嵌 SVG data-URI，离线可用）；点击频道即用本机酷狗曲库按多组关键词聚合检索、去重洗牌（单频道至多 300 首）后送入原生播放队列自动开播，当前开播频道在按钮外圈显示高亮光圈与「播放中」徽标，检索中显示「加载中」。插件入口声明在资料库分类页，方便直接打开。",
       "entry": "index.js",
-      "sha256": "098d6adcc948dc5428aeee0ebed9b3b3f500df1c540cc44a08fe1f84dc9fee11",
+      "sha256": "d07efd39a61d15c824a421c9af2bc838ba5c5b8652d11a6ca3d2a5c3d759faf3",
       "minAppVersion": "2.6.2",
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "permissions": [
@@ -34,35 +34,6 @@
         "player.control"
       ],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-listen-together",
-      "name": "一起听",
-      "version": "0.0.3",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "utility",
-      "icon": "users-group",
-      "featured": true,
-      "presentation": "page",
-      "entrySurface": "library",
-      "tagline": "粘贴链接直达同曲 · 候选点选 · 自建中继跨端对齐",
-      "description": "粘贴九大平台一起看/分享链接或文案，自动去噪拆分歌名与歌手，联合检索打分（版本/灰歌惩罚、候选排序），粘贴即匹配同一首开播，弱匹配时列出候选曲目供点选。配合自建 HTTP 中继：房主推送当前曲目与播放/暂停，客人轮询对齐同一首并镜像播放/暂停；支持离线邀请口令。宿主沙箱不暴露进度读取与拖动接口，无法逐句锁定进度。",
-      "entry": "index.js",
-      "sha256": "f8654fd885a4cc02fd3274877cf6a9863e26225a716cd847cfd29d8935a55c77",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-listen-together",
-      "permissions": [
-        "storage",
-        "network",
-        "kugou.api",
-        "ui.panel"
-      ],
-      "hostPermissions": [
-        "player.control"
-      ],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-listen-together/index.js"
     },
     {
       "protocol": "melune-ext/v1",

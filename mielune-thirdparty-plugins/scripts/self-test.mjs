@@ -130,23 +130,14 @@ async function main() {
     if (manifest.id === 'melune-genre-radio') {
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）`);
-    }
-
-    if (manifest.id === 'melune-listen-together') {
-      await panel.onAction('saveRelay', { value: 'https://relay.example.com' });
-      await panel.onAction('parseLink', { value: '网易云音乐 分享：《晴天》- 周杰伦 https://music.163.com/song?id=186016' });
-      assert.ok(played.length > 0, '一起听：粘贴链接后自动匹配送入播放队列');
-      await panel.onAction('playCandidate', { hash: '' });
-      await panel.onAction('playTogether', {});
-      await panel.onAction('createRoom', {});
-      await panel.onAction('copyInvite', {});
-      await panel.onAction('joinRoom', { value: 'AB1234' });
-      await panel.onAction('syncNow', {});
-      await panel.onAction('leaveRoom', {});
-      const view = panel.render();
-      validateView(view, manifest.id);
-      ok('一起听：粘贴直达 / 候选点选 / 中继建房加入 / 邀请离开闭环');
+      const radioView = panel.render();
+      const radioItems = radioView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
+      const idleItem = radioItems.find((i) => i.id === 'genre-chill');
+      assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
+      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道外圈高亮光圈');
+      assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无光圈');
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 选中光圈与徽标正常`);
     }
 
     if (manifest.id === 'melune-multi-import') {
