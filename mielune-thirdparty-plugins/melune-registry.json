@@ -37,6 +37,35 @@
     },
     {
       "protocol": "melune-ext/v1",
+      "id": "melune-listen-together",
+      "name": "一起听",
+      "version": "0.0.1",
+      "author": "忘忧",
+      "license": "MIT",
+      "category": "utility",
+      "icon": "users-group",
+      "featured": true,
+      "presentation": "page",
+      "entrySurface": "library",
+      "tagline": "九大平台分享链接解析 · 同名曲目本机一起开播",
+      "description": "粘贴网易云 / QQ 音乐 / 汽水 / Apple Music / 酷狗 / 酷我 / 波点 / 咪咕 / 番茄音乐的一起看或分享链接文案，自动识别平台、曲目标识与歌名关键词，在本机曲库匹配同名曲目送入播放队列；支持生成 6 位房间口令供好友对照。插件不搭建实时同步服务器，双方各自在本机播放同一首曲目。",
+      "entry": "index.js",
+      "sha256": "ef60cac33a2cd16f8581b3b42117451f7e26f86bc95fcf8672ea23a7c9d0e88e",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-listen-together",
+      "permissions": [
+        "storage",
+        "network",
+        "kugou.api",
+        "ui.panel"
+      ],
+      "hostPermissions": [
+        "player.control"
+      ],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-listen-together/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
       "id": "melune-multi-import",
       "name": "全源导入",
       "version": "0.0.4",
@@ -67,22 +96,21 @@
       "protocol": "melune-ext/v1",
       "id": "melune-sound-effects",
       "name": "音效增强",
-      "version": "0.0.4",
+      "version": "0.0.6",
       "author": "忘忧",
       "license": "MIT",
       "category": "audio",
       "icon": "wave-sine",
       "featured": true,
-      "tagline": "内置音效预设 + 自定义音效 · 图标化 · 经 DSP 通道实时作用于播放",
-      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。插件注册宿主音频效果处理器，经 DSP 通道把低音增强、人声强化等作用于当前播放，并在播放页 / 偏好设置的音效面板中体现当前音效。",
+      "tagline": "九款音效预设 + 自定义音效 · 图标化面板（DSP 需宿主开放）",
+      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。所有 DSP 下发与音效处理器注册均先校验权限与桥接，未开放的宿主上面板与自定义音效仍可正常使用、方案本地留存。",
       "entry": "index.js",
-      "sha256": "9e08ee8a55aa583b0a59e54649e05259f6cdb4ec1007422e4ae9b292477f4f4a",
+      "sha256": "db2adf0ce9e68f2e7ec14bc354404f9a6cc2aa3f5761b0a9d76021073ae56be8",
       "minAppVersion": "2.6.2",
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-sound-effects",
       "permissions": [
         "storage",
-        "ui.panel",
-        "audio.dsp"
+        "ui.panel"
       ],
       "hostPermissions": [],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-sound-effects/index.js"
@@ -91,21 +119,23 @@
       "protocol": "melune-ext/v1",
       "id": "melune-theme-studio",
       "name": "外观定制",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "author": "忘忧",
       "license": "MIT",
       "category": "utility",
       "icon": "sparkles",
       "featured": true,
-      "tagline": "外观模式 · 精选 + 自定义十六进制配色 · 本地方案留存",
-      "description": "在插件面板内统一定制弥音外观：跟随系统 / 浅色 / 深色三档外观模式，八款精选强调色、八款额外快速色板与自定义十六进制配色，点选即回填当前色值。方案保存在插件隔离沙箱；当前宿主未向第三方插件开放全局主题色写入接口，所选颜色作为本地方案留存，宿主开放后即时下发。",
+      "tagline": "歌词样式 · 横屏舞台 · 快捷胶囊实时生效 · 配色本地方案",
+      "description": "在插件面板统一定制外观：经典 / 海报 / 杂志三种歌词样式、原生舞台 / 3D 封面流 / 蜂窝马赛克三种横屏舞台、播放器快捷胶囊开关，均直接下发宿主生效；另提供精选与自定义十六进制强调色作为本地方案留存（宿主未开放全局主题色写入）。",
       "entry": "index.js",
-      "sha256": "a0b231b55adb34d9eb3d0a90561cf265b3dca190be3f2464433cf29bc075e57c",
+      "sha256": "8f7c86e78cfb7d93732d447654377a796690702457a18cc54492060e59bfd774",
       "minAppVersion": "2.6.2",
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-theme-studio",
       "permissions": [
         "storage",
-        "ui.panel"
+        "ui.panel",
+        "lyric.style",
+        "landscape.stage"
       ],
       "hostPermissions": [],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-theme-studio/index.js"

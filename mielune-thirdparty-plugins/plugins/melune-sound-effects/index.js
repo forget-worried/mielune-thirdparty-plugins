@@ -1,11 +1,12 @@
-// melune-sound-effects v0.0.4 — 音效增强台 (melune-ext/v1)
-// 九款内置音效预设（专属线性图标）+ 自定义音效；注册宿主音频效果处理器，经 DSP 通道作用于当前播放。
-// v0.0.4：预设/自定义音效均以 SVG 图标渲染；注册宿主音效处理器使其出现在播放页/偏好音效面板；
-//         选中即下发 DSP，切歌后自动重发；自定义音效可命名、选图标、选配色并保存/删除。
+// melune-sound-effects v0.0.6 — 音效增强台 (melune-ext/v1)
+// 九款内置音效预设（专属线性图标）+ 自定义音效。
+// v0.0.6 重写：所有宿主能力（DSP 下发 / 音效处理器注册）均先校验权限与桥接存在性，
+// 并包裹 try/catch，避免在未开放 audio.dsp 的宿主上 setup 抛错导致插件不显示；
+// 面板与自定义音效在任意宿主上均可正常打开与留存。
 
-const CONFIG_KEY = 'effects.config.v4';
+const CONFIG_KEY = 'effects.config.v6';
 
-const BAND_LABELS = ['60Hz', '150Hz', '400Hz', '1kHz', '3kHz', '8kHz'];
+const BAND_LABELS = ['60Hz', '150Hz', '400Hz', '8kHz'];
 
 const BUILTIN_EFFECTS = [
   {
@@ -16,7 +17,7 @@ const BUILTIN_EFFECTS = [
     glyph: '✦',
     from: '#7C6CFF',
     to: '#5A48E8',
-    bands: [0, 0, 0, 0, 0, 0],
+    bands: [0, 0, 0, 0],
     dsp: { bassBoostDb: 0, strength: 0.5, lowCutHz: 0, highCutHz: 0 },
   },
   {
@@ -27,7 +28,7 @@ const BUILTIN_EFFECTS = [
     glyph: '◎',
     from: '#3D8BFF',
     to: '#1F6FE0',
-    bands: [2, 1, 0, 1, 2, 3],
+    bands: [2, 1, 2, 3],
     dsp: { bassBoostDb: 2, strength: 0.6, lowCutHz: 80, highCutHz: 8000 },
   },
   {
@@ -38,7 +39,7 @@ const BUILTIN_EFFECTS = [
     glyph: '◉',
     from: '#FF5C8A',
     to: '#E83E72',
-    bands: [6, 4, 1, 0, -1, -1],
+    bands: [6, 4, -1, -1],
     dsp: { bassBoostDb: 6, strength: 0.7, lowCutHz: 120, highCutHz: 0 },
   },
   {
@@ -49,7 +50,7 @@ const BUILTIN_EFFECTS = [
     glyph: '♫',
     from: '#22C55E',
     to: '#16A34A',
-    bands: [-2, -1, 1, 3, 4, 2],
+    bands: [-2, 1, 4, 2],
     dsp: { bassBoostDb: 0, strength: 0.6, lowCutHz: 0, highCutHz: 9000 },
   },
   {
@@ -60,7 +61,7 @@ const BUILTIN_EFFECTS = [
     glyph: '✧',
     from: '#14B8A6',
     to: '#0E9486',
-    bands: [3, 2, 1, 2, 3, 2],
+    bands: [3, 1, 3, 2],
     dsp: { bassBoostDb: 2, strength: 0.65, lowCutHz: 80, highCutHz: 8000 },
   },
   {
@@ -71,7 +72,7 @@ const BUILTIN_EFFECTS = [
     glyph: '♪',
     from: '#F5B544',
     to: '#E09A1F',
-    bands: [2, 1, 1, 0, 1, 2],
+    bands: [2, 1, 1, 2],
     dsp: { bassBoostDb: 1, strength: 0.55, lowCutHz: 0, highCutHz: 8500 },
   },
   {
@@ -82,7 +83,7 @@ const BUILTIN_EFFECTS = [
     glyph: '✹',
     from: '#FF8A4C',
     to: '#F26A24',
-    bands: [5, 3, 2, 1, 3, 4],
+    bands: [5, 2, 3, 4],
     dsp: { bassBoostDb: 4, strength: 0.7, lowCutHz: 90, highCutHz: 0 },
   },
   {
@@ -93,7 +94,7 @@ const BUILTIN_EFFECTS = [
     glyph: '❋',
     from: '#64748B',
     to: '#475569',
-    bands: [4, 3, 1, 2, 3, 1],
+    bands: [4, 1, 3, 1],
     dsp: { bassBoostDb: 3, strength: 0.65, lowCutHz: 100, highCutHz: 0 },
   },
   {
@@ -104,7 +105,7 @@ const BUILTIN_EFFECTS = [
     glyph: '☾',
     from: '#8B6F47',
     to: '#6B5433',
-    bands: [3, 2, 1, -1, -2, -4],
+    bands: [3, 1, -2, -4],
     dsp: { bassBoostDb: 2, strength: 0.4, lowCutHz: 0, highCutHz: 5000 },
   },
 ];
@@ -122,6 +123,11 @@ const CUSTOM_COLORS = [
 
 const DEFAULTS = { activeId: 'smart', enabled: true, strength: 0.6, customEffects: [] };
 
+function hasPerm(ctx, perm) {
+  const list = Array.isArray(ctx && ctx.permissions) ? ctx.permissions : [];
+  return list.includes(perm);
+}
+
 function clampStrength(v) {
   const n = Number(v);
   if (Number.isNaN(n)) return 0.6;
@@ -137,7 +143,7 @@ function gradientOf(from, to) {
   return `linear-gradient(135deg, ${from}, ${to})`;
 }
 
-// 内联 SVG 线性图标：渐变底 + 白色字符，离线可用，无需联网图片资源
+// 内联 SVG 线性图标：渐变底 + 白色字符，离线可用
 function iconUri(glyph, from, to) {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
@@ -160,6 +166,8 @@ module.exports = defineMelunePlugin({
     }
 
     const draft = { glyph: '♫', color: '#7C6CFF' };
+    // 是否具备宿主 DSP 能力（权限 + 桥接同时满足才下发）
+    const dspReady = hasPerm(ctx, 'audio.dsp') && ctx.audio && typeof ctx.audio.setVocalRemoval === 'function';
 
     function allEffects() {
       return [...BUILTIN_EFFECTS, ...cfg.customEffects];
@@ -176,10 +184,10 @@ module.exports = defineMelunePlugin({
       ctx.ui.refreshPanel();
     }
 
-    // 经宿主 DSP 通道把当前音效作用于播放（接口不存在或未授权时静默保留本地方案）。
+    // 仅在宿主开放 DSP 权限与桥接时下发；否则本地方案留存，不抛错。
     function applyDsp() {
+      if (!dspReady) return;
       try {
-        if (!ctx.audio || typeof ctx.audio.setVocalRemoval !== 'function') return;
         if (!cfg.enabled) {
           void ctx.audio.setVocalRemoval({ enabled: false });
           return;
@@ -198,51 +206,58 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    // 注册宿主音频效果处理器：在播放页 / 偏好的音效面板中体现本插件当前音效。
-    if (ctx.registerAudioEffect && typeof ctx.registerAudioEffect === 'function') {
-      const handler = {
-        id: 'melune-sound-effects',
-        label: '音效增强',
-        getState() {
-          const effect = currentEffect();
-          const dsp = effect.dsp || {};
-          return {
-            enabled: !!cfg.enabled,
-            mode: cfg.enabled ? 'instrumental' : 'off',
-            modeLabel: cfg.enabled ? effect.name : '已关闭',
-            effectId: effect.id,
-            effectLabel: effect.name,
-            engine: 'local',
-            switching: false,
-            strength: clampStrength(cfg.strength ?? dsp.strength ?? 0.6),
-            lowCutHz: dsp.lowCutHz || 0,
-            highCutHz: dsp.highCutHz || 0,
-            bassBoostDb: dsp.bassBoostDb || 0,
-          };
-        },
-        setMode(mode) {
-          void save({ enabled: mode !== 'off' });
-        },
-        setEffect(effectId) {
-          if (allEffects().some((e) => e.id === String(effectId))) {
-            void save({ activeId: String(effectId), enabled: true });
-          }
-        },
-        setStrength(v) {
-          void save({ strength: clampStrength(v) });
-        },
-        cycleMode() {
-          void save({ enabled: !cfg.enabled });
-        },
-      };
-      ctx.registerAudioEffect(handler);
+    // 注册宿主音效处理器：权限与桥接不满足时静默跳过，避免 setup 失败。
+    if (dspReady && typeof ctx.registerAudioEffect === 'function') {
+      try {
+        const handler = {
+          id: 'melune-sound-effects',
+          label: '音效增强',
+          getState() {
+            const effect = currentEffect();
+            const dsp = effect.dsp || {};
+            return {
+              enabled: !!cfg.enabled,
+              mode: cfg.enabled ? 'instrumental' : 'off',
+              modeLabel: cfg.enabled ? effect.name : '已关闭',
+              effectId: effect.id,
+              effectLabel: effect.name,
+              engine: 'local',
+              switching: false,
+              strength: clampStrength(cfg.strength ?? dsp.strength ?? 0.6),
+              lowCutHz: dsp.lowCutHz || 0,
+              highCutHz: dsp.highCutHz || 0,
+              bassBoostDb: dsp.bassBoostDb || 0,
+            };
+          },
+          setMode(mode) {
+            void save({ enabled: mode !== 'off' });
+          },
+          setEffect(effectId) {
+            if (allEffects().some((e) => e.id === String(effectId))) {
+              void save({ activeId: String(effectId), enabled: true });
+            }
+          },
+          setStrength(v) {
+            void save({ strength: clampStrength(v) });
+          },
+          cycleMode() {
+            void save({ enabled: !cfg.enabled });
+          },
+        };
+        ctx.registerAudioEffect(handler);
+      } catch (err) {
+        ctx.log('warn', `音效处理器注册跳过：${(err && err.message) || err}`);
+      }
     }
 
     applyDsp();
 
-    // 切歌后重新下发当前音效，避免新曲目回到宿主默认曲线
     if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
-      ctx.player.onTrackChange(() => applyDsp());
+      try {
+        ctx.player.onTrackChange(() => applyDsp());
+      } catch (err) {
+        ctx.log('warn', `切歌监听注册跳过：${(err && err.message) || err}`);
+      }
     }
 
     ctx.registerPanel({
@@ -276,7 +291,7 @@ module.exports = defineMelunePlugin({
         }));
 
         return {
-          subtitle: '内置音效 · 自定义音效 · 实时作用于播放',
+          subtitle: dspReady ? '内置音效 · 自定义音效 · 实时作用于播放' : '内置音效 · 自定义音效 · 本地方案留存',
           sections: [
             {
               blocks: [
@@ -291,7 +306,7 @@ module.exports = defineMelunePlugin({
                   type: 'toggle',
                   id: 'effectEnabled',
                   label: '启用音效预设',
-                  sub: '关闭后恢复宿主默认播放曲线',
+                  sub: dspReady ? '关闭后恢复宿主默认播放曲线' : '当前宿主未开放 DSP，方案仅本地留存',
                   value: cfg.enabled,
                   action: 'toggleEnabled',
                 },
@@ -362,10 +377,10 @@ module.exports = defineMelunePlugin({
               blocks: [
                 {
                   type: 'kv-grid',
-                  columns: 3,
+                  columns: 4,
                   items: BAND_LABELS.map((label, i) => ({
                     label,
-                    value: formatGain((effect.bands || [0, 0, 0, 0, 0, 0])[i]),
+                    value: formatGain((effect.bands || [0, 0, 0, 0])[i]),
                     accent: (effect.bands || [])[i] > 0,
                     muted: (effect.bands || [])[i] < 0,
                   })),
@@ -378,8 +393,10 @@ module.exports = defineMelunePlugin({
                   blocks: [
                     {
                       type: 'notice',
-                      tone: 'info',
-                      text: '选中的音效会通过宿主 DSP 通道作用于当前播放，并出现在播放页 / 偏好设置的音效面板中，可在那里切换开关与强度；切歌后自动重新下发。旧版宿主未开放 DSP 接口时，选择仅保存在隔离沙箱。',
+                      tone: dspReady ? 'info' : 'warning',
+                      text: dspReady
+                        ? '选中的音效会通过宿主 DSP 通道作用于当前播放，并出现在播放页 / 偏好设置的音效面板中；切歌后自动重新下发。'
+                        : '当前宿主未开放第三方 DSP 接口，所选音效仅保存在插件隔离沙箱；宿主开放后将自动下发到播放。',
                     },
                     {
                       type: 'button-row',
@@ -434,7 +451,7 @@ module.exports = defineMelunePlugin({
             from: palette.from,
             to: palette.to,
             color: palette.hex,
-            bands: [0, 0, 0, 0, 0, 0],
+            bands: [0, 0, 0, 0],
             dsp: { bassBoostDb: 2, strength: 0.6, lowCutHz: 0, highCutHz: 0 },
           };
           await save({ customEffects: [...cfg.customEffects, effect], activeId: effect.id, enabled: true });

@@ -2,21 +2,23 @@
   "protocol": "melune-ext/v1",
   "id": "melune-theme-studio",
   "name": "外观定制",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "author": "忘忧",
   "license": "MIT",
   "category": "utility",
   "icon": "sparkles",
   "featured": true,
-  "tagline": "外观模式 · 精选 + 自定义十六进制配色 · 本地方案留存",
-  "description": "在插件面板内统一定制弥音外观：跟随系统 / 浅色 / 深色三档外观模式，八款精选强调色、八款额外快速色板与自定义十六进制配色，点选即回填当前色值。方案保存在插件隔离沙箱；当前宿主未向第三方插件开放全局主题色写入接口，所选颜色作为本地方案留存，宿主开放后即时下发。",
+  "tagline": "歌词样式 · 横屏舞台 · 快捷胶囊实时生效 · 配色本地方案",
+  "description": "在插件面板统一定制外观：经典 / 海报 / 杂志三种歌词样式、原生舞台 / 3D 封面流 / 蜂窝马赛克三种横屏舞台、播放器快捷胶囊开关，均直接下发宿主生效；另提供精选与自定义十六进制强调色作为本地方案留存（宿主未开放全局主题色写入）。",
   "entry": "index.js",
-  "sha256": "a0b231b55adb34d9eb3d0a90561cf265b3dca190be3f2464433cf29bc075e57c",
+  "sha256": "8f7c86e78cfb7d93732d447654377a796690702457a18cc54492060e59bfd774",
   "minAppVersion": "2.6.2",
   "homepage": "",
   "permissions": [
     "storage",
-    "ui.panel"
+    "ui.panel",
+    "lyric.style",
+    "landscape.stage"
   ],
   "hostPermissions": []
 }

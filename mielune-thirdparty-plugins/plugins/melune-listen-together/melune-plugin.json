@@ -1,0 +1,28 @@
+{
+  "protocol": "melune-ext/v1",
+  "id": "melune-listen-together",
+  "name": "一起听",
+  "version": "0.0.1",
+  "author": "忘忧",
+  "license": "MIT",
+  "category": "utility",
+  "icon": "users-group",
+  "featured": true,
+  "presentation": "page",
+  "entrySurface": "library",
+  "tagline": "九大平台分享链接解析 · 同名曲目本机一起开播",
+  "description": "粘贴网易云 / QQ 音乐 / 汽水 / Apple Music / 酷狗 / 酷我 / 波点 / 咪咕 / 番茄音乐的一起看或分享链接文案，自动识别平台、曲目标识与歌名关键词，在本机曲库匹配同名曲目送入播放队列；支持生成 6 位房间口令供好友对照。插件不搭建实时同步服务器，双方各自在本机播放同一首曲目。",
+  "entry": "index.js",
+  "sha256": "ef60cac33a2cd16f8581b3b42117451f7e26f86bc95fcf8672ea23a7c9d0e88e",
+  "minAppVersion": "2.6.2",
+  "homepage": "",
+  "permissions": [
+    "storage",
+    "network",
+    "kugou.api",
+    "ui.panel"
+  ],
+  "hostPermissions": [
+    "player.control"
+  ]
+}

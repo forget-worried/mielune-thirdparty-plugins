@@ -128,12 +128,14 @@ async function main() {
     const { manifest, panel, played, toasts, ctx } = await runPlugin(dir);
 
     if (manifest.id === 'melune-theme-studio') {
-      await panel.onAction('setMode', { id: 'dark' });
+      await panel.onAction('setLyricStyle', { id: 'ts-poster' });
+      await panel.onAction('setLandscape', { id: 'ts-coverflow' });
+      await panel.onAction('toggleShortcut', {});
       await panel.onAction('pickAccent', { hex: '#FF5C8A' });
       await panel.onAction('setCustomAccent', { value: '#14B8A6' });
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('外观定制：模式 / 强调色 / 自定义颜色动作闭环');
+      ok('外观定制：歌词样式 / 横屏舞台 / 快捷胶囊 / 配色动作闭环');
     }
 
     if (manifest.id === 'melune-sound-effects') {
@@ -153,6 +155,17 @@ async function main() {
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');
       ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）`);
+    }
+
+    if (manifest.id === 'melune-listen-together') {
+      await panel.onAction('parseLink', { value: '网易云音乐 分享：《晴天》- 周杰伦 https://music.163.com/song?id=186016' });
+      await panel.onAction('playTogether', {});
+      assert.ok(played.length > 0, '一起听：解析后曲目已送入播放队列');
+      await panel.onAction('createRoom', {});
+      await panel.onAction('joinRoom', { value: 'AB1234' });
+      const view = panel.render();
+      validateView(view, manifest.id);
+      ok('一起听：链接解析 / 匹配开播 / 房间口令闭环');
     }
 
     if (manifest.id === 'melune-multi-import') {
