@@ -2,7 +2,7 @@
   "owner": "forget-worried",
   "repo": "mielune-thirdparty-plugins",
   "branch": "main",
-  "sourceDir": "",
+  "sourceDir": "mielune-thirdparty-plugins",
   "registryId": "mielune-thirdparty-plugins",
   "registryName": "弥音 · 第三方扩展插件",
   "maintainer": "HHX"
