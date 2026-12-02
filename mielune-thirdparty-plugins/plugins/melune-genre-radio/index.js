@@ -1,8 +1,6 @@
-// melune-genre-radio v0.0.5 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道外圈高亮光圈。
-// 点选后用酷狗曲库多关键词聚合检索、去重洗牌（单频道上限 300 首）并送入原生播放队列。
-
-const LAST_KEY = 'radio.last.v4';
+// melune-genre-radio v0.0.6 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道方块边框高亮、图标变色。
+// 点选后用酷狗曲库多关键词聚合检索、去重洗牌（单频道上限 300 首）并送入原生播放队列；切到外部曲目后自动清除选中态。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -136,26 +134,41 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）；active 时在外圈绘制高亮光圈 + 柔和光晕，离线可用
+// 内嵌线性图标（SVG data-URI）；active 时在方块四周绘制高亮边框 + 浅色底，图标同步变为高亮蓝，离线可用
 function iconUri(inner, active) {
-  const halo = active
-    ? '<circle cx="12" cy="12" r="10.6" fill="none" stroke="#5B8DEF" stroke-width="2.4" opacity="0.28"/>' +
-      '<circle cx="12" cy="12" r="8.9" fill="none" stroke="#8FB4FF" stroke-width="1.7" opacity="0.95"/>'
+  const stroke = active ? '#B9D2FF' : '#FFFFFF';
+  const frame = active
+    ? '<rect x="0.6" y="0.6" width="22.8" height="22.8" rx="6" fill="none" stroke="#5B8DEF" stroke-width="2" opacity="0.25"/>' +
+      '<rect x="1.7" y="1.7" width="20.6" height="20.6" rx="5" fill="#5B8DEF" fill-opacity="0.16" stroke="#8FB4FF" stroke-width="1.7"/>'
     : '';
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
-    'stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    halo + inner + '</svg>';
+    `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+    frame + inner + '</svg>';
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
-    let lastGenreId = await ctx.storage.get(LAST_KEY, '');
+    let lastGenreId = '';
     let loadingGenre = '';
+    let ownHashes = new Set();
 
     function genreById(id) {
       return GENRES.find((g) => g.id === id);
+    }
+
+    // 切到外部曲目（用户点了别的主页分类 / 播放了其他歌曲）时，清除本插件的选中高亮
+    if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
+      ctx.player.onTrackChange((track) => {
+        const hash = String((track && (track.hash || track.id)) || '');
+        if (hash && ownHashes.has(hash)) return;
+        if (lastGenreId) {
+          lastGenreId = '';
+          ownHashes = new Set();
+          if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
+        }
+      });
     }
 
     async function fetchPool(genre) {
@@ -196,11 +209,11 @@ module.exports = defineMelunePlugin({
           ctx.ui.toast(`「${genre.label}」暂未匹配到曲目，换个频道试试`);
           return;
         }
+        ownHashes = new Set(tracks.map((t) => t.hash).filter(Boolean));
         if (ctx.player && typeof ctx.player.playTracks === 'function') {
           await ctx.player.playTracks(tracks, 0);
         }
         lastGenreId = genre.id;
-        await ctx.storage.set(LAST_KEY, lastGenreId);
         ctx.ui.haptic('success');
         ctx.ui.toast(`已开播「${genre.label}」· ${tracks.length} 首随机`);
       } catch (err) {

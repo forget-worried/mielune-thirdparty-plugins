@@ -21,6 +21,7 @@ function makeCtx() {
   const toasts = [];
   const played = [];
   let panel = null;
+  let trackHandler = null;
   const ctx = {
     pluginId: 'mock',
     appVersion: '2.6.4',
@@ -60,12 +61,12 @@ function makeCtx() {
       isPlaying: () => false,
       pause: async () => {},
       playTracks: async (tracks) => played.push(tracks),
-      onTrackChange: () => {},
+      onTrackChange: (h) => { trackHandler = h; },
     },
     log: (lvl, msg) => logs.push([lvl, msg]),
     registerPanel: (p) => { panel = p; },
   };
-  return { ctx, getPanel: () => panel, played, toasts, store, logs };
+  return { ctx, getPanel: () => panel, played, toasts, store, logs, trackHandler: () => trackHandler };
 }
 
 function loadPlugin(code, ctx) {
@@ -99,7 +100,7 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
-  const { ctx, getPanel, played, toasts } = makeCtx();
+  const { ctx, getPanel, played, toasts, trackHandler } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);
   await plugin.setup(ctx);
@@ -114,7 +115,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, played, toasts, ctx };
+  return { manifest, panel, played, toasts, ctx, trackHandler };
 }
 
 async function main() {
@@ -125,7 +126,7 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, played, toasts, ctx } = await runPlugin(dir);
+    const { manifest, panel, played, toasts, ctx, trackHandler } = await runPlugin(dir);
 
     if (manifest.id === 'melune-genre-radio') {
       await panel.onAction('playGenre', { id: 'guofeng' });
@@ -135,9 +136,18 @@ async function main() {
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
-      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道外圈高亮光圈');
-      assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无光圈');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 选中光圈与徽标正常`);
+      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道方块边框高亮');
+      assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标同步变色');
+      assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无高亮边框');
+
+      // 模拟切到外部曲目：选中高亮应自动清除
+      trackHandler()({ hash: 'external-999', title: '外部歌曲' });
+      const afterView = panel.render();
+      const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
+      assert.ok(afterActive && afterActive.badge !== '播放中', '曲风电台：切到外部曲目后清除选中徽标');
+      assert.ok(afterActive && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除高亮边框');
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 边框高亮/图标变色/切走清除正常`);
     }
 
     if (manifest.id === 'melune-multi-import') {
