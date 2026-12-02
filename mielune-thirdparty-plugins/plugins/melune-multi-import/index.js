@@ -39,10 +39,13 @@ const PLATFORM_META = {
     full: '网易云音乐',
     mode: 'account',
     tone: 'rose',
+    color: '#C20C0C',
+    gradient: 'linear-gradient(135deg, #E63946, #C20C0C)',
+    phoneFriendly: true,
     loginUrl: 'https://music.163.com/',
     cookieFields: ['MUSIC_U'],
     cookieHint: '在手机浏览器打开 music.163.com → 用手机号/微信/QQ 登录 → 复制整串 Cookie 粘贴（插件会自动提取 MUSIC_U）',
-    phoneHint: '手机浏览器打开 music.163.com 登录后，长按地址栏旁的 🔒 → 网站设置/Cookie 不支持？直接用 Kiwi/支持书签脚本的浏览器导出 Cookie，或粘贴网页版 F12 里的整串 Cookie。',
+    phoneHint: '手机浏览器登录 music.163.com 后，用支持 Cookie 导出的浏览器插件或网页控制台复制整串 Cookie 粘贴；也可以直接粘贴公开歌单链接 / 163cn.tv 短链 / 歌单 ID，免登录导入。',
     linkPlaceholder: '也可不登录：粘贴公开歌单链接 / 163cn.tv 短链 / 歌单 ID',
   },
   qq: {
@@ -51,10 +54,13 @@ const PLATFORM_META = {
     full: 'QQ 音乐',
     mode: 'account',
     tone: 'emerald',
+    color: '#31C27C',
+    gradient: 'linear-gradient(135deg, #3FD68F, #1FB46B)',
+    phoneFriendly: true,
     loginUrl: 'https://y.qq.com/',
     cookieFields: ['uin', 'qm_keyst', 'qqmusic_key'],
     cookieHint: '在手机浏览器打开 y.qq.com 登录 → 复制整串 Cookie 直接粘贴，插件会自动拆出 uin 与 qm_keyst（也接受 uin=xxx; qm_keyst=xxx）',
-    phoneHint: '手机浏览器登录 y.qq.com 后，点【我的音乐】让歌单加载出来，再取整串 Cookie 粘贴最稳。',
+    phoneHint: '手机浏览器登录 y.qq.com 后，点【我的音乐】让歌单加载出来，再取整串 Cookie 粘贴最稳；也可直接粘贴公开歌单链接或歌单 ID 免登录导入。',
     linkPlaceholder: '也可不登录：粘贴公开歌单链接或歌单 ID',
   },
   qishui: {
@@ -63,10 +69,13 @@ const PLATFORM_META = {
     full: '汽水音乐',
     mode: 'account',
     tone: 'indigo',
+    color: '#3370FF',
+    gradient: 'linear-gradient(135deg, #5B8CFF, #2F5FE0)',
+    phoneFriendly: false,
     loginUrl: 'https://music.douyin.com/',
     cookieFields: ['sessionid'],
     cookieHint: '登录汽水音乐网页版 / PC 客户端后，复制整串 Cookie 粘贴（插件会自动提取 sessionid）',
-    phoneHint: '手机浏览器登录汽水网页版后，复制整串 Cookie 粘贴即可，不用自己找字段。',
+    phoneHint: '汽水网页版在手机浏览器较难直接登录取 Cookie：建议在电脑浏览器登录后复制整串 Cookie 回贴；手机端也可改用其他支持链接导入的平台。',
     linkPlaceholder: '',
   },
   apple: {
@@ -75,10 +84,13 @@ const PLATFORM_META = {
     full: 'Apple Music',
     mode: 'account',
     tone: 'accent',
+    color: '#FA2D48',
+    gradient: 'linear-gradient(135deg, #FF6B81, #FA2D48)',
+    phoneFriendly: false,
     loginUrl: 'https://music.apple.com/',
     cookieFields: ['media-user-token'],
     cookieHint: '登录 music.apple.com 后复制整串 Cookie 粘贴（插件会自动提取 media-user-token，访问令牌自动获取）',
-    phoneHint: 'Apple Music 网页版 Cookie 在手机上较难取，建议用电脑浏览器或支持开发者工具的浏览器导出整串 Cookie。',
+    phoneHint: 'Apple Music 网页令牌在手机上较难获取：建议用电脑浏览器登录 music.apple.com 导出整串 Cookie 再回贴；手机端暂不支持免登录链接导入。',
     linkPlaceholder: '',
   },
   kugou: {
@@ -87,6 +99,9 @@ const PLATFORM_META = {
     full: '酷狗音乐',
     mode: 'host',
     tone: 'accent',
+    color: '#1DB0FF',
+    gradient: 'linear-gradient(135deg, #4CC3FF, #0E94E0)',
+    phoneFriendly: true,
     loginUrl: 'https://www.kugou.com/',
     cookieFields: [],
     cookieHint: '',
@@ -99,6 +114,9 @@ const PLATFORM_META = {
     full: '酷我音乐',
     mode: 'link',
     tone: 'accent',
+    color: '#FFB200',
+    gradient: 'linear-gradient(135deg, #FFCE4D, #F29E00)',
+    phoneFriendly: true,
     loginUrl: 'https://www.kuwo.cn/',
     cookieFields: [],
     cookieHint: '',
@@ -111,6 +129,9 @@ const PLATFORM_META = {
     full: '波点音乐',
     mode: 'link',
     tone: 'rose',
+    color: '#FF5C8A',
+    gradient: 'linear-gradient(135deg, #FF8FB0, #E83E72)',
+    phoneFriendly: true,
     loginUrl: 'https://h5app.kuwo.cn/m/bodian/',
     cookieFields: [],
     cookieHint: '',
@@ -123,6 +144,9 @@ const PLATFORM_META = {
     full: '咪咕音乐',
     mode: 'link',
     tone: 'emerald',
+    color: '#00A870',
+    gradient: 'linear-gradient(135deg, #2BC995, #00905F)',
+    phoneFriendly: true,
     loginUrl: 'https://music.migu.cn/',
     cookieFields: [],
     cookieHint: '',
@@ -135,6 +159,9 @@ const PLATFORM_META = {
     full: '番茄音乐',
     mode: 'text',
     tone: 'rose',
+    color: '#FF6A00',
+    gradient: 'linear-gradient(135deg, #FF9A4D, #F26A00)',
+    phoneFriendly: true,
     loginUrl: 'https://fanqienovel.com/',
     cookieFields: [],
     cookieHint: '',
@@ -2019,18 +2046,27 @@ module.exports = defineMelunePlugin({
           sections.push({
             blocks: [
               {
-                type: 'filter-chips',
-                items: PLATFORM_ORDER.map((pid) => ({
-                  id: `plat-${pid}`,
-                  label: `${PLATFORM_META[pid].glyph} ${PLATFORM_META[pid].label}`,
-                  active: platform === pid,
-                  action: 'switchPlatform',
-                  payload: { id: pid },
-                })),
+                type: 'media-grid',
+                columns: 3,
+                circle: true,
+                title: '选择音乐来源',
+                items: PLATFORM_ORDER.map((pid) => {
+                  const m = PLATFORM_META[pid];
+                  return {
+                    id: `plat-${pid}`,
+                    title: m.label,
+                    subtitle: m.mode === 'account' ? '账号直登' : m.mode === 'host' ? '无损直拷' : m.mode === 'link' ? '链接导入' : '文本导入',
+                    badge: platform === pid ? '当前' : undefined,
+                    placeholderColor: m.gradient,
+                    active: platform === pid,
+                    action: 'switchPlatform',
+                    payload: { id: pid },
+                  };
+                }),
               },
               {
                 type: 'hero-banner',
-                title: `${meta.glyph} ${meta.full}歌单迁入`,
+                title: `${meta.full}歌单迁入`,
                 subtitle:
                   meta.mode === 'account'
                     ? '登录账号后自动列出全部歌单，点选即可整单迁入'
@@ -2122,6 +2158,15 @@ module.exports = defineMelunePlugin({
                 sections.push({
                   title: '登录账号（整串 Cookie 直接粘贴即可）',
                   blocks: [
+                    ...(meta.phoneFriendly
+                      ? []
+                      : [
+                          {
+                            type: 'notice',
+                            tone: 'warning',
+                            text: `${meta.full} 网页版在手机浏览器较难直接登录取凭证，建议在电脑浏览器登录后复制整串 Cookie 回贴；手机端可优先选用其他支持链接 / 文本导入的来源。`,
+                          },
+                        ]),
                     {
                       type: 'notice',
                       tone: 'info',
@@ -2150,7 +2195,7 @@ module.exports = defineMelunePlugin({
                       clearable: true,
                       submitLabel: accountLoading ? '登录中…' : '登录并拉取歌单',
                       action: 'loginAccount',
-                      hint: meta.cookieHint,
+                      hint: meta.phoneHint || meta.cookieHint,
                     },
                   ],
                 });

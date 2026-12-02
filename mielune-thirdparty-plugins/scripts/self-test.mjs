@@ -130,20 +130,23 @@ async function main() {
     if (manifest.id === 'melune-theme-studio') {
       await panel.onAction('setMode', { id: 'dark' });
       await panel.onAction('pickAccent', { hex: '#FF5C8A' });
-      await panel.onAction('pickAvatar', { id: 'heart' });
       await panel.onAction('setCustomAccent', { value: '#14B8A6' });
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('外观定制：模式 / 强调色 / 头像 / 自定义颜色动作闭环');
+      ok('外观定制：模式 / 强调色 / 自定义颜色动作闭环');
     }
 
     if (manifest.id === 'melune-sound-effects') {
+      await panel.onAction('selectEffect', { id: 'bass' });
+      await panel.onAction('pickCustomGlyph', { glyph: '♫' });
+      await panel.onAction('pickCustomColor', { hex: '#FF5C8A' });
+      await panel.onAction('saveCustomEffect', { value: '深夜电台' });
       await panel.onAction('selectEffect', { id: 'bass' });
       await panel.onAction('toggleEnabled');
       await panel.onAction('resetEffect');
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('音效增强：预设切换 / 开关 / 重置动作闭环');
+      ok('音效增强：预设切换 / 自定义保存 / 开关 / 重置动作闭环');
     }
 
     if (manifest.id === 'melune-genre-radio') {

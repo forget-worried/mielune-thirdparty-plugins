@@ -1,7 +1,8 @@
-// melune-theme-studio v0.0.1 — 外观定制台 (melune-ext/v1)
-// 外观模式 / 账号头像标识 / 主题强调色 / 自定义配色；方案存隔离沙箱，宿主开放外观接口时即时下发。
+// melune-theme-studio v0.0.2 — 外观定制台 (melune-ext/v1)
+// 外观模式 / 主题强调色 / 自定义配色；方案存隔离沙箱，宿主开放外观接口时即时下发。
+// v0.0.2：移除账号头像标识；精选配色改为彩色色板网格，修复自定义颜色选取与回填。
 
-const CONFIG_KEY = 'theme.config.v1';
+const CONFIG_KEY = 'theme.config.v2';
 
 const MODE_OPTIONS = [
   { id: 'system', label: '跟随系统' },
@@ -10,25 +11,14 @@ const MODE_OPTIONS = [
 ];
 
 const ACCENT_PRESETS = [
-  { id: 'nebula', hex: '#7C6CFF', label: '星云紫' },
-  { id: 'ocean', hex: '#3D8BFF', label: '海盐蓝' },
-  { id: 'mint', hex: '#22C55E', label: '薄荷绿' },
-  { id: 'peach', hex: '#FF8A4C', label: '蜜桃橙' },
-  { id: 'rose', hex: '#FF5C8A', label: '玫瑰粉' },
-  { id: 'amber', hex: '#F5B544', label: '琥珀金' },
-  { id: 'teal', hex: '#14B8A6', label: '青碧色' },
-  { id: 'slate', hex: '#64748B', label: '暗夜灰' },
-];
-
-const AVATAR_PRESETS = [
-  { id: 'star', glyph: '✦', color: '#7C6CFF', label: '星芒' },
-  { id: 'moon', glyph: '☾', color: '#3D8BFF', label: '月辉' },
-  { id: 'leaf', glyph: '❀', color: '#22C55E', label: '叶语' },
-  { id: 'fire', glyph: '✹', color: '#FF8A4C', label: '焰光' },
-  { id: 'heart', glyph: '♥', color: '#FF5C8A', label: '心迹' },
-  { id: 'note', glyph: '♫', color: '#14B8A6', label: '音符' },
-  { id: 'cloud', glyph: '☁', color: '#64748B', label: '云栖' },
-  { id: 'sun', glyph: '☀', color: '#F5B544', label: '晴日' },
+  { id: 'nebula', hex: '#7C6CFF', label: '星云紫', gradient: 'linear-gradient(135deg, #7C6CFF, #5A48E8)' },
+  { id: 'ocean', hex: '#3D8BFF', label: '海盐蓝', gradient: 'linear-gradient(135deg, #3D8BFF, #1F6FE0)' },
+  { id: 'mint', hex: '#22C55E', label: '薄荷绿', gradient: 'linear-gradient(135deg, #22C55E, #16A34A)' },
+  { id: 'peach', hex: '#FF8A4C', label: '蜜桃橙', gradient: 'linear-gradient(135deg, #FF8A4C, #F26A24)' },
+  { id: 'rose', hex: '#FF5C8A', label: '玫瑰粉', gradient: 'linear-gradient(135deg, #FF5C8A, #E83E72)' },
+  { id: 'amber', hex: '#F5B544', label: '琥珀金', gradient: 'linear-gradient(135deg, #F5B544, #E09A1F)' },
+  { id: 'teal', hex: '#14B8A6', label: '青碧色', gradient: 'linear-gradient(135deg, #14B8A6, #0E9486)' },
+  { id: 'slate', hex: '#64748B', label: '暗夜灰', gradient: 'linear-gradient(135deg, #64748B, #475569)' },
 ];
 
 const DEFAULTS = {
@@ -36,7 +26,6 @@ const DEFAULTS = {
   accent: '#7C6CFF',
   useCustomAccent: false,
   customAccent: '',
-  avatarId: 'star',
 };
 
 function normalizeHex(input) {
@@ -55,8 +44,10 @@ function accentOf(cfg) {
   return cfg.accent;
 }
 
-function avatarOf(cfg) {
-  return AVATAR_PRESETS.find((a) => a.id === cfg.avatarId) || AVATAR_PRESETS[0];
+function gradientOf(hex) {
+  const preset = ACCENT_PRESETS.find((p) => p.hex.toLowerCase() === String(hex).toLowerCase());
+  if (preset) return preset.gradient;
+  return `linear-gradient(135deg, ${hex}, ${hex})`;
 }
 
 module.exports = defineMelunePlugin({
@@ -66,6 +57,8 @@ module.exports = defineMelunePlugin({
       ...DEFAULTS,
       ...(cfg && typeof cfg === 'object' ? cfg : {}),
     };
+    // 旧版头像字段不再使用，清理残留
+    delete cfg.avatarId;
 
     async function save(next) {
       cfg = { ...cfg, ...next };
@@ -79,8 +72,6 @@ module.exports = defineMelunePlugin({
       try {
         if (ctx.ui && typeof ctx.ui.setAppearance === 'function') ctx.ui.setAppearance(cfg.mode);
         if (ctx.ui && typeof ctx.ui.setAccentColor === 'function') ctx.ui.setAccentColor(accentOf(cfg));
-        const av = avatarOf(cfg);
-        if (ctx.ui && typeof ctx.ui.setAvatar === 'function') ctx.ui.setAvatar({ glyph: av.glyph, color: av.color });
       } catch (err) {
         ctx.log('warn', `外观接口暂不可用：${(err && err.message) || err}`);
       }
@@ -93,18 +84,17 @@ module.exports = defineMelunePlugin({
 
       render() {
         const accent = accentOf(cfg);
-        const avatar = avatarOf(cfg);
 
         return {
-          subtitle: '外观模式 · 头像标识 · 强调色定制',
+          subtitle: '外观模式 · 强调色 · 自定义配色',
           sections: [
             {
               blocks: [
                 {
                   type: 'hero-banner',
                   title: '外观定制台',
-                  subtitle: `当前：${modeLabel(cfg.mode)} · 强调色 ${accent} · 头像 ${avatar.label}`,
-                  badge: avatar.glyph,
+                  subtitle: `当前：${modeLabel(cfg.mode)} · 强调色 ${accent}`,
+                  badge: accent.toUpperCase(),
                   tone: 'accent',
                 },
               ],
@@ -125,14 +115,23 @@ module.exports = defineMelunePlugin({
               title: '主题强调色',
               blocks: [
                 {
-                  type: 'badge-list',
+                  type: 'media-grid',
+                  columns: 4,
+                  circle: true,
                   title: '精选配色',
-                  items: ACCENT_PRESETS.map((p) => ({
-                    label: `${p.hex} ${p.label}`,
-                    active: !cfg.useCustomAccent && cfg.accent.toLowerCase() === p.hex.toLowerCase(),
-                    action: 'pickAccent',
-                    payload: { hex: p.hex, id: p.id },
-                  })),
+                  emptyText: '暂无配色',
+                  items: ACCENT_PRESETS.map((p) => {
+                    const active = !cfg.useCustomAccent && cfg.accent.toLowerCase() === p.hex.toLowerCase();
+                    return {
+                      id: `accent-${p.id}`,
+                      title: p.label,
+                      subtitle: p.hex,
+                      badge: active ? '已选' : undefined,
+                      placeholderColor: p.gradient,
+                      action: 'pickAccent',
+                      payload: { hex: p.hex, id: p.id },
+                    };
+                  }),
                 },
                 {
                   type: 'text-input',
@@ -156,29 +155,6 @@ module.exports = defineMelunePlugin({
               ],
             },
             {
-              title: '账号头像标识',
-              blocks: [
-                {
-                  type: 'badge-list',
-                  title: '八款专属头像',
-                  items: AVATAR_PRESETS.map((a) => ({
-                    label: `${a.glyph} ${a.label}`,
-                    active: cfg.avatarId === a.id,
-                    action: 'pickAvatar',
-                    payload: { id: a.id },
-                  })),
-                },
-                {
-                  type: 'kv-grid',
-                  columns: 2,
-                  items: [
-                    { label: '当前头像', value: `${avatar.glyph} ${avatar.label}`, accent: true },
-                    { label: '标识底色', value: avatar.color },
-                  ],
-                },
-              ],
-            },
-            {
               blocks: [
                 {
                   type: 'collapsible',
@@ -189,7 +165,7 @@ module.exports = defineMelunePlugin({
                     {
                       type: 'notice',
                       tone: 'info',
-                      text: '本插件将外观方案保存在隔离沙箱；当弥音宿主开放外观 / 强调色 / 头像写入接口时会即时下发，旧版本宿主则作为本地方案留存，不影响 App 本体设置。',
+                      text: '本插件将外观方案保存在隔离沙箱；当弥音宿主开放外观 / 强调色写入接口时会即时下发，旧版本宿主则作为本地方案留存，不影响 App 本体设置。',
                     },
                     {
                       type: 'button-row',
@@ -235,13 +211,6 @@ module.exports = defineMelunePlugin({
           await save({ useCustomAccent: true, customAccent: hex });
           ctx.ui.haptic('success');
           ctx.ui.toast(`已应用自定义强调色 ${hex}`);
-          return;
-        }
-        if (action === 'pickAvatar') {
-          const id = String((payload && payload.id) || 'star');
-          if (!AVATAR_PRESETS.some((a) => a.id === id)) return;
-          await save({ avatarId: id });
-          ctx.ui.haptic('selection');
           return;
         }
         if (action === 'resetTheme') {

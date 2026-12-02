@@ -1,13 +1,20 @@
-// melune-genre-radio v0.0.1 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道，点选后用酷狗曲库随机检索并送入原生播放队列。
+// melune-genre-radio v0.0.2 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道，点选后用酷狗曲库多关键词聚合检索、去重洗牌并送入原生播放队列。
+// v0.0.2：每个频道配专属配色图标；扩大曲目池（多关键词聚合 + 去重 + 上限 60 首）；清单声明资料库入口。
 
-const LAST_KEY = 'radio.last.v1';
+const LAST_KEY = 'radio.last.v2';
 
 const GROUPS = [
-  { id: 'mood', title: '心情氛围' },
-  { id: 'scene', title: '生活场景' },
-  { id: 'style', title: '曲风语言' },
+  { id: 'mood', title: '心情氛围', tag: '心情' },
+  { id: 'scene', title: '生活场景', tag: '场景' },
+  { id: 'style', title: '曲风语言', tag: '曲风' },
 ];
+
+const GROUP_PALETTE = {
+  mood: ['#7C6CFF', '#3D8BFF', '#14B8A6', '#8B5CF6', '#0EA5E9'],
+  scene: ['#22C55E', '#14B8A6', '#F5B544', '#84CC16', '#06B6D4'],
+  style: ['#FF5C8A', '#FF8A4C', '#F5B544', '#EC4899', '#F97316'],
+};
 
 const GENRES = [
   // 心情氛围
@@ -59,6 +66,8 @@ const GENRES = [
   { id: 'classical', label: '古典', keyword: '古典音乐名曲', group: 'style' },
 ];
 
+const POOL_CAP = 60;
+
 function shuffle(list) {
   const arr = list.slice();
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -80,6 +89,12 @@ function toTrack(song) {
   };
 }
 
+function genreColor(genre, index) {
+  const palette = GROUP_PALETTE[genre.group] || GROUP_PALETTE.mood;
+  const hex = palette[index % palette.length];
+  return `linear-gradient(135deg, ${hex}, ${hex}CC)`;
+}
+
 module.exports = defineMelunePlugin({
   async setup(ctx) {
     let lastGenreId = await ctx.storage.get(LAST_KEY, '');
@@ -87,6 +102,28 @@ module.exports = defineMelunePlugin({
 
     function genreById(id) {
       return GENRES.find((g) => g.id === id);
+    }
+
+    async function fetchPool(genre) {
+      const map = new Map();
+      const queries = [genre.keyword, `${genre.keyword} 热门`, `${genre.keyword} 经典`];
+      for (const q of queries) {
+        for (let page = 1; page <= 3; page += 1) {
+          try {
+            const res = await ctx.kugou.searchSongs(q, page, 30);
+            const songs = res && Array.isArray(res.songs) ? res.songs : [];
+            if (!songs.length) break;
+            for (const s of songs) {
+              const t = toTrack(s);
+              const key = t.hash || t.title;
+              if (key && !map.has(key)) map.set(key, t);
+            }
+          } catch (err) {
+            ctx.log('warn', `曲风检索子查询失败：${(err && err.message) || err}`);
+          }
+        }
+      }
+      return [...map.values()];
     }
 
     async function playGenre(id) {
@@ -99,10 +136,8 @@ module.exports = defineMelunePlugin({
       loadingGenre = genre.id;
       ctx.ui.refreshPanel();
       try {
-        const res = await ctx.kugou.searchSongs(genre.keyword);
-        const songs = (res && Array.isArray(res.songs) ? res.songs : []).map(toTrack)
-          .filter((t) => t.hash || t.title);
-        const tracks = shuffle(songs);
+        const songs = await fetchPool(genre);
+        const tracks = shuffle(songs).slice(0, POOL_CAP);
         if (!tracks.length) {
           ctx.ui.toast(`「${genre.label}」暂未匹配到曲目，换个频道试试`);
           return;
@@ -136,7 +171,7 @@ module.exports = defineMelunePlugin({
               {
                 type: 'hero-banner',
                 title: '曲风电台',
-                subtitle: `${GENRES.length} 种心情曲风 · 点选即随机匹配开播`,
+                subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合随机开播`,
                 badge: `${GENRES.length} 频道`,
                 tone: 'accent',
               },
@@ -145,9 +180,12 @@ module.exports = defineMelunePlugin({
         ];
 
         for (const group of GROUPS) {
-          const items = GENRES.filter((g) => g.group === group.id).map((g) => ({
+          const items = GENRES.filter((g) => g.group === group.id).map((g, i) => ({
             id: `genre-${g.id}`,
             title: g.label,
+            subtitle: group.tag,
+            badge: lastGenreId === g.id ? '播放中' : undefined,
+            placeholderColor: genreColor(g, i),
             active: lastGenreId === g.id,
             action: 'playGenre',
             payload: { id: g.id },
@@ -170,7 +208,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '频道曲目由本机直连酷狗曲库按关键词随机检索并洗牌送入播放队列；曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道。',
+              text: '频道曲目由本机直连酷狗曲库按多组关键词聚合、去重洗牌后送入播放队列；曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道。',
             },
           ],
         });

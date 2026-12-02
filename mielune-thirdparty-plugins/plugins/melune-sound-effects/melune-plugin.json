@@ -2,21 +2,22 @@
   "protocol": "melune-ext/v1",
   "id": "melune-sound-effects",
   "name": "音效增强",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "author": "HHX",
   "license": "MIT",
   "category": "audio",
   "icon": "wave-sine",
   "featured": true,
-  "tagline": "九种沉浸音效预设 · 环绕 / 低音 / 人声 / 现场一键切换",
-  "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款预设；每款附带六段均衡曲线建议，选中后保存在插件隔离沙箱，宿主开放 DSP 均衡接口时即时下发。",
+  "tagline": "内置音效预设 + 自定义音效 · 经 DSP 通道实时作用于播放",
+  "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。插件注册宿主音频效果处理器，经 DSP 通道把低音增强、人声强化等作用于当前播放，并在播放页 / 偏好设置的音效面板中体现当前音效。",
   "entry": "index.js",
-  "sha256": "a81b3cfda06d477941192e9ede66372f756b6b139c37b4025adc121054dde99c",
+  "sha256": "7afe0b4ec9d218829f5480c4d66369b4b528fd9d8239774117f2da9890632039",
   "minAppVersion": "2.6.2",
   "homepage": "",
   "permissions": [
     "storage",
-    "ui.panel"
+    "ui.panel",
+    "audio.dsp"
   ],
   "hostPermissions": []
 }
