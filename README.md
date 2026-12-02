@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|
 | 全源导入 | `melune-multi-import` | 0.0.4 | 工具 | 云端歌单读写、试听播控 | 深蓝九宫格导入箭 |
 | 曲风电台 | `melune-genre-radio` | 0.0.4 | 音频 | 播放队列写入 | 青绿九宫格音符电台 |
-| 一起听 | `melune-listen-together` | 0.0.1 | 工具 | 播放队列写入 | 双人群组图标 |
+| 一起听 | `melune-listen-together` | 0.0.2 | 工具 | 播放队列写入 | 双人群组图标 |
 
 ---
 
@@ -126,11 +126,11 @@
 
 ---
 
-## 三、一起听（melune-listen-together · v0.0.1）
+## 三、一起听（melune-listen-together · v0.0.2）
 
 ### 3.1 插件定位
 
-粘贴各音乐平台的一起看 / 分享链接或文案，自动识别平台与曲目关键词，在本机曲库匹配同名曲目并送入播放队列，与好友各自由本机听同一首；另提供 6 位房间口令作为双方对照备忘。
+粘贴各音乐平台的分享链接或文案，识别平台、歌名与歌手，本机曲库联合检索打分后匹配同一首开播；配合**自建 HTTP 中继**组建房间，房主推送当前曲目与播放 / 暂停状态，客人轮询对齐同一首并镜像播放 / 暂停。未配中继时退化为离线邀请口令，双方粘贴同一邀请在本机匹配同一首。
 
 ### 3.2 支持识别的平台
 
@@ -146,17 +146,31 @@
 | 咪咕音乐 | `migu.cn` |
 | 番茄音乐 | `fanqie`、`fanqienovel` |
 
-### 3.3 解析与开播流程
+### 3.3 匹配与开播流程
 
-1. 在输入框粘贴分享链接或文案，点「解析分享」。
-2. 插件识别平台、曲目标识（song / playlist / hash / id 等）与歌名关键词（优先取《歌名》、“歌名 - 歌手”）。
-3. 点「一起听开播」，用关键词在本机酷狗曲库检索，匹配曲目送入原生播放队列。
-4. 「生成房间口令」得到 6 位口令，可复制发给好友；「加入口令」可记下好友发来的口令。
+1. 在输入框粘贴分享链接或文案，点「解析分享」；插件识别平台、曲目标识、歌名与歌手（优先取《歌名》、“歌名 - 歌手”）。
+2. 点「一起听开播」，用「歌名 歌手」联合检索本机酷狗曲库，按歌名 / 歌手相似度打分，最佳候选优先送入原生播放队列，其余候选紧随其后。
+3. 点「建房（房主）」生成 6 位房间口令；建房后当前曲目与播放状态自动推送到中继。
+4. 好友在「加入房间」输入口令成为客人，每 5 秒轮询中继：曲目不一致时本机匹配同一首，对方暂停则本机暂停；也可「立即同步」手动拉取一次。
+5. 「复制邀请」把当前曲目编码成离线邀请口令发给好友；好友粘贴邀请口令即可在本机匹配同一首。
 
-### 3.4 权限与边界
+### 3.4 自建中继部署
+
+参考脚本 `scripts/relay-server.mjs`（零依赖 Node 18+）：
+
+```bash
+node scripts/relay-server.mjs                 # 默认 8787 端口
+PORT=8787 DATA_FILE=./rooms.json node scripts/relay-server.mjs
+```
+
+- 接口：`GET /rooms/:code` 读取房间状态；`PUT/POST /rooms/:code` 写入；`GET /health` 健康检查；已带 CORS 响应头。
+- 部署到两台手机都能访问的公网地址后，在插件「中继服务地址」填根地址（不带 `/rooms` 后缀）。
+- 房间状态默认保留 1 小时，可选 JSON 文件持久化。
+
+### 3.5 权限与边界
 
 - 声明权限：`storage`、`network`、`kugou.api`、`ui.panel`；宿主权限：`player.control`。
-- 插件不搭建实时同步服务器，也不内嵌各平台官方一起听房间；逐句进度同步请使用各平台官方一起听功能。跨平台曲目以本机曲库可匹配到的版本为准。
+- 宿主插件沙箱不暴露播放进度读取与拖动接口，中继只中转「曲目标识 + 播放/暂停」，**无法逐句锁定播放进度**；音频流由各自本机播放器播放。跨平台曲目以本机曲库可匹配到的版本为准。
 
 ---
 
@@ -206,7 +220,7 @@ https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main
 |---|---|---|---|---|
 | 全源导入 | storage / network / kugou.api / ui.panel | kugou.playlist / player.control | 账号凭证、导入偏好、断点快照存隔离沙箱 | 各音乐平台官方域名 |
 | 曲风电台 | storage / ui.panel / kugou.api | player.control | 最近频道存隔离沙箱 | 酷狗曲库检索 |
-| 一起听 | storage / network / kugou.api / ui.panel | player.control | 口令、最近解析结果存隔离沙箱 | 酷狗曲库检索、分享链接解析 |
+| 一起听 | storage / network / kugou.api / ui.panel | player.control | 中继地址、房间口令、最近解析结果存隔离沙箱 | 酷狗曲库检索、分享链接解析、自建中继读写 |
 
 - 所有插件数据位于 `ext.data.<插件ID>:*` 命名空间，互相隔离，无法读取其他插件或 App 本体数据。
 - 插件不收集、不上传任何个人信息；账号类凭证退出登录即清除。
@@ -224,9 +238,10 @@ mielune-thirdparty-plugins/
 ├── assets/icons/                           # 品牌 / 插件 / 九平台图标素材
 ├── scripts/
 │   ├── build-registry.mjs                  # 生成索引 + 计算 / 校验 SHA-256
-│   └── self-test.mjs                       # mock ctx 三款插件冒烟自测
+│   ├── self-test.mjs                       # mock ctx 三款插件冒烟自测
+│   └── relay-server.mjs                    # 一起听自建中继参考服务端
 └── plugins/
     ├── melune-multi-import/                # 全源导入 0.0.4
     ├── melune-genre-radio/                 # 曲风电台 0.0.4
-    └── melune-listen-together/             # 一起听 0.0.1
+    └── melune-listen-together/             # 一起听 0.0.2
 ```
