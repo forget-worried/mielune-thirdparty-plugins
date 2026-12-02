@@ -171,6 +171,43 @@ const PLATFORM_META = {
 };
 const PLATFORM_ORDER = ['netease', 'qq', 'qishui', 'apple', 'kugou', 'kuwo', 'bodian', 'migu', 'fanqie'];
 
+// 各音乐来源对应的 Lucide 开源线性图标（24 viewBox，内嵌 SVG data-URI 离线渲染）
+const PLAT_ICONS = {
+  netease: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />',
+  qq: '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />',
+  qishui: '<path d="m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8" /><path d="M5 8h14" /><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0" /><path d="m12 8 1-6h2" />',
+  apple: '<path d="M12 6.528V3a1 1 0 0 1 1-1" /><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21" />',
+  kugou: '<path d="M11.25 16.25h1.5L12 17z" /><path d="M16 14v.5" /><path d="M4.42 11.247A13.2 13.2 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.7 11.7 0 0 0-.493-3.309" /><path d="M8 14v.5" /><path d="M8.5 8.5c-.384 1.05-1.083 2.028-2.344 2.5-1.931.722-3.576-.297-3.656-1-.113-.994 1.177-6.53 4-7 1.923-.321 3.651.845 3.651 2.235A7.5 7.5 0 0 1 14 5.277c0-1.39 1.844-2.598 3.767-2.277 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5" />',
+  kuwo: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />',
+  bodian: '<circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" />',
+  migu: '<path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" /><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" /><circle cx="12" cy="9" r="2" /><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" /><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" /><path d="M9.5 18h5" /><path d="m8 22 4-11 4 11" />',
+  fanqie: '<path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z" /><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34" /><path d="m14 10-5.5 5.5" /><path d="M14 17.85V10H6.15" />',
+};
+
+function platformStops(meta) {
+  const hex = String(meta.gradient || '').match(/#[0-9A-Fa-f]{6}/g) || [];
+  return hex.length >= 2 ? [hex[0], hex[1]] : [meta.color, meta.color];
+}
+
+// 来源圆形图标：平台渐变底 + 白色线性图标；选中时外圈双层蓝色光圈提示
+function platformIconUri(pid, meta, active) {
+  const [c1, c2] = platformStops(meta);
+  const inner = PLAT_ICONS[pid] || '<circle cx="12" cy="12" r="6" />';
+  const ring = active
+    ? '<circle cx="12" cy="12" r="11.4" fill="none" stroke="#5B8DEF" stroke-width="2.2" opacity="0.3"/>' +
+      '<circle cx="12" cy="12" r="10.1" fill="none" stroke="#8FB4FF" stroke-width="1.6" opacity="0.95"/>'
+    : '';
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    '<defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">' +
+    `<stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>` +
+    '</linearGradient></defs>' +
+    '<circle cx="12" cy="12" r="11" fill="url(#pg)"/>' +
+    `<g fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</g>` +
+    ring + '</svg>';
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms || 0)));
 }
@@ -2052,13 +2089,14 @@ module.exports = defineMelunePlugin({
                 title: '选择音乐来源',
                 items: PLATFORM_ORDER.map((pid) => {
                   const m = PLATFORM_META[pid];
+                  const isActive = platform === pid;
                   return {
                     id: `plat-${pid}`,
                     title: m.label,
                     subtitle: m.mode === 'account' ? '账号直登' : m.mode === 'host' ? '无损直拷' : m.mode === 'link' ? '链接导入' : '文本导入',
-                    badge: platform === pid ? '当前' : undefined,
+                    badge: isActive ? '当前' : undefined,
+                    coverUrl: platformIconUri(pid, m, isActive),
                     placeholderColor: m.gradient,
-                    active: platform === pid,
                     action: 'switchPlatform',
                     payload: { id: pid },
                   };

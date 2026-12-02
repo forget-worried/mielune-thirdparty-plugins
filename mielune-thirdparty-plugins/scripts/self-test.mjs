@@ -154,7 +154,15 @@ async function main() {
       await panel.onAction('switchPlatform', { id: 'qq' });
       const view = panel.render();
       validateView(view, manifest.id);
-      ok('全源导入：平台切换动作闭环');
+      const platItems = view.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items).filter((i) => String(i.id).startsWith('plat-'));
+      assert.ok(platItems.length === 9, `全源导入：9 个来源按钮（实际 ${platItems.length}）`);
+      const activePlat = platItems.find((i) => i.id === 'plat-qq');
+      const idlePlat = platItems.find((i) => i.id === 'plat-netease');
+      assert.ok(activePlat && activePlat.badge === '当前', '全源导入：选中来源标注当前');
+      assert.ok(activePlat.coverUrl && activePlat.coverUrl.startsWith('data:image/svg+xml'), '全源导入：来源使用内嵌矢量图标');
+      assert.ok(activePlat.coverUrl.includes('5B8DEF'), '全源导入：选中来源外圈光圈提示');
+      assert.ok(idlePlat && !idlePlat.coverUrl.includes('5B8DEF'), '全源导入：未选中来源无光圈');
+      ok('全源导入：平台切换闭环 · 矢量图标与选中光圈正常');
     }
   }
 
