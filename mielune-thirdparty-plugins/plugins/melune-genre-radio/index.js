@@ -1,6 +1,6 @@
-// melune-genre-radio v0.0.7 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道方块边框高亮、图标变色。
-// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
+// melune-genre-radio v0.0.8 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道仅图标变高亮蓝，不画四周边框。
+// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -135,17 +135,14 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）；active 时在方块四周绘制高亮边框 + 浅色底，图标同步变为高亮蓝，离线可用
+// 内嵌线性图标（SVG data-URI）；active 时仅图标描边变为高亮蓝，不绘制四周边框；图标整体略缩小，离线可用
 function iconUri(inner, active) {
   const stroke = active ? '#B9D2FF' : '#FFFFFF';
-  const frame = active
-    ? '<rect x="0.6" y="0.6" width="22.8" height="22.8" rx="6" fill="none" stroke="#5B8DEF" stroke-width="2" opacity="0.25"/>' +
-      '<rect x="1.7" y="1.7" width="20.6" height="20.6" rx="5" fill="#5B8DEF" fill-opacity="0.16" stroke="#8FB4FF" stroke-width="1.7"/>'
-    : '';
+  const glyph = `<g transform="translate(12 12) scale(0.82) translate(-12 -12)">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-    frame + inner + '</svg>';
+    glyph + '</svg>';
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
@@ -154,8 +151,7 @@ module.exports = defineMelunePlugin({
     let lastGenreId = '';
     let loadingGenre = '';
     let ownHashes = new Set();
-    // 仅记忆各频道上次开播时间（用于排序），不记忆选中高亮；选中态只跟当前在播曲目走
-    let lastPlayedAt = {};
+    // 频道固定按清单原顺序展示，选中后不移动位置；选中态只跟当前在播曲目走
 
     function genreById(id) {
       return GENRES.find((g) => g.id === id);
@@ -219,7 +215,6 @@ module.exports = defineMelunePlugin({
           await ctx.player.playTracks(tracks, 0);
         }
         lastGenreId = genre.id;
-        lastPlayedAt[genre.id] = Date.now();
         ctx.ui.haptic('success');
         ctx.ui.toast(`已开播「${genre.label}」· 本次匹配 ${tracks.length} 首`);
       } catch (err) {
@@ -274,9 +269,8 @@ module.exports = defineMelunePlugin({
         }
 
         for (const group of GROUPS) {
-          const groupGenres = GENRES.filter((g) => g.group === group.id).slice();
-          // 常用（最近开播）的频道排在前面；未开播过的保持原顺序
-          groupGenres.sort((a, b) => (lastPlayedAt[b.id] || 0) - (lastPlayedAt[a.id] || 0));
+          // 固定按清单原顺序展示，选中 / 开播后不调整位置
+          const groupGenres = GENRES.filter((g) => g.group === group.id);
           const items = groupGenres.map((g) => {
             const isActive = lastGenreId === g.id;
             const isLoading = loadingGenre === g.id;

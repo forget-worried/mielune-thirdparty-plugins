@@ -130,6 +130,13 @@ async function main() {
     const { manifest, panel, played, toasts, ctx, trackHandler } = await runPlugin(dir);
 
     if (manifest.id === 'melune-genre-radio') {
+      const orderOf = (view) =>
+        view.sections
+          .flatMap((s) => s.blocks)
+          .filter((b) => b.type === 'media-grid')
+          .map((b) => b.items.map((i) => i.id));
+      const orderBefore = orderOf(panel.render());
+
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');
       const radioView = panel.render();
@@ -137,9 +144,10 @@ async function main() {
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
-      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道方块边框高亮');
-      assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标同步变色');
-      assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无高亮边框');
+      assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标变色');
+      assert.ok(!activeItem.coverUrl.includes('5B8DEF') && !activeItem.coverUrl.includes('8FB4FF'), '曲风电台：选中频道四周无高亮边框');
+      assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持白色图标且无框');
+      assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
       // 当前频道显示「换一批」，且数量文案不再写死 300 首
       const reshuffleBtn = radioView.sections
@@ -152,14 +160,14 @@ async function main() {
       await panel.onAction('replayGenre', { id: 'guofeng' });
       assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
 
-      // 模拟切到外部曲目：选中高亮应自动清除
+      // 模拟切到外部曲目：选中图标变色应自动清除
       trackHandler()({ hash: 'external-999', title: '外部歌曲' });
       const afterView = panel.render();
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge !== '播放中', '曲风电台：切到外部曲目后清除选中徽标');
-      assert.ok(afterActive && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除高亮边框');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 边框高亮/图标变色/切走清除正常`);
+      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/仅图标变色/切走清除正常`);
     }
 
     if (manifest.id === 'melune-multi-import') {
