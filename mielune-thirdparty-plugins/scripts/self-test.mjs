@@ -65,6 +65,7 @@ function makeCtx() {
     },
     log: (lvl, msg) => logs.push([lvl, msg]),
     registerPanel: (p) => { panel = p; },
+    store,
   };
   return { ctx, getPanel: () => panel, played, toasts, store, logs, trackHandler: () => trackHandler };
 }
@@ -140,6 +141,17 @@ async function main() {
       assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标同步变色');
       assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无高亮边框');
 
+      // 当前频道显示「换一批」，且数量文案不再写死 300 首
+      const reshuffleBtn = radioView.sections
+        .flatMap((s) => s.blocks)
+        .flatMap((b) => b.buttons || [])
+        .find((x) => x.action === 'replayGenre');
+      assert.ok(reshuffleBtn, '曲风电台：当前频道显示换一批按钮');
+      const hero = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
+      assert.ok(hero && !/300 首随机/.test(hero.subtitle), '曲风电台：数量文案以曲库实际匹配为准');
+      await panel.onAction('replayGenre', { id: 'guofeng' });
+      assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
+
       // 模拟切到外部曲目：选中高亮应自动清除
       trackHandler()({ hash: 'external-999', title: '外部歌曲' });
       const afterView = panel.render();
@@ -162,6 +174,40 @@ async function main() {
       assert.ok(activePlat.coverUrl && activePlat.coverUrl.startsWith('data:image/svg+xml'), '全源导入：来源使用内嵌矢量图标');
       assert.ok(activePlat.coverUrl.includes('5B8DEF'), '全源导入：选中来源外圈光圈提示');
       assert.ok(idlePlat && !idlePlat.coverUrl.includes('5B8DEF'), '全源导入：未选中来源无光圈');
+
+      // 页面写明支持的输入范围，不承诺登录读取私人歌单
+      const allText = JSON.stringify(view);
+      assert.ok(allText.includes('公开歌单链接') && allText.includes('一行一首'), '全源导入：页面写明支持的输入范围');
+
+      // 「包含版本」开关存在且可持久化
+      const toggles = view.sections
+        .flatMap((s) => s.blocks)
+        .flatMap((b) => (Array.isArray(b.blocks) ? b.blocks : []))
+        .filter((b) => b.type === 'toggle');
+      const verToggle = toggles.find((t) => t.id === 'includeVersions');
+      assert.ok(verToggle, '全源导入：包含 Live/DJ/伴奏/Remix 版本开关存在');
+      await panel.onAction('toggleIncludeVersions');
+      const savedPrefs = JSON.parse(ctx.store.get('prefs.v1') || '{}');
+      assert.strictEqual(savedPrefs.includeVersions, true, '全源导入：版本开关持久化到本机存储');
+
+      // 链接二维码：生成后以内嵌 SVG 展示，且明确不做扫码登录
+      const qrUrl = 'https://music.163.com/playlist?id=1234567890';
+      await panel.onAction('generateQr', { value: qrUrl });
+      const qrView = panel.render();
+      const qrBlock = qrView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').find((b) => b.items.some((i) => i.id === 'qr-preview'));
+      assert.ok(qrBlock, '全源导入：生成二维码后展示二维码区块');
+      const qrItem = qrBlock.items.find((i) => i.id === 'qr-preview');
+      assert.ok(qrItem.coverUrl && qrItem.coverUrl.startsWith('data:image/svg+xml'), '全源导入：二维码为离线生成的内嵌 SVG');
+      assert.strictEqual(qrItem.subtitle, qrUrl, '全源导入：二维码下方标注原始链接');
+      const qrText = JSON.stringify(qrView);
+      assert.ok(qrText.includes('不做扫码登录'), '全源导入：明确二维码不用于扫码登录');
+
+      // 切到其他来源后二维码预览应清除，不残留
+      await panel.onAction('switchPlatform', { id: 'netease' });
+      const afterQrView = panel.render();
+      const afterQrBlock = afterQrView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').some((b) => b.items.some((i) => i.id === 'qr-preview'));
+      assert.ok(!afterQrBlock, '全源导入：切换来源后清除二维码预览');
+
       ok('全源导入：平台切换闭环 · 矢量图标与选中光圈正常');
     }
   }

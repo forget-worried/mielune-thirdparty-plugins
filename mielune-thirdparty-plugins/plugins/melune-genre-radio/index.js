@@ -1,6 +1,6 @@
-// melune-genre-radio v0.0.6 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v0.0.7 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道方块边框高亮、图标变色。
-// 点选后用酷狗曲库多关键词聚合检索、去重洗牌（单频道上限 300 首）并送入原生播放队列；切到外部曲目后自动清除选中态。
+// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -110,6 +110,7 @@ const GENRES = [
   { id: 'classical', label: '古典', keyword: '古典音乐名曲', group: 'style' },
 ];
 
+// 单频道最多保留的候选上限（并非承诺可播数量；实际以本机曲库匹配结果为准）
 const POOL_CAP = 300;
 const QUERY_PAGES = 4;
 
@@ -153,6 +154,8 @@ module.exports = defineMelunePlugin({
     let lastGenreId = '';
     let loadingGenre = '';
     let ownHashes = new Set();
+    // 仅记忆各频道上次开播时间（用于排序），不记忆选中高亮；选中态只跟当前在播曲目走
+    let lastPlayedAt = {};
 
     function genreById(id) {
       return GENRES.find((g) => g.id === id);
@@ -206,7 +209,9 @@ module.exports = defineMelunePlugin({
         const songs = await fetchPool(genre);
         const tracks = shuffle(songs).slice(0, POOL_CAP);
         if (!tracks.length) {
-          ctx.ui.toast(`「${genre.label}」暂未匹配到曲目，换个频道试试`);
+          lastGenreId = '';
+          ownHashes = new Set();
+          ctx.ui.toast(`「${genre.label}」暂未匹配到可播曲目，换个频道试试`);
           return;
         }
         ownHashes = new Set(tracks.map((t) => t.hash).filter(Boolean));
@@ -214,8 +219,9 @@ module.exports = defineMelunePlugin({
           await ctx.player.playTracks(tracks, 0);
         }
         lastGenreId = genre.id;
+        lastPlayedAt[genre.id] = Date.now();
         ctx.ui.haptic('success');
-        ctx.ui.toast(`已开播「${genre.label}」· ${tracks.length} 首随机`);
+        ctx.ui.toast(`已开播「${genre.label}」· 本次匹配 ${tracks.length} 首`);
       } catch (err) {
         ctx.log('warn', `曲风检索失败：${(err && err.message) || err}`);
         ctx.ui.toast('曲目检索失败，请稍后重试');
@@ -232,13 +238,14 @@ module.exports = defineMelunePlugin({
       },
 
       render() {
+        const activeGenre = genreById(lastGenreId);
         const sections = [
           {
             blocks: [
               {
                 type: 'hero-banner',
                 title: '曲风电台',
-                subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合 · 单频道至多 ${POOL_CAP} 首随机`,
+                subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合 · 曲目以本机曲库实际匹配为准`,
                 badge: `${GENRES.length} 频道`,
                 tone: 'accent',
               },
@@ -246,8 +253,31 @@ module.exports = defineMelunePlugin({
           },
         ];
 
+        if (activeGenre) {
+          sections.push({
+            blocks: [
+              {
+                type: 'button-row',
+                buttons: [
+                  {
+                    id: 'reshuffle',
+                    label: `换一批「${activeGenre.label}」`,
+                    action: 'replayGenre',
+                    payload: { id: activeGenre.id },
+                    variant: 'secondary',
+                    loading: Boolean(loadingGenre),
+                  },
+                ],
+              },
+            ],
+          });
+        }
+
         for (const group of GROUPS) {
-          const items = GENRES.filter((g) => g.group === group.id).map((g) => {
+          const groupGenres = GENRES.filter((g) => g.group === group.id).slice();
+          // 常用（最近开播）的频道排在前面；未开播过的保持原顺序
+          groupGenres.sort((a, b) => (lastPlayedAt[b.id] || 0) - (lastPlayedAt[a.id] || 0));
+          const items = groupGenres.map((g) => {
             const isActive = lastGenreId === g.id;
             const isLoading = loadingGenre === g.id;
             return {
@@ -279,7 +309,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '频道曲目由本机直连酷狗曲库按多组关键词聚合、去重洗牌后送入播放队列；曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道。',
+              text: '频道曲目由本机曲库按多组固定关键词聚合、去重洗牌后送入播放队列；每次拉取一批候选，实际可播数量以曲库匹配结果为准，曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道或点「换一批」。',
             },
           ],
         });
@@ -288,7 +318,7 @@ module.exports = defineMelunePlugin({
       },
 
       async onAction(action, payload) {
-        if (action === 'playGenre') {
+        if (action === 'playGenre' || action === 'replayGenre') {
           await playGenre(String((payload && payload.id) || ''));
         }
       },
