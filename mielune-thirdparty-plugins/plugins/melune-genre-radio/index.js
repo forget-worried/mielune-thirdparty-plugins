@@ -1,6 +1,6 @@
-// melune-genre-radio v0.0.9 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道图标变高亮蓝并带呼吸缩放 / 提亮动画，不画四周边框。
-// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
+// melune-genre-radio v0.0.10 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道图标变高亮蓝并带轻柔明暗呼吸，不画四周边框。
+// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；换一批顶部 / 底部各一份；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -139,11 +139,11 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）；active 时图标描边变高亮蓝；选中帧按呼吸节奏在两帧之间轻微缩放 / 提亮，离线可用
+// 内嵌线性图标（SVG data-URI）；active 时图标描边变高亮蓝；呼吸动画只做轻柔明暗 / 提亮，尺寸固定不跳动，离线可用
 function iconUri(inner, active, pulse) {
-  const stroke = active ? (pulse ? '#D6E4FF' : '#B9D2FF') : '#FFFFFF';
-  const scale = active ? (pulse ? 0.9 : 0.82) : 0.82;
-  const glyph = `<g transform="translate(12 12) scale(${scale}) translate(-12 -12)">${inner}</g>`;
+  const stroke = active ? (pulse ? '#DCE8FF' : '#B9D2FF') : '#FFFFFF';
+  const opacity = active ? (pulse ? 0.92 : 1) : 1;
+  const glyph = `<g transform="translate(12 12) scale(0.86) translate(-12 -12)" opacity="${opacity}">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
@@ -163,7 +163,7 @@ module.exports = defineMelunePlugin({
       pulseTimer = setInterval(() => {
         pulseTick = !pulseTick;
         if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
-      }, 750);
+      }, 1000);
     }
 
     function stopPulse() {
@@ -258,7 +258,15 @@ module.exports = defineMelunePlugin({
 
       render() {
         const activeGenre = genreById(lastGenreId);
-        // 换一批操作挂在顶部主卡片的主操作位，尽量保持在面板最上方
+        // 换一批操作：顶部主卡片主操作位一份；面板底部再放一份，滑到底部也能直接点到
+        const reshuffle = activeGenre
+          ? {
+              label: `换一批「${activeGenre.label}」`,
+              action: 'replayGenre',
+              payload: { id: activeGenre.id },
+              loading: Boolean(loadingGenre),
+            }
+          : null;
         const hero = {
           type: 'hero-banner',
           title: '曲风电台',
@@ -266,14 +274,7 @@ module.exports = defineMelunePlugin({
           badge: `${GENRES.length} 频道`,
           tone: 'accent',
         };
-        if (activeGenre) {
-          hero.primaryAction = {
-            label: `换一批「${activeGenre.label}」`,
-            action: 'replayGenre',
-            payload: { id: activeGenre.id },
-            loading: Boolean(loadingGenre),
-          };
-        }
+        if (reshuffle) hero.primaryAction = reshuffle;
         const sections = [{ blocks: [hero] }];
 
         for (const group of GROUPS) {
@@ -315,6 +316,23 @@ module.exports = defineMelunePlugin({
             },
           ],
         });
+
+        if (reshuffle) {
+          sections.push({
+            blocks: [
+              {
+                type: 'button-row',
+                buttons: [
+                  {
+                    id: 'reshuffle-bottom',
+                    ...reshuffle,
+                    variant: 'secondary',
+                  },
+                ],
+              },
+            ],
+          });
+        }
 
         return { subtitle: '按心情 / 场景 / 曲风选择频道', sections };
       },

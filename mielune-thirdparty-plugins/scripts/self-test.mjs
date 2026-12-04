@@ -149,12 +149,15 @@ async function main() {
       assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持白色图标且无框');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
-      // 「换一批」挂在顶部主卡片主操作位；数量文案不再写死 300 首
+      // 「换一批」顶部主卡片主操作位 + 面板底部按钮行各一份；数量文案不再写死 300 首
       const hero = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
       assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'replayGenre', '曲风电台：顶部主卡片显示换一批操作');
       assert.ok(hero && !/300 首随机/.test(hero.subtitle), '曲风电台：数量文案以曲库实际匹配为准');
-      // 选中帧：图标变高亮蓝并带呼吸缩放（初始帧 scale 0.82）
-      assert.ok(activeItem.coverUrl.includes('scale(0.82)'), '曲风电台：选中图标呼吸缩放帧正常');
+      const bottomRow = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row');
+      assert.ok(bottomRow && bottomRow.buttons.some((x) => x.action === 'replayGenre'), '曲风电台：面板底部也有换一批按钮');
+      // 选中帧：图标固定尺寸（scale 0.86），高亮蓝在两档浅色间轻柔呼吸
+      assert.ok(activeItem.coverUrl.includes('scale(0.86)'), '曲风电台：选中图标固定尺寸帧正常');
+      assert.ok(activeItem.coverUrl.includes('B9D2FF') || activeItem.coverUrl.includes('DCE8FF'), '曲风电台：选中图标呼吸配色正常');
       await panel.onAction('replayGenre', { id: 'guofeng' });
       assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
 
@@ -164,8 +167,8 @@ async function main() {
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge !== '播放中', '曲风电台：切到外部曲目后清除选中徽标');
-      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('D6E4FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/呼吸动画/换一批置顶/切走清除正常`);
+      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('DCE8FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/轻柔呼吸/换一批双份可达/切走清除正常`);
     }
 
     if (manifest.id === 'melune-multi-import') {
