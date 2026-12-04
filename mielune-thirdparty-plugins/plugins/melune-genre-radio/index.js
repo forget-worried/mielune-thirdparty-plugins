@@ -1,5 +1,5 @@
-// melune-genre-radio v0.0.8 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道仅图标变高亮蓝，不画四周边框。
+// melune-genre-radio v0.0.9 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道图标变高亮蓝并带呼吸缩放 / 提亮动画，不画四周边框。
 // 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
 
 const GROUPS = [
@@ -57,6 +57,10 @@ const ICONS = {
 };
 
 const FALLBACK_ICON = '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>';
+
+// 呼吸动画的帧状态与定时器（模块作用域，setup 与 teardown 共享）
+let pulseTimer = null;
+let pulseTick = false;
 
 const TILE_BG = 'linear-gradient(135deg, #2B2E36, #1B1D22)';
 
@@ -135,10 +139,11 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）；active 时仅图标描边变为高亮蓝，不绘制四周边框；图标整体略缩小，离线可用
-function iconUri(inner, active) {
-  const stroke = active ? '#B9D2FF' : '#FFFFFF';
-  const glyph = `<g transform="translate(12 12) scale(0.82) translate(-12 -12)">${inner}</g>`;
+// 内嵌线性图标（SVG data-URI）；active 时图标描边变高亮蓝；选中帧按呼吸节奏在两帧之间轻微缩放 / 提亮，离线可用
+function iconUri(inner, active, pulse) {
+  const stroke = active ? (pulse ? '#D6E4FF' : '#B9D2FF') : '#FFFFFF';
+  const scale = active ? (pulse ? 0.9 : 0.82) : 0.82;
+  const glyph = `<g transform="translate(12 12) scale(${scale}) translate(-12 -12)">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
@@ -151,7 +156,23 @@ module.exports = defineMelunePlugin({
     let lastGenreId = '';
     let loadingGenre = '';
     let ownHashes = new Set();
-    // 频道固定按清单原顺序展示，选中后不移动位置；选中态只跟当前在播曲目走
+    // 呼吸动画帧状态 / 定时器挂在模块作用域，便于 teardown 统一清理；频道固定按清单原顺序展示，选中后不移动位置
+
+    function startPulse() {
+      if (pulseTimer || !lastGenreId) return;
+      pulseTimer = setInterval(() => {
+        pulseTick = !pulseTick;
+        if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
+      }, 750);
+    }
+
+    function stopPulse() {
+      if (pulseTimer) {
+        clearInterval(pulseTimer);
+        pulseTimer = null;
+      }
+      pulseTick = false;
+    }
 
     function genreById(id) {
       return GENRES.find((g) => g.id === id);
@@ -165,6 +186,7 @@ module.exports = defineMelunePlugin({
         if (lastGenreId) {
           lastGenreId = '';
           ownHashes = new Set();
+          stopPulse();
           if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
         }
       });
@@ -207,6 +229,7 @@ module.exports = defineMelunePlugin({
         if (!tracks.length) {
           lastGenreId = '';
           ownHashes = new Set();
+          stopPulse();
           ctx.ui.toast(`「${genre.label}」暂未匹配到可播曲目，换个频道试试`);
           return;
         }
@@ -215,6 +238,7 @@ module.exports = defineMelunePlugin({
           await ctx.player.playTracks(tracks, 0);
         }
         lastGenreId = genre.id;
+        startPulse();
         ctx.ui.haptic('success');
         ctx.ui.toast(`已开播「${genre.label}」· 本次匹配 ${tracks.length} 首`);
       } catch (err) {
@@ -234,39 +258,23 @@ module.exports = defineMelunePlugin({
 
       render() {
         const activeGenre = genreById(lastGenreId);
-        const sections = [
-          {
-            blocks: [
-              {
-                type: 'hero-banner',
-                title: '曲风电台',
-                subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合 · 曲目以本机曲库实际匹配为准`,
-                badge: `${GENRES.length} 频道`,
-                tone: 'accent',
-              },
-            ],
-          },
-        ];
-
+        // 换一批操作挂在顶部主卡片的主操作位，尽量保持在面板最上方
+        const hero = {
+          type: 'hero-banner',
+          title: '曲风电台',
+          subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合 · 曲目以本机曲库实际匹配为准`,
+          badge: `${GENRES.length} 频道`,
+          tone: 'accent',
+        };
         if (activeGenre) {
-          sections.push({
-            blocks: [
-              {
-                type: 'button-row',
-                buttons: [
-                  {
-                    id: 'reshuffle',
-                    label: `换一批「${activeGenre.label}」`,
-                    action: 'replayGenre',
-                    payload: { id: activeGenre.id },
-                    variant: 'secondary',
-                    loading: Boolean(loadingGenre),
-                  },
-                ],
-              },
-            ],
-          });
+          hero.primaryAction = {
+            label: `换一批「${activeGenre.label}」`,
+            action: 'replayGenre',
+            payload: { id: activeGenre.id },
+            loading: Boolean(loadingGenre),
+          };
         }
+        const sections = [{ blocks: [hero] }];
 
         for (const group of GROUPS) {
           // 固定按清单原顺序展示，选中 / 开播后不调整位置
@@ -279,7 +287,7 @@ module.exports = defineMelunePlugin({
               title: g.label,
               subtitle: group.tag,
               badge: isLoading ? '加载中' : isActive ? '播放中' : undefined,
-              coverUrl: iconUri(ICONS[g.id] || FALLBACK_ICON, isActive),
+              coverUrl: iconUri(ICONS[g.id] || FALLBACK_ICON, isActive, pulseTick),
               placeholderColor: TILE_BG,
               action: 'playGenre',
               payload: { id: g.id },
@@ -319,5 +327,11 @@ module.exports = defineMelunePlugin({
     });
   },
 
-  teardown() {},
+  teardown() {
+    if (pulseTimer) {
+      clearInterval(pulseTimer);
+      pulseTimer = null;
+    }
+    pulseTick = false;
+  },
 });

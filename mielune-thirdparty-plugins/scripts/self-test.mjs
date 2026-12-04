@@ -149,25 +149,23 @@ async function main() {
       assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持白色图标且无框');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
-      // 当前频道显示「换一批」，且数量文案不再写死 300 首
-      const reshuffleBtn = radioView.sections
-        .flatMap((s) => s.blocks)
-        .flatMap((b) => b.buttons || [])
-        .find((x) => x.action === 'replayGenre');
-      assert.ok(reshuffleBtn, '曲风电台：当前频道显示换一批按钮');
+      // 「换一批」挂在顶部主卡片主操作位；数量文案不再写死 300 首
       const hero = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
+      assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'replayGenre', '曲风电台：顶部主卡片显示换一批操作');
       assert.ok(hero && !/300 首随机/.test(hero.subtitle), '曲风电台：数量文案以曲库实际匹配为准');
+      // 选中帧：图标变高亮蓝并带呼吸缩放（初始帧 scale 0.82）
+      assert.ok(activeItem.coverUrl.includes('scale(0.82)'), '曲风电台：选中图标呼吸缩放帧正常');
       await panel.onAction('replayGenre', { id: 'guofeng' });
       assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
 
-      // 模拟切到外部曲目：选中图标变色应自动清除
+      // 模拟切到外部曲目：选中图标变色与动画应自动清除
       trackHandler()({ hash: 'external-999', title: '外部歌曲' });
       const afterView = panel.render();
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge !== '播放中', '曲风电台：切到外部曲目后清除选中徽标');
-      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/仅图标变色/切走清除正常`);
+      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('D6E4FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/呼吸动画/换一批置顶/切走清除正常`);
     }
 
     if (manifest.id === 'melune-multi-import') {
