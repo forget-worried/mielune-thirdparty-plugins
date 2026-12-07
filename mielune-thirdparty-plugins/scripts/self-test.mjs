@@ -20,6 +20,7 @@ function makeCtx() {
   const logs = [];
   const toasts = [];
   const played = [];
+  const queries = [];
   let panel = null;
   let trackHandler = null;
   const ctx = {
@@ -38,12 +39,15 @@ function makeCtx() {
       postJson: async () => ({ status: 200, json: {}, body: '{}' }),
     },
     kugou: {
-      searchSongs: async (q) => ({
-        songs: [
-          { id: '1', hash: 'h1', title: `${q}-测试曲`, artist: '测试歌手', album: '测试专辑', duration: 240, coverUrl: '' },
-          { id: '2', hash: 'h2', title: `${q}-第二首`, artist: '另一歌手', album: '测试专辑', duration: 200, coverUrl: '' },
-        ],
-      }),
+      searchSongs: async (q) => {
+        queries.push(q);
+        return {
+          songs: [
+            { id: '1', hash: 'h1', title: `${q}-测试曲`, artist: '测试歌手', album: '测试专辑', duration: 240, coverUrl: '' },
+            { id: '2', hash: 'h2', title: `${q}-第二首`, artist: '另一歌手', album: '测试专辑', duration: 200, coverUrl: '' },
+          ],
+        };
+      },
       listUserPlaylists: async () => [],
       createPlaylist: async (name) => ({ id: 'new', listId: 'new', name, trackCount: 0, isOwner: true }),
       addTracksToPlaylist: async () => 0,
@@ -67,7 +71,7 @@ function makeCtx() {
     registerPanel: (p) => { panel = p; },
     store,
   };
-  return { ctx, getPanel: () => panel, played, toasts, store, logs, trackHandler: () => trackHandler };
+  return { ctx, getPanel: () => panel, played, toasts, store, logs, queries, trackHandler: () => trackHandler };
 }
 
 function loadPlugin(code, ctx) {
@@ -101,7 +105,7 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
-  const { ctx, getPanel, played, toasts, trackHandler } = makeCtx();
+  const { ctx, getPanel, played, toasts, trackHandler, queries } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);
   await plugin.setup(ctx);
@@ -116,7 +120,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, played, toasts, ctx, trackHandler };
+  return { manifest, panel, played, toasts, ctx, trackHandler, queries };
 }
 
 async function main() {
@@ -127,7 +131,7 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, played, toasts, ctx, trackHandler } = await runPlugin(dir);
+    const { manifest, panel, played, toasts, ctx, trackHandler, queries } = await runPlugin(dir);
 
     if (manifest.id === 'melune-genre-radio') {
       const orderOf = (view) =>
@@ -144,9 +148,12 @@ async function main() {
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
+      assert.ok(queries.some((q) => q.includes('热门新歌')), '曲风电台：检索优先热门新歌 / 榜单');
       assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标变色');
+      assert.ok(activeItem.coverUrl.includes('2E3A52') || activeItem.coverUrl.includes('33415C'), '曲风电台：选中频道自带深色强调底');
       assert.ok(!activeItem.coverUrl.includes('5B8DEF') && !activeItem.coverUrl.includes('8FB4FF'), '曲风电台：选中频道四周无高亮边框');
-      assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持白色图标且无框');
+      assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持中性描边且无框');
+      assert.ok(idleItem && idleItem.coverUrl.includes('33363E') && idleItem.coverUrl.includes('E9ECF1'), '曲风电台：未选中频道深色底 + 高对比描边，浅色外观可读');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
       // 「换一批」顶部主卡片主操作位 + 面板底部按钮行各一份；数量文案不再写死 300 首

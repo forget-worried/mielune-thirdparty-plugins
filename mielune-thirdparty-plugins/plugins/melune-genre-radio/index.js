@@ -1,6 +1,7 @@
-// melune-genre-radio v0.0.10 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v0.0.11 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道图标变高亮蓝并带轻柔明暗呼吸，不画四周边框。
-// 点选后用本机曲库多关键词聚合检索、去重洗牌并送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；换一批顶部 / 底部各一份；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
+// 点选后用本机曲库多关键词聚合检索：热门新歌 / 榜单优先，其次流行与基础关键词，按来源层级与页序加权洗牌后送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；换一批顶部 / 底部各一份；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
+// 图标自带深色圆角底，浅色外观模式下描边与底图仍保持高对比、清晰可读；徽标 / 主卡片走宿主 accent 通道，自动跟随宿主强调色（封面取色）。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -62,7 +63,8 @@ const FALLBACK_ICON = '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/>
 let pulseTimer = null;
 let pulseTick = false;
 
-const TILE_BG = 'linear-gradient(135deg, #2B2E36, #1B1D22)';
+// 图标占位底（浅色 / 深色外观下都保持深色中性底，保证浅色模式描边可读）
+const TILE_BG = '#33363E';
 
 const GENRES = [
   // 心情氛围
@@ -139,14 +141,17 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）；active 时图标描边变高亮蓝；呼吸动画只做轻柔明暗 / 提亮，尺寸固定不跳动，离线可用
+// 内嵌线性图标（SVG data-URI）：图标自带深色圆角底，浅色外观模式下白底 / 浅底上描边仍高对比可读；active 时底图偏强调蓝、描边提亮，呼吸只做轻柔明暗 / 提亮，尺寸固定不跳动，离线可用。
+// 注：内嵌 SVG 走 <img> 隔离上下文，无法读取运行时 CSS 变量（封面取色 accent）；文字徽标 / 主卡片已走宿主 accent 通道跟随取色，图标采用与 accent 协调的高对比蓝。
 function iconUri(inner, active, pulse) {
-  const stroke = active ? (pulse ? '#DCE8FF' : '#B9D2FF') : '#FFFFFF';
+  const chip = active ? (pulse ? '#33415C' : '#2E3A52') : '#33363E';
+  const stroke = active ? (pulse ? '#DCE8FF' : '#B9D2FF') : '#E9ECF1';
   const opacity = active ? (pulse ? 0.92 : 1) : 1;
   const glyph = `<g transform="translate(12 12) scale(0.86) translate(-12 -12)" opacity="${opacity}">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+    `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${chip}" stroke="none"/>` +
     glyph + '</svg>';
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
@@ -192,10 +197,19 @@ module.exports = defineMelunePlugin({
       });
     }
 
+    // 热门新歌优先：tier 0 热门新歌 / 榜单，tier 1 流行，tier 2 基础关键词；怀旧老歌频道保留经典倾向
+    function queriesFor(genre) {
+      if (genre.id === 'oldies') {
+        return [`${genre.keyword} 经典`, `${genre.keyword} 怀旧`, genre.keyword];
+      }
+      return [`${genre.keyword} 热门新歌 榜单`, `${genre.keyword} 流行`, genre.keyword];
+    }
+
     async function fetchPool(genre) {
       const map = new Map();
-      const queries = [genre.keyword, `${genre.keyword} 热门`, `${genre.keyword} 经典`];
-      for (const q of queries) {
+      const queries = queriesFor(genre);
+      for (let tier = 0; tier < queries.length; tier += 1) {
+        const q = queries[tier];
         for (let page = 1; page <= QUERY_PAGES; page += 1) {
           try {
             const res = await ctx.kugou.searchSongs(q, page, 30);
@@ -204,7 +218,12 @@ module.exports = defineMelunePlugin({
             for (const s of songs) {
               const t = toTrack(s);
               const key = t.hash || t.title;
-              if (key && !map.has(key)) map.set(key, t);
+              if (!key) continue;
+              const prev = map.get(key);
+              // 同一首去重时保留更热门层级（tier 小）、更早页序（page 小）的记录
+              if (!prev || tier < prev.tier || (tier === prev.tier && page < prev.page)) {
+                map.set(key, { track: t, tier, page });
+              }
             }
           } catch (err) {
             ctx.log('warn', `曲风检索子查询失败：${(err && err.message) || err}`);
@@ -224,8 +243,23 @@ module.exports = defineMelunePlugin({
       loadingGenre = genre.id;
       ctx.ui.refreshPanel();
       try {
-        const songs = await fetchPool(genre);
-        const tracks = shuffle(songs).slice(0, POOL_CAP);
+        const entries = await fetchPool(genre);
+        // 按来源层级分桶：热门新歌 / 榜单桶在前，流行桶次之，基础关键词桶兜底；桶内各自洗牌后轮流取歌，保证开播队列里当前热门新歌占比更高
+        const buckets = [[], [], []];
+        for (const e of entries) buckets[Math.min(e.tier, 2)].push(e.track);
+        buckets.forEach((b) => shuffle(b));
+        const tracks = [];
+        let added = true;
+        while (added && tracks.length < POOL_CAP) {
+          added = false;
+          for (const b of buckets) {
+            if (b.length) {
+              tracks.push(b.shift());
+              added = true;
+              if (tracks.length >= POOL_CAP) break;
+            }
+          }
+        }
         if (!tracks.length) {
           lastGenreId = '';
           ownHashes = new Set();
@@ -270,7 +304,7 @@ module.exports = defineMelunePlugin({
         const hero = {
           type: 'hero-banner',
           title: '曲风电台',
-          subtitle: `${GENRES.length} 种心情曲风 · 多关键词聚合 · 曲目以本机曲库实际匹配为准`,
+          subtitle: `${GENRES.length} 种心情曲风 · 热门新歌优先 · 曲目以本机曲库实际匹配为准`,
           badge: `${GENRES.length} 频道`,
           tone: 'accent',
         };
@@ -312,7 +346,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '频道曲目由本机曲库按多组固定关键词聚合、去重洗牌后送入播放队列；每次拉取一批候选，实际可播数量以曲库匹配结果为准，曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道或点「换一批」。',
+              text: '频道曲目由本机曲库按多组固定关键词聚合：热门新歌 / 榜单优先，流行与基础关键词兜底，去重分桶洗牌后送入播放队列；每次拉取一批候选，实际可播数量以曲库匹配结果为准，曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道或点「换一批」。图标自带深色底，浅色外观下同样清晰可读。',
             },
           ],
         });
