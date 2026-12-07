@@ -203,29 +203,25 @@ function toTrack(song) {
 }
 
 // 内嵌线性图标（SVG data-URI）：state = active（开播中）/ saved（上次选中）/ idle（未选中）
-// 底色与描边走宿主强调色；呼吸只作用于开播态的描边亮度；图标尺寸固定 scale(0.82)，不画四周边框。
+// 选中底色整格铺满图块（0,0 24×24 全出血），描边走宿主强调色；呼吸只作用于开播态的描边亮度；图标尺寸固定 scale(0.82)，不画四周边框。
 function iconUri(inner, state, palette, pulse) {
-  let chip = palette.idleChipHex;
-  let chipOpacity = palette.idleChipOpacity;
   let stroke = palette.idleGlyphHex;
   let glyphOpacity = 1;
+  let bgRect = '';
   if (state === 'active') {
-    chip = palette.accentHex;
-    chipOpacity = palette.chipActiveOpacity;
     stroke = palette.glyphActiveHex;
     glyphOpacity = pulse ? 0.86 : 1;
+    bgRect = `<rect x="0" y="0" width="24" height="24" rx="8" fill="${palette.accentHex}" fill-opacity="${palette.chipActiveOpacity}" stroke="none"/>`;
   } else if (state === 'saved') {
-    chip = palette.accentHex;
-    chipOpacity = palette.chipSavedOpacity;
     stroke = palette.glyphActiveHex;
     glyphOpacity = 0.72;
+    bgRect = `<rect x="0" y="0" width="24" height="24" rx="8" fill="${palette.accentHex}" fill-opacity="${palette.chipSavedOpacity}" stroke="none"/>`;
   }
   const glyph = `<g transform="translate(12 12) scale(0.82) translate(-12 -12)" opacity="${glyphOpacity}">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-    `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${chip}" fill-opacity="${chipOpacity}" stroke="none"/>` +
-    glyph + '</svg>';
+    bgRect + glyph + '</svg>';
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 

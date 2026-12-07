@@ -151,12 +151,14 @@ async function main() {
       assert.ok(queries.some((q) => q.includes('热门新歌')), '曲风电台：检索优先热门新歌 / 榜单');
       // 选中频道写入本机存储，跨重启记住
       assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
-      // 选中态：底色取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸，无四周高亮边框
+      // 选中态：底色整格铺满（24×24 全出血），取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸，无四周高亮边框
+      const activeSvg = decodeURIComponent(activeItem.coverUrl);
       assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道底色跟随强调色');
+      assert.ok(activeSvg.includes('width="24" height="24"') && !activeSvg.includes('x="1.5"'), '曲风电台：选中底色整格铺满图块');
       assert.ok(activeItem.coverUrl.includes('scale(0.82)'), '曲风电台：选中图标固定尺寸帧正常');
       assert.ok(!activeItem.coverUrl.includes('2E3A52') && !activeItem.coverUrl.includes('33415C'), '曲风电台：不再使用旧深色强调底');
-      // 未选中：中性底色 + 中性描边，深色 / 浅色外观均可读
-      assert.ok(idleItem && idleItem.coverUrl.includes('D9DCE2') && idleItem.coverUrl.includes('FFFFFF'), '曲风电台：未选中频道中性配色，深色外观可读');
+      // 未选中：中性描边透出宿主灰底，深色 / 浅色外观均可读
+      assert.ok(idleItem && idleItem.coverUrl.includes('D9DCE2'), '曲风电台：未选中频道中性描边，深色外观可读');
       assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无强调色');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
