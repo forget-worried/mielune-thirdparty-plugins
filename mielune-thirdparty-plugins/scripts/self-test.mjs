@@ -105,7 +105,7 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
-  const { ctx, getPanel, played, toasts, trackHandler, queries } = makeCtx();
+  const { ctx, getPanel, played, toasts, trackHandler, queries, store } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);
   await plugin.setup(ctx);
@@ -120,7 +120,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, played, toasts, ctx, trackHandler, queries };
+  return { manifest, panel, played, toasts, ctx, trackHandler, queries, code, store };
 }
 
 async function main() {
@@ -131,7 +131,7 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, played, toasts, ctx, trackHandler, queries } = await runPlugin(dir);
+    const { manifest, panel, played, toasts, ctx, trackHandler, queries, code } = await runPlugin(dir);
 
     if (manifest.id === 'melune-genre-radio') {
       const orderOf = (view) =>
@@ -149,11 +149,15 @@ async function main() {
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
       assert.ok(queries.some((q) => q.includes('热门新歌')), '曲风电台：检索优先热门新歌 / 榜单');
-      assert.ok(activeItem.coverUrl.includes('B9D2FF'), '曲风电台：选中频道图标变色');
-      assert.ok(activeItem.coverUrl.includes('2E3A52') || activeItem.coverUrl.includes('33415C'), '曲风电台：选中频道自带深色强调底');
-      assert.ok(!activeItem.coverUrl.includes('5B8DEF') && !activeItem.coverUrl.includes('8FB4FF'), '曲风电台：选中频道四周无高亮边框');
-      assert.ok(idleItem && !idleItem.coverUrl.includes('B9D2FF') && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道保持中性描边且无框');
-      assert.ok(idleItem && idleItem.coverUrl.includes('33363E') && idleItem.coverUrl.includes('E9ECF1'), '曲风电台：未选中频道深色底 + 高对比描边，浅色外观可读');
+      // 选中频道写入本机存储，跨重启记住
+      assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
+      // 选中态：底色取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸，无四周高亮边框
+      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道底色跟随强调色');
+      assert.ok(activeItem.coverUrl.includes('scale(0.82)'), '曲风电台：选中图标固定尺寸帧正常');
+      assert.ok(!activeItem.coverUrl.includes('2E3A52') && !activeItem.coverUrl.includes('33415C'), '曲风电台：不再使用旧深色强调底');
+      // 未选中：中性底色 + 中性描边，深色 / 浅色外观均可读
+      assert.ok(idleItem && idleItem.coverUrl.includes('D9DCE2') && idleItem.coverUrl.includes('FFFFFF'), '曲风电台：未选中频道中性配色，深色外观可读');
+      assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无强调色');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
       // 「换一批」顶部主卡片主操作位 + 面板底部按钮行各一份；数量文案不再写死 300 首
@@ -162,20 +166,32 @@ async function main() {
       assert.ok(hero && !/300 首随机/.test(hero.subtitle), '曲风电台：数量文案以曲库实际匹配为准');
       const bottomRow = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row');
       assert.ok(bottomRow && bottomRow.buttons.some((x) => x.action === 'replayGenre'), '曲风电台：面板底部也有换一批按钮');
-      // 选中帧：图标固定尺寸（scale 0.86），高亮蓝在两档浅色间轻柔呼吸
-      assert.ok(activeItem.coverUrl.includes('scale(0.86)'), '曲风电台：选中图标固定尺寸帧正常');
-      assert.ok(activeItem.coverUrl.includes('B9D2FF') || activeItem.coverUrl.includes('DCE8FF'), '曲风电台：选中图标呼吸配色正常');
       await panel.onAction('replayGenre', { id: 'guofeng' });
       assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
 
-      // 模拟切到外部曲目：选中图标变色与动画应自动清除
+      // 模拟重启：新实例读取本机存储，上次频道标注「上次」并保留强调色高亮
+      const restored = makeCtx();
+      restored.store.set('lastGenre', JSON.stringify('guofeng'));
+      const plugin2 = loadPlugin(code, restored.ctx);
+      await plugin2.setup(restored.ctx);
+      const panel2 = restored.getPanel();
+      const v2 = panel2.render();
+      const items2 = v2.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const savedItem = items2.find((i) => i.id === 'genre-guofeng');
+      const idle2 = items2.find((i) => i.id === 'genre-chill');
+      assert.ok(savedItem && savedItem.badge === '上次', '曲风电台：重启恢复上次选中频道');
+      assert.ok(savedItem.coverUrl.includes('5B8DEF'), '曲风电台：恢复频道保留强调色高亮');
+      assert.ok(idle2 && idle2.badge === undefined, '曲风电台：其余频道保持未选中');
+
+      // 切到外部曲目：清除「播放中」徽标与呼吸，保留上次频道的记忆高亮
       trackHandler()({ hash: 'external-999', title: '外部歌曲' });
       const afterView = panel.render();
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
-      assert.ok(afterActive && afterActive.badge !== '播放中', '曲风电台：切到外部曲目后清除选中徽标');
-      assert.ok(afterActive && !afterActive.coverUrl.includes('B9D2FF') && !afterActive.coverUrl.includes('DCE8FF') && !afterActive.coverUrl.includes('5B8DEF'), '曲风电台：切到外部曲目后清除图标变色与边框');
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/轻柔呼吸/换一批双份可达/切走清除正常`);
+      assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
+      assert.ok(afterActive.coverUrl.includes('5B8DEF'), '曲风电台：上次频道保留记忆高亮');
+
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 原位保持/持久化记忆/取色适配/换一批双份可达`);
     }
 
     if (manifest.id === 'melune-multi-import') {

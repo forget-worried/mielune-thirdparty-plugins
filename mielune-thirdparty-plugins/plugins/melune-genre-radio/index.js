@@ -1,7 +1,8 @@
-// melune-genre-radio v0.0.11 — 曲风电台 (melune-ext/v1)
-// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用；选中频道图标变高亮蓝并带轻柔明暗呼吸，不画四周边框。
-// 点选后用本机曲库多关键词聚合检索：热门新歌 / 榜单优先，其次流行与基础关键词，按来源层级与页序加权洗牌后送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；换一批顶部 / 底部各一份；实际可播数量以曲库匹配结果为准；切到外部曲目后自动清除选中态。
-// 图标自带深色圆角底，浅色外观模式下描边与底图仍保持高对比、清晰可读；徽标 / 主卡片走宿主 accent 通道，自动跟随宿主强调色（封面取色）。
+// melune-genre-radio v0.0.12 — 曲风电台 (melune-ext/v1)
+// 44 个心情 / 场景 / 语言曲风频道；图标采用 Lucide 开源线性图标（ISC）内嵌，离线可用。
+// 选中频道在本机存储中记住：软件关闭后再次打开仍保留上次频道；开播频道标注「播放中」并带轻柔明暗呼吸，恢复自上次的频道标注「上次」。
+// 选中态重写：方块内底色与描边直接取宿主强调色（封面取色 --accent），深浅外观模式自适应对比度；不在方块四周绘制高亮边框。
+// 点选后用本机曲库多关键词聚合检索：热门新歌 / 榜单优先，其次流行与基础关键词，按来源层级与页序加权洗牌后送入原生播放队列；频道固定按清单原顺序展示，选中后不移动位置；换一批顶部 / 底部各一份；实际可播数量以曲库匹配结果为准。
 
 const GROUPS = [
   { id: 'mood', title: '心情氛围', tag: '心情' },
@@ -63,8 +64,8 @@ const FALLBACK_ICON = '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/>
 let pulseTimer = null;
 let pulseTick = false;
 
-// 图标占位底（浅色 / 深色外观下都保持深色中性底，保证浅色模式描边可读）
-const TILE_BG = '#33363E';
+// 持久化存储键（只存上次选中的频道 id，不存账号 / Cookie / 歌单内容）
+const STORAGE_KEY = 'lastGenre';
 
 const GENRES = [
   // 心情氛围
@@ -120,6 +121,66 @@ const GENRES = [
 const POOL_CAP = 300;
 const QUERY_PAGES = 4;
 
+// ---- 颜色解析与混合：读取宿主强调色（封面取色 --accent），按深浅外观自动调对比度 ----
+function parseRgb(color) {
+  if (!color) return null;
+  const c = String(color).trim();
+  let m = c.match(/^#([0-9a-f]{3})$/i);
+  if (m) {
+    const h = m[1].split('').map((x) => x + x).join('');
+    const n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  m = c.match(/^#([0-9a-f]{6})$/i);
+  if (m) {
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  m = c.match(/rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)/i);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  return null;
+}
+
+function mixRgb(a, b, t) {
+  return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
+}
+
+function toHex(rgb) {
+  return '#' + rgb.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+// 在渲染时读取宿主页面：深浅类名 `.dark` 与强调色变量 `--accent`；读取不到时回退深色 + 默认强调蓝
+function readPalette() {
+  let dark = true;
+  let accent = null;
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      const root = document.documentElement;
+      dark = root.classList ? root.classList.contains('dark') : true;
+      if (typeof getComputedStyle === 'function') {
+        const v = getComputedStyle(root).getPropertyValue('--accent');
+        if (v && v.trim()) accent = v.trim();
+      }
+    }
+  } catch (err) {
+    dark = true;
+    accent = null;
+  }
+  const acc = parseRgb(accent) || [91, 141, 239]; // 默认强调蓝 #5B8DEF
+  // 深色模式下描边向白提亮保证可读；浅色模式下向黑压深保证对比
+  const glyphActive = dark ? mixRgb(acc, [255, 255, 255], 0.16) : mixRgb(acc, [15, 23, 42], 0.1);
+  return {
+    dark,
+    accentHex: toHex(acc),
+    glyphActiveHex: toHex(glyphActive),
+    chipActiveOpacity: dark ? 0.2 : 0.13,
+    chipSavedOpacity: dark ? 0.12 : 0.08,
+    idleChipHex: dark ? '#FFFFFF' : '#0F172A',
+    idleChipOpacity: dark ? 0.07 : 0.06,
+    idleGlyphHex: dark ? '#D9DCE2' : '#3A3D44',
+  };
+}
+
 function shuffle(list) {
   const arr = list.slice();
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -141,30 +202,56 @@ function toTrack(song) {
   };
 }
 
-// 内嵌线性图标（SVG data-URI）：图标自带深色圆角底，浅色外观模式下白底 / 浅底上描边仍高对比可读；active 时底图偏强调蓝、描边提亮，呼吸只做轻柔明暗 / 提亮，尺寸固定不跳动，离线可用。
-// 注：内嵌 SVG 走 <img> 隔离上下文，无法读取运行时 CSS 变量（封面取色 accent）；文字徽标 / 主卡片已走宿主 accent 通道跟随取色，图标采用与 accent 协调的高对比蓝。
-function iconUri(inner, active, pulse) {
-  const chip = active ? (pulse ? '#33415C' : '#2E3A52') : '#33363E';
-  const stroke = active ? (pulse ? '#DCE8FF' : '#B9D2FF') : '#E9ECF1';
-  const opacity = active ? (pulse ? 0.92 : 1) : 1;
-  const glyph = `<g transform="translate(12 12) scale(0.86) translate(-12 -12)" opacity="${opacity}">${inner}</g>`;
+// 内嵌线性图标（SVG data-URI）：state = active（开播中）/ saved（上次选中）/ idle（未选中）
+// 底色与描边走宿主强调色；呼吸只作用于开播态的描边亮度；图标尺寸固定 scale(0.82)，不画四周边框。
+function iconUri(inner, state, palette, pulse) {
+  let chip = palette.idleChipHex;
+  let chipOpacity = palette.idleChipOpacity;
+  let stroke = palette.idleGlyphHex;
+  let glyphOpacity = 1;
+  if (state === 'active') {
+    chip = palette.accentHex;
+    chipOpacity = palette.chipActiveOpacity;
+    stroke = palette.glyphActiveHex;
+    glyphOpacity = pulse ? 0.86 : 1;
+  } else if (state === 'saved') {
+    chip = palette.accentHex;
+    chipOpacity = palette.chipSavedOpacity;
+    stroke = palette.glyphActiveHex;
+    glyphOpacity = 0.72;
+  }
+  const glyph = `<g transform="translate(12 12) scale(0.82) translate(-12 -12)" opacity="${glyphOpacity}">${inner}</g>`;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
     `stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-    `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${chip}" stroke="none"/>` +
+    `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${chip}" fill-opacity="${chipOpacity}" stroke="none"/>` +
     glyph + '</svg>';
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
-    let lastGenreId = '';
+    let savedGenreId = ''; // 本机记住的上次选中频道（跨重启保留）
+    let playingGenreId = ''; // 当前正在本插件队列里播放的频道
     let loadingGenre = '';
     let ownHashes = new Set();
-    // 呼吸动画帧状态 / 定时器挂在模块作用域，便于 teardown 统一清理；频道固定按清单原顺序展示，选中后不移动位置
+    const palette = readPalette();
+
+    function genreById(id) {
+      return GENRES.find((g) => g.id === id);
+    }
+
+    // 启动时从本机存储恢复上次选中的频道；只存频道 id，不涉及账号 / Cookie
+    try {
+      const restored = await ctx.storage.get(STORAGE_KEY, null);
+      if (restored && genreById(String(restored))) savedGenreId = String(restored);
+    } catch (err) {
+      savedGenreId = '';
+      ctx.log('warn', `读取上次频道失败：${(err && err.message) || err}`);
+    }
 
     function startPulse() {
-      if (pulseTimer || !lastGenreId) return;
+      if (pulseTimer || !playingGenreId) return;
       pulseTimer = setInterval(() => {
         pulseTick = !pulseTick;
         if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
@@ -179,18 +266,16 @@ module.exports = defineMelunePlugin({
       pulseTick = false;
     }
 
-    function genreById(id) {
-      return GENRES.find((g) => g.id === id);
-    }
-
-    // 切到外部曲目（用户点了别的主页分类 / 播放了其他歌曲）时，清除本插件的选中高亮
+    // 切到外部曲目：清除「播放中」状态与呼吸动画；上次选中的频道保留（持久化高亮不残留播放态）
     if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
       ctx.player.onTrackChange((track) => {
         const hash = String((track && (track.hash || track.id)) || '');
-        if (hash && ownHashes.has(hash)) return;
-        if (lastGenreId) {
-          lastGenreId = '';
-          ownHashes = new Set();
+        if (hash && ownHashes.has(hash)) {
+          if (!playingGenreId) playingGenreId = savedGenreId;
+          return;
+        }
+        if (playingGenreId) {
+          playingGenreId = '';
           stopPulse();
           if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel();
         }
@@ -233,6 +318,14 @@ module.exports = defineMelunePlugin({
       return [...map.values()];
     }
 
+    async function persistGenre(id) {
+      try {
+        await ctx.storage.set(STORAGE_KEY, id);
+      } catch (err) {
+        ctx.log('warn', `记住频道失败：${(err && err.message) || err}`);
+      }
+    }
+
     async function playGenre(id) {
       const genre = genreById(id);
       if (!genre || loadingGenre) return;
@@ -261,7 +354,7 @@ module.exports = defineMelunePlugin({
           }
         }
         if (!tracks.length) {
-          lastGenreId = '';
+          playingGenreId = '';
           ownHashes = new Set();
           stopPulse();
           ctx.ui.toast(`「${genre.label}」暂未匹配到可播曲目，换个频道试试`);
@@ -271,7 +364,9 @@ module.exports = defineMelunePlugin({
         if (ctx.player && typeof ctx.player.playTracks === 'function') {
           await ctx.player.playTracks(tracks, 0);
         }
-        lastGenreId = genre.id;
+        savedGenreId = genre.id;
+        playingGenreId = genre.id;
+        await persistGenre(genre.id);
         startPulse();
         ctx.ui.haptic('success');
         ctx.ui.toast(`已开播「${genre.label}」· 本次匹配 ${tracks.length} 首`);
@@ -286,12 +381,12 @@ module.exports = defineMelunePlugin({
 
     ctx.registerPanel({
       getBadge() {
-        const last = genreById(lastGenreId);
+        const last = genreById(playingGenreId || savedGenreId);
         return last ? { text: last.label, tone: 'accent' } : { text: `${GENRES.length} 曲风`, tone: 'muted' };
       },
 
       render() {
-        const activeGenre = genreById(lastGenreId);
+        const activeGenre = genreById(playingGenreId);
         // 换一批操作：顶部主卡片主操作位一份；面板底部再放一份，滑到底部也能直接点到
         const reshuffle = activeGenre
           ? {
@@ -315,15 +410,18 @@ module.exports = defineMelunePlugin({
           // 固定按清单原顺序展示，选中 / 开播后不调整位置
           const groupGenres = GENRES.filter((g) => g.group === group.id);
           const items = groupGenres.map((g) => {
-            const isActive = lastGenreId === g.id;
+            const isPlaying = playingGenreId === g.id;
+            const isSaved = !isPlaying && savedGenreId === g.id;
             const isLoading = loadingGenre === g.id;
+            const state = isPlaying ? 'active' : isSaved ? 'saved' : 'idle';
+            const badge = isLoading ? '加载中' : isPlaying ? '播放中' : isSaved ? '上次' : undefined;
             return {
               id: `genre-${g.id}`,
               title: g.label,
               subtitle: group.tag,
-              badge: isLoading ? '加载中' : isActive ? '播放中' : undefined,
-              coverUrl: iconUri(ICONS[g.id] || FALLBACK_ICON, isActive, pulseTick),
-              placeholderColor: TILE_BG,
+              badge,
+              coverUrl: iconUri(ICONS[g.id] || FALLBACK_ICON, state, palette, pulseTick),
+              placeholderColor: palette.idleGlyphHex,
               action: 'playGenre',
               payload: { id: g.id },
             };
@@ -346,7 +444,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '频道曲目由本机曲库按多组固定关键词聚合：热门新歌 / 榜单优先，流行与基础关键词兜底，去重分桶洗牌后送入播放队列；每次拉取一批候选，实际可播数量以曲库匹配结果为准，曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道或点「换一批」。图标自带深色底，浅色外观下同样清晰可读。',
+              text: '频道曲目由本机曲库按多组固定关键词聚合：热门新歌 / 榜单优先，流行与基础关键词兜底，去重分桶洗牌后送入播放队列；每次拉取一批候选，实际可播数量以曲库匹配结果为准，曲库缺失或灰度试听的曲目可能无法播放，可切换其他频道或点「换一批」。上次选中的频道会在本机记住，下次打开自动恢复；图标与描边跟随宿主强调色（封面取色），深浅外观下均保持可读。',
             },
           ],
         });
