@@ -5,13 +5,13 @@
   "maintainer": "忘忧",
   "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的第三方整合扩展包：全源导入 / 曲风电台，全部插件附带完整性校验。",
   "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins",
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2026-12-10",
   "plugins": [
     {
       "protocol": "melune-ext/v1",
       "id": "melune-genre-radio",
       "name": "曲风电台",
-      "version": "0.0.13",
+      "version": "1.0.0",
       "author": "忘忧",
       "license": "MIT",
       "category": "audio",
@@ -19,12 +19,11 @@
       "featured": true,
       "presentation": "page",
       "entrySurface": "library",
-      "tagline": "44 种心情曲风 · 记住上次频道 · 跟随封面取色 · 深浅外观可读",
-      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配一枚略缩小的 Lucide 开源线性图标（内嵌 SVG data-URI，离线可用）；点击频道即用本机曲库按固定关键词聚合检索，热门新歌 / 榜单优先、流行与基础关键词兜底，分桶加权洗牌后送入原生播放队列自动开播，每次拉取一批候选，实际可播数量以曲库匹配结果为准。频道固定按清单原顺序展示，选中 / 开播后不移动位置；上次选中的频道写入本机存储，软件关闭后再次打开自动恢复：开播频道标注「播放中」并带轻柔明暗呼吸，恢复自上次的频道标注「上次」，检索中显示「加载中」，0 首时提示换频道。选中方块的底色与描边直接取宿主强调色（封面取色 --accent），深色 / 浅色外观模式分别自动提亮或压深保证对比，不在方块四周绘制高亮边框。「换一批」在顶部主卡片与面板底部各放一份，滑到哪里都能重抽一批。切到外部曲目后清除「播放中」状态与呼吸动画，保留上次频道的记忆高亮。插件入口声明在资料库分类页，方便直接打开。",
+      "tagline": "44 种心情曲风 · 真实播放态 · 记住上次频道 · 跟随封面取色 · 深浅外观可读",
+      "description": "按心情、场景、曲风语言划分 44 个频道，每个频道配一枚略缩小的 Lucide 开源线性图标（内嵌 SVG data-URI，离线可用）。点击频道即用本机曲库检索并送入原生播放队列自动开播：每轮轮换关键词与页码（主词 / 备词各 3 页并发），并把酷狗每日推荐里命中该曲风的曲目作为新鲜层插入，已推曲目跨重启记忆后置，因此「换一批」是真的换歌而不是重排同一批。播放状态取自宿主真实状态（onTrackChange + 4 秒低频校正），暂停 / 队列播完 / 切到外部曲目都会即时退态，并区分「播放中」与「已暂停」；不再每秒重绘整块面板。入队曲目保留 albumId / mixSongId / 各档 hash 等字段，避免取流失败或降质。选中视觉为静态三态：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充，均直接取宿主 --accent（封面取色），深浅外观分别提亮或压深保证对比；颜色每次渲染现读，换歌与切换外观立即生效。新增频道搜索、停止电台、播放中曲目提示与状态说明；「换一批」在顶部主卡片与底部各一份，滑到哪里都能重抽。频道按清单原顺序展示不移动，上次频道写入本机存储，重开自动恢复。插件入口声明在资料库分类页。",
       "entry": "index.js",
-      "sha256": "7bdc23e346e57da24a30d5430d6dd19fc5ac4395e0b6eb35b6b526ab3485a0f5",
+      "sha256": "26f0e66799bdc1d4ff2119098f31cc4edad319e438022ba27c1057e25478fd36",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "permissions": [
         "ui.panel",
         "kugou.api",
@@ -33,7 +32,37 @@
       "hostPermissions": [
         "player.control"
       ],
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-listen-together",
+      "name": "一起听",
+      "version": "0.0.3",
+      "author": "忘忧",
+      "license": "MIT",
+      "category": "utility",
+      "icon": "users-group",
+      "featured": true,
+      "presentation": "page",
+      "entrySurface": "library",
+      "tagline": "粘贴链接直达同曲 · 候选点选 · 自建中继跨端对齐",
+      "description": "粘贴九大平台一起看/分享链接或文案，自动去噪拆分歌名与歌手，联合检索打分（版本/灰歌惩罚、候选排序），粘贴即匹配同一首开播，弱匹配时列出候选曲目供点选。配合自建 HTTP 中继：房主推送当前曲目与播放/暂停，客人轮询对齐同一首并镜像播放/暂停；支持离线邀请口令。宿主沙箱不暴露进度读取与拖动接口，无法逐句锁定进度。",
+      "entry": "index.js",
+      "sha256": "f8654fd885a4cc02fd3274877cf6a9863e26225a716cd847cfd29d8935a55c77",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-listen-together",
+      "permissions": [
+        "storage",
+        "network",
+        "kugou.api",
+        "ui.panel"
+      ],
+      "hostPermissions": [
+        "player.control"
+      ],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-listen-together/index.js"
     },
     {
       "protocol": "melune-ext/v1",
@@ -62,6 +91,54 @@
         "player.control"
       ],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-multi-import/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-sound-effects",
+      "name": "音效增强",
+      "version": "0.0.6",
+      "author": "忘忧",
+      "license": "MIT",
+      "category": "audio",
+      "icon": "wave-sine",
+      "featured": true,
+      "tagline": "九款音效预设 + 自定义音效 · 图标化面板（DSP 需宿主开放）",
+      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。所有 DSP 下发与音效处理器注册均先校验权限与桥接，未开放的宿主上面板与自定义音效仍可正常使用、方案本地留存。",
+      "entry": "index.js",
+      "sha256": "db2adf0ce9e68f2e7ec14bc354404f9a6cc2aa3f5761b0a9d76021073ae56be8",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-sound-effects",
+      "permissions": [
+        "storage",
+        "ui.panel"
+      ],
+      "hostPermissions": [],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-sound-effects/index.js"
+    },
+    {
+      "protocol": "melune-ext/v1",
+      "id": "melune-theme-studio",
+      "name": "外观定制",
+      "version": "0.0.4",
+      "author": "忘忧",
+      "license": "MIT",
+      "category": "utility",
+      "icon": "sparkles",
+      "featured": true,
+      "tagline": "歌词样式 · 横屏舞台 · 快捷胶囊实时生效 · 配色本地方案",
+      "description": "在插件面板统一定制外观：经典 / 海报 / 杂志三种歌词样式、原生舞台 / 3D 封面流 / 蜂窝马赛克三种横屏舞台、播放器快捷胶囊开关，均直接下发宿主生效；另提供精选与自定义十六进制强调色作为本地方案留存（宿主未开放全局主题色写入）。",
+      "entry": "index.js",
+      "sha256": "8f7c86e78cfb7d93732d447654377a796690702457a18cc54492060e59bfd774",
+      "minAppVersion": "2.6.2",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-theme-studio",
+      "permissions": [
+        "storage",
+        "ui.panel",
+        "lyric.style",
+        "landscape.stage"
+      ],
+      "hostPermissions": [],
+      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-theme-studio/index.js"
     }
   ]
 }
