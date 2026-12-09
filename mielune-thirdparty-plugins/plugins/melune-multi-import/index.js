@@ -1,13 +1,9 @@
-// melune-multi-import v0.0.8 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
-// 定位：账号登录后读取本人歌单（含私人歌单、我喜欢、自建与收藏）点选迁入；也支持分享文本 / 链接 / 歌名清单 → 识别 → 匹配本机曲库 → 进队列。
-// 支持：网易云音乐 / QQ音乐 / 汽水音乐 / Apple Music / 酷狗音乐 / 酷我音乐 / 波点音乐 / 咪咕音乐 / 番茄音乐(文本)
-// v0.0.8：新增链接二维码（离线生成 SVG，手机扫码打开公开链接；不做扫码登录、不抓取账号）。
-// v0.0.7：恢复账号歌单迁移定位，账号可读本人私人歌单与我喜欢；付费 / 会员曲目仅限本人已订阅、本就可播，不抓取不破解付费曲库。
-// v0.0.6：解析结果先预览再导入（可勾选 / 删除 / 替换）；精确 / 模糊 / 未找到三档标注；默认排除 Live / DJ / 伴奏 / Remix 等版本（可勾选包含）；去重 + 分批进度；未匹配清单一键复制；导入历史仅存文本与结果。
+// melune-multi-import v1.0.3 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 酷我音乐 / 波点音乐 / 咪咕音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
+// v1.0.3：凭证智能解析（整串 Cookie / 裸值 / 带 Cookie: 前缀均可，自动识别平台并拆分字段）+ 手机免电脑登录引导
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
-//   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / music.apple.com /
-//   amp-api.music.apple.com / www.kugou.com / mobilecdn.kugou.com /
+//   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com /
 //   nplserver.kuwo.cn / h5app.kuwo.cn / app.c.nf.migu.cn
 // 登录凭证仅保存在本插件隔离沙箱 ext.data 内，绝不上传第三方。
 
@@ -15,1464 +11,6 @@ const STORAGE_PREFS_KEY = 'prefs.v1';
 const STORAGE_ACCOUNTS_KEY = 'accounts.v1';
 const STORAGE_HISTORY_KEY = 'history.v1';
 const STORAGE_CHECKPOINT_KEY = 'checkpoint.v1';
-const STORAGE_APPLE_TOKEN_KEY = 'apple.token.v1';
-//---------------------------------------------------------------------
-//
-// QR Code Generator for JavaScript
-//
-// Copyright (c) 2009 Kazuhiko Arase
-//
-// URL: http://www.d-project.com/
-//
-// Licensed under the MIT license:
-//  http://www.opensource.org/licenses/mit-license.php
-//
-// The word 'QR Code' is registered trademark of
-// DENSO WAVE INCORPORATED
-//  http://www.denso-wave.com/qrcode/faqpatent-e.html
-//
-//---------------------------------------------------------------------
-
-const qrcode = function(typeNumber, errorCorrectionLevel) {
-
-  const PAD0 = 0xEC;
-  const PAD1 = 0x11;
-
-  let _typeNumber = typeNumber;
-  const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
-  let _modules = null;
-  let _moduleCount = 0;
-  let _dataCache = null;
-  const _dataList = [];
-
-  const _this = {};
-
-  const makeImpl = function(test, maskPattern) {
-
-    _moduleCount = _typeNumber * 4 + 17;
-    _modules = function(moduleCount) {
-      const modules = new Array(moduleCount);
-      for (let row = 0; row < moduleCount; row += 1) {
-        modules[row] = new Array(moduleCount);
-        for (let col = 0; col < moduleCount; col += 1) {
-          modules[row][col] = null;
-        }
-      }
-      return modules;
-    }(_moduleCount);
-
-    setupPositionProbePattern(0, 0);
-    setupPositionProbePattern(_moduleCount - 7, 0);
-    setupPositionProbePattern(0, _moduleCount - 7);
-    setupPositionAdjustPattern();
-    setupTimingPattern();
-    setupTypeInfo(test, maskPattern);
-
-    if (_typeNumber >= 7) {
-      setupTypeNumber(test);
-    }
-
-    if (_dataCache == null) {
-      _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
-    }
-
-    mapData(_dataCache, maskPattern);
-  };
-
-  const setupPositionProbePattern = function(row, col) {
-
-    for (let r = -1; r <= 7; r += 1) {
-
-      if (row + r <= -1 || _moduleCount <= row + r) continue;
-
-      for (let c = -1; c <= 7; c += 1) {
-
-        if (col + c <= -1 || _moduleCount <= col + c) continue;
-
-        if ( (0 <= r && r <= 6 && (c == 0 || c == 6) )
-            || (0 <= c && c <= 6 && (r == 0 || r == 6) )
-            || (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
-          _modules[row + r][col + c] = true;
-        } else {
-          _modules[row + r][col + c] = false;
-        }
-      }
-    }
-  };
-
-  const getBestMaskPattern = function() {
-
-    let minLostPoint = 0;
-    let pattern = 0;
-
-    for (let i = 0; i < 8; i += 1) {
-
-      makeImpl(true, i);
-
-      const lostPoint = QRUtil.getLostPoint(_this);
-
-      if (i == 0 || minLostPoint > lostPoint) {
-        minLostPoint = lostPoint;
-        pattern = i;
-      }
-    }
-
-    return pattern;
-  };
-
-  const setupTimingPattern = function() {
-
-    for (let r = 8; r < _moduleCount - 8; r += 1) {
-      if (_modules[r][6] != null) {
-        continue;
-      }
-      _modules[r][6] = (r % 2 == 0);
-    }
-
-    for (let c = 8; c < _moduleCount - 8; c += 1) {
-      if (_modules[6][c] != null) {
-        continue;
-      }
-      _modules[6][c] = (c % 2 == 0);
-    }
-  };
-
-  const setupPositionAdjustPattern = function() {
-
-    const pos = QRUtil.getPatternPosition(_typeNumber);
-
-    for (let i = 0; i < pos.length; i += 1) {
-
-      for (let j = 0; j < pos.length; j += 1) {
-
-        const row = pos[i];
-        const col = pos[j];
-
-        if (_modules[row][col] != null) {
-          continue;
-        }
-
-        for (let r = -2; r <= 2; r += 1) {
-
-          for (let c = -2; c <= 2; c += 1) {
-
-            if (r == -2 || r == 2 || c == -2 || c == 2
-                || (r == 0 && c == 0) ) {
-              _modules[row + r][col + c] = true;
-            } else {
-              _modules[row + r][col + c] = false;
-            }
-          }
-        }
-      }
-    }
-  };
-
-  const setupTypeNumber = function(test) {
-
-    const bits = QRUtil.getBCHTypeNumber(_typeNumber);
-
-    for (let i = 0; i < 18; i += 1) {
-      const mod = (!test && ( (bits >> i) & 1) == 1);
-      _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
-    }
-
-    for (let i = 0; i < 18; i += 1) {
-      const mod = (!test && ( (bits >> i) & 1) == 1);
-      _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
-    }
-  };
-
-  const setupTypeInfo = function(test, maskPattern) {
-
-    const data = (_errorCorrectionLevel << 3) | maskPattern;
-    const bits = QRUtil.getBCHTypeInfo(data);
-
-    // vertical
-    for (let i = 0; i < 15; i += 1) {
-
-      const mod = (!test && ( (bits >> i) & 1) == 1);
-
-      if (i < 6) {
-        _modules[i][8] = mod;
-      } else if (i < 8) {
-        _modules[i + 1][8] = mod;
-      } else {
-        _modules[_moduleCount - 15 + i][8] = mod;
-      }
-    }
-
-    // horizontal
-    for (let i = 0; i < 15; i += 1) {
-
-      const mod = (!test && ( (bits >> i) & 1) == 1);
-
-      if (i < 8) {
-        _modules[8][_moduleCount - i - 1] = mod;
-      } else if (i < 9) {
-        _modules[8][15 - i - 1 + 1] = mod;
-      } else {
-        _modules[8][15 - i - 1] = mod;
-      }
-    }
-
-    // fixed module
-    _modules[_moduleCount - 8][8] = (!test);
-  };
-
-  const mapData = function(data, maskPattern) {
-
-    let inc = -1;
-    let row = _moduleCount - 1;
-    let bitIndex = 7;
-    let byteIndex = 0;
-    const maskFunc = QRUtil.getMaskFunction(maskPattern);
-
-    for (let col = _moduleCount - 1; col > 0; col -= 2) {
-
-      if (col == 6) col -= 1;
-
-      while (true) {
-
-        for (let c = 0; c < 2; c += 1) {
-
-          if (_modules[row][col - c] == null) {
-
-            let dark = false;
-
-            if (byteIndex < data.length) {
-              dark = ( ( (data[byteIndex] >>> bitIndex) & 1) == 1);
-            }
-
-            const mask = maskFunc(row, col - c);
-
-            if (mask) {
-              dark = !dark;
-            }
-
-            _modules[row][col - c] = dark;
-            bitIndex -= 1;
-
-            if (bitIndex == -1) {
-              byteIndex += 1;
-              bitIndex = 7;
-            }
-          }
-        }
-
-        row += inc;
-
-        if (row < 0 || _moduleCount <= row) {
-          row -= inc;
-          inc = -inc;
-          break;
-        }
-      }
-    }
-  };
-
-  const createBytes = function(buffer, rsBlocks) {
-
-    let offset = 0;
-
-    let maxDcCount = 0;
-    let maxEcCount = 0;
-
-    const dcdata = new Array(rsBlocks.length);
-    const ecdata = new Array(rsBlocks.length);
-
-    for (let r = 0; r < rsBlocks.length; r += 1) {
-
-      const dcCount = rsBlocks[r].dataCount;
-      const ecCount = rsBlocks[r].totalCount - dcCount;
-
-      maxDcCount = Math.max(maxDcCount, dcCount);
-      maxEcCount = Math.max(maxEcCount, ecCount);
-
-      dcdata[r] = new Array(dcCount);
-
-      for (let i = 0; i < dcdata[r].length; i += 1) {
-        dcdata[r][i] = 0xff & buffer.getBuffer()[i + offset];
-      }
-      offset += dcCount;
-
-      const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
-      const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
-
-      const modPoly = rawPoly.mod(rsPoly);
-      ecdata[r] = new Array(rsPoly.getLength() - 1);
-      for (let i = 0; i < ecdata[r].length; i += 1) {
-        const modIndex = i + modPoly.getLength() - ecdata[r].length;
-        ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
-      }
-    }
-
-    let totalCodeCount = 0;
-    for (let i = 0; i < rsBlocks.length; i += 1) {
-      totalCodeCount += rsBlocks[i].totalCount;
-    }
-
-    const data = new Array(totalCodeCount);
-    let index = 0;
-
-    for (let i = 0; i < maxDcCount; i += 1) {
-      for (let r = 0; r < rsBlocks.length; r += 1) {
-        if (i < dcdata[r].length) {
-          data[index] = dcdata[r][i];
-          index += 1;
-        }
-      }
-    }
-
-    for (let i = 0; i < maxEcCount; i += 1) {
-      for (let r = 0; r < rsBlocks.length; r += 1) {
-        if (i < ecdata[r].length) {
-          data[index] = ecdata[r][i];
-          index += 1;
-        }
-      }
-    }
-
-    return data;
-  };
-
-  const createData = function(typeNumber, errorCorrectionLevel, dataList) {
-
-    const rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel);
-
-    const buffer = qrBitBuffer();
-
-    for (let i = 0; i < dataList.length; i += 1) {
-      const data = dataList[i];
-      buffer.put(data.getMode(), 4);
-      buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
-      data.write(buffer);
-    }
-
-    // calc num max data.
-    let totalDataCount = 0;
-    for (let i = 0; i < rsBlocks.length; i += 1) {
-      totalDataCount += rsBlocks[i].dataCount;
-    }
-
-    if (buffer.getLengthInBits() > totalDataCount * 8) {
-      throw 'code length overflow. ('
-        + buffer.getLengthInBits()
-        + '>'
-        + totalDataCount * 8
-        + ')';
-    }
-
-    // end code
-    if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
-      buffer.put(0, 4);
-    }
-
-    // padding
-    while (buffer.getLengthInBits() % 8 != 0) {
-      buffer.putBit(false);
-    }
-
-    // padding
-    while (true) {
-
-      if (buffer.getLengthInBits() >= totalDataCount * 8) {
-        break;
-      }
-      buffer.put(PAD0, 8);
-
-      if (buffer.getLengthInBits() >= totalDataCount * 8) {
-        break;
-      }
-      buffer.put(PAD1, 8);
-    }
-
-    return createBytes(buffer, rsBlocks);
-  };
-
-  _this.addData = function(data, mode) {
-
-    mode = mode || 'Byte';
-
-    let newData = null;
-
-    switch(mode) {
-    case 'Numeric' :
-      newData = qrNumber(data);
-      break;
-    case 'Alphanumeric' :
-      newData = qrAlphaNum(data);
-      break;
-    case 'Byte' :
-      newData = qr8BitByte(data);
-      break;
-    case 'Kanji' :
-      newData = qrKanji(data);
-      break;
-    default :
-      throw 'mode:' + mode;
-    }
-
-    _dataList.push(newData);
-    _dataCache = null;
-  };
-
-  _this.isDark = function(row, col) {
-    if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
-      throw row + ',' + col;
-    }
-    return _modules[row][col];
-  };
-
-  _this.getModuleCount = function() {
-    return _moduleCount;
-  };
-
-  _this.make = function() {
-    if (_typeNumber < 1) {
-      let typeNumber = 1;
-
-      for (; typeNumber < 40; typeNumber++) {
-        const rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel);
-        const buffer = qrBitBuffer();
-
-        for (let i = 0; i < _dataList.length; i++) {
-          const data = _dataList[i];
-          buffer.put(data.getMode(), 4);
-          buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
-          data.write(buffer);
-        }
-
-        let totalDataCount = 0;
-        for (let i = 0; i < rsBlocks.length; i++) {
-          totalDataCount += rsBlocks[i].dataCount;
-        }
-
-        if (buffer.getLengthInBits() <= totalDataCount * 8) {
-          break;
-        }
-      }
-
-      _typeNumber = typeNumber;
-    }
-
-    makeImpl(false, getBestMaskPattern() );
-  };
-  return _this;
-};
-
-const QRMode = {
-  MODE_NUMBER :    1 << 0,
-  MODE_ALPHA_NUM : 1 << 1,
-  MODE_8BIT_BYTE : 1 << 2,
-  MODE_KANJI :     1 << 3
-};
-
-//---------------------------------------------------------------------
-// QRErrorCorrectionLevel
-//---------------------------------------------------------------------
-
-const QRErrorCorrectionLevel = {
-  L : 1,
-  M : 0,
-  Q : 3,
-  H : 2
-};
-
-//---------------------------------------------------------------------
-// QRMaskPattern
-//---------------------------------------------------------------------
-
-const QRMaskPattern = {
-  PATTERN000 : 0,
-  PATTERN001 : 1,
-  PATTERN010 : 2,
-  PATTERN011 : 3,
-  PATTERN100 : 4,
-  PATTERN101 : 5,
-  PATTERN110 : 6,
-  PATTERN111 : 7
-};
-
-//---------------------------------------------------------------------
-// QRUtil
-//---------------------------------------------------------------------
-
-const QRUtil = function() {
-
-  const PATTERN_POSITION_TABLE = [
-    [],
-    [6, 18],
-    [6, 22],
-    [6, 26],
-    [6, 30],
-    [6, 34],
-    [6, 22, 38],
-    [6, 24, 42],
-    [6, 26, 46],
-    [6, 28, 50],
-    [6, 30, 54],
-    [6, 32, 58],
-    [6, 34, 62],
-    [6, 26, 46, 66],
-    [6, 26, 48, 70],
-    [6, 26, 50, 74],
-    [6, 30, 54, 78],
-    [6, 30, 56, 82],
-    [6, 30, 58, 86],
-    [6, 34, 62, 90],
-    [6, 28, 50, 72, 94],
-    [6, 26, 50, 74, 98],
-    [6, 30, 54, 78, 102],
-    [6, 28, 54, 80, 106],
-    [6, 32, 58, 84, 110],
-    [6, 30, 58, 86, 114],
-    [6, 34, 62, 90, 118],
-    [6, 26, 50, 74, 98, 122],
-    [6, 30, 54, 78, 102, 126],
-    [6, 26, 52, 78, 104, 130],
-    [6, 30, 56, 82, 108, 134],
-    [6, 34, 60, 86, 112, 138],
-    [6, 30, 58, 86, 114, 142],
-    [6, 34, 62, 90, 118, 146],
-    [6, 30, 54, 78, 102, 126, 150],
-    [6, 24, 50, 76, 102, 128, 154],
-    [6, 28, 54, 80, 106, 132, 158],
-    [6, 32, 58, 84, 110, 136, 162],
-    [6, 26, 54, 82, 110, 138, 166],
-    [6, 30, 58, 86, 114, 142, 170]
-  ];
-  const G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
-  const G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
-  const G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
-
-  const _this = {};
-
-  const getBCHDigit = function(data) {
-    let digit = 0;
-    while (data != 0) {
-      digit += 1;
-      data >>>= 1;
-    }
-    return digit;
-  };
-
-  _this.getBCHTypeInfo = function(data) {
-    let d = data << 10;
-    while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
-      d ^= (G15 << (getBCHDigit(d) - getBCHDigit(G15) ) );
-    }
-    return ( (data << 10) | d) ^ G15_MASK;
-  };
-
-  _this.getBCHTypeNumber = function(data) {
-    let d = data << 12;
-    while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
-      d ^= (G18 << (getBCHDigit(d) - getBCHDigit(G18) ) );
-    }
-    return (data << 12) | d;
-  };
-
-  _this.getPatternPosition = function(typeNumber) {
-    return PATTERN_POSITION_TABLE[typeNumber - 1];
-  };
-
-  _this.getMaskFunction = function(maskPattern) {
-
-    switch (maskPattern) {
-
-    case QRMaskPattern.PATTERN000 :
-      return function(i, j) { return (i + j) % 2 == 0; };
-    case QRMaskPattern.PATTERN001 :
-      return function(i, j) { return i % 2 == 0; };
-    case QRMaskPattern.PATTERN010 :
-      return function(i, j) { return j % 3 == 0; };
-    case QRMaskPattern.PATTERN011 :
-      return function(i, j) { return (i + j) % 3 == 0; };
-    case QRMaskPattern.PATTERN100 :
-      return function(i, j) { return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 == 0; };
-    case QRMaskPattern.PATTERN101 :
-      return function(i, j) { return (i * j) % 2 + (i * j) % 3 == 0; };
-    case QRMaskPattern.PATTERN110 :
-      return function(i, j) { return ( (i * j) % 2 + (i * j) % 3) % 2 == 0; };
-    case QRMaskPattern.PATTERN111 :
-      return function(i, j) { return ( (i * j) % 3 + (i + j) % 2) % 2 == 0; };
-
-    default :
-      throw 'bad maskPattern:' + maskPattern;
-    }
-  };
-
-  _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
-    let a = qrPolynomial([1], 0);
-    for (let i = 0; i < errorCorrectLength; i += 1) {
-      a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0) );
-    }
-    return a;
-  };
-
-  _this.getLengthInBits = function(mode, type) {
-
-    if (1 <= type && type < 10) {
-
-      // 1 - 9
-
-      switch(mode) {
-      case QRMode.MODE_NUMBER    : return 10;
-      case QRMode.MODE_ALPHA_NUM : return 9;
-      case QRMode.MODE_8BIT_BYTE : return 8;
-      case QRMode.MODE_KANJI     : return 8;
-      default :
-        throw 'mode:' + mode;
-      }
-
-    } else if (type < 27) {
-
-      // 10 - 26
-
-      switch(mode) {
-      case QRMode.MODE_NUMBER    : return 12;
-      case QRMode.MODE_ALPHA_NUM : return 11;
-      case QRMode.MODE_8BIT_BYTE : return 16;
-      case QRMode.MODE_KANJI     : return 10;
-      default :
-        throw 'mode:' + mode;
-      }
-
-    } else if (type < 41) {
-
-      // 27 - 40
-
-      switch(mode) {
-      case QRMode.MODE_NUMBER    : return 14;
-      case QRMode.MODE_ALPHA_NUM : return 13;
-      case QRMode.MODE_8BIT_BYTE : return 16;
-      case QRMode.MODE_KANJI     : return 12;
-      default :
-        throw 'mode:' + mode;
-      }
-
-    } else {
-      throw 'type:' + type;
-    }
-  };
-
-  _this.getLostPoint = function(qrcode) {
-
-    const moduleCount = qrcode.getModuleCount();
-
-    let lostPoint = 0;
-
-    // LEVEL1
-
-    for (let row = 0; row < moduleCount; row += 1) {
-      for (let col = 0; col < moduleCount; col += 1) {
-
-        let sameCount = 0;
-        const dark = qrcode.isDark(row, col);
-
-        for (let r = -1; r <= 1; r += 1) {
-
-          if (row + r < 0 || moduleCount <= row + r) {
-            continue;
-          }
-
-          for (let c = -1; c <= 1; c += 1) {
-
-            if (col + c < 0 || moduleCount <= col + c) {
-              continue;
-            }
-
-            if (r == 0 && c == 0) {
-              continue;
-            }
-
-            if (dark == qrcode.isDark(row + r, col + c) ) {
-              sameCount += 1;
-            }
-          }
-        }
-
-        if (sameCount > 5) {
-          lostPoint += (3 + sameCount - 5);
-        }
-      }
-    };
-
-    // LEVEL2
-
-    for (let row = 0; row < moduleCount - 1; row += 1) {
-      for (let col = 0; col < moduleCount - 1; col += 1) {
-        let count = 0;
-        if (qrcode.isDark(row, col) ) count += 1;
-        if (qrcode.isDark(row + 1, col) ) count += 1;
-        if (qrcode.isDark(row, col + 1) ) count += 1;
-        if (qrcode.isDark(row + 1, col + 1) ) count += 1;
-        if (count == 0 || count == 4) {
-          lostPoint += 3;
-        }
-      }
-    }
-
-    // LEVEL3
-
-    for (let row = 0; row < moduleCount; row += 1) {
-      for (let col = 0; col < moduleCount - 6; col += 1) {
-        if (qrcode.isDark(row, col)
-            && !qrcode.isDark(row, col + 1)
-            &&  qrcode.isDark(row, col + 2)
-            &&  qrcode.isDark(row, col + 3)
-            &&  qrcode.isDark(row, col + 4)
-            && !qrcode.isDark(row, col + 5)
-            &&  qrcode.isDark(row, col + 6) ) {
-          lostPoint += 40;
-        }
-      }
-    }
-
-    for (let col = 0; col < moduleCount; col += 1) {
-      for (let row = 0; row < moduleCount - 6; row += 1) {
-        if (qrcode.isDark(row, col)
-            && !qrcode.isDark(row + 1, col)
-            &&  qrcode.isDark(row + 2, col)
-            &&  qrcode.isDark(row + 3, col)
-            &&  qrcode.isDark(row + 4, col)
-            && !qrcode.isDark(row + 5, col)
-            &&  qrcode.isDark(row + 6, col) ) {
-          lostPoint += 40;
-        }
-      }
-    }
-
-    // LEVEL4
-
-    let darkCount = 0;
-
-    for (let col = 0; col < moduleCount; col += 1) {
-      for (let row = 0; row < moduleCount; row += 1) {
-        if (qrcode.isDark(row, col) ) {
-          darkCount += 1;
-        }
-      }
-    }
-
-    const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
-    lostPoint += ratio * 10;
-
-    return lostPoint;
-  };
-
-  return _this;
-}();
-
-//---------------------------------------------------------------------
-// QRMath
-//---------------------------------------------------------------------
-
-const QRMath = function() {
-
-  const EXP_TABLE = new Array(256);
-  const LOG_TABLE = new Array(256);
-
-  // initialize tables
-  for (let i = 0; i < 8; i += 1) {
-    EXP_TABLE[i] = 1 << i;
-  }
-  for (let i = 8; i < 256; i += 1) {
-    EXP_TABLE[i] = EXP_TABLE[i - 4]
-      ^ EXP_TABLE[i - 5]
-      ^ EXP_TABLE[i - 6]
-      ^ EXP_TABLE[i - 8];
-  }
-  for (let i = 0; i < 255; i += 1) {
-    LOG_TABLE[EXP_TABLE[i] ] = i;
-  }
-
-  const _this = {};
-
-  _this.glog = function(n) {
-
-    if (n < 1) {
-      throw 'glog(' + n + ')';
-    }
-
-    return LOG_TABLE[n];
-  };
-
-  _this.gexp = function(n) {
-
-    while (n < 0) {
-      n += 255;
-    }
-
-    while (n >= 256) {
-      n -= 255;
-    }
-
-    return EXP_TABLE[n];
-  };
-
-  return _this;
-}();
-
-//---------------------------------------------------------------------
-// qrPolynomial
-//---------------------------------------------------------------------
-
-const qrPolynomial = function(num, shift) {
-
-  if (typeof num.length == 'undefined') {
-    throw num.length + '/' + shift;
-  }
-
-  const _num = function() {
-    let offset = 0;
-    while (offset < num.length && num[offset] == 0) {
-      offset += 1;
-    }
-    const _num = new Array(num.length - offset + shift);
-    for (let i = 0; i < num.length - offset; i += 1) {
-      _num[i] = num[i + offset];
-    }
-    return _num;
-  }();
-
-  const _this = {};
-
-  _this.getAt = function(index) {
-    return _num[index];
-  };
-
-  _this.getLength = function() {
-    return _num.length;
-  };
-
-  _this.multiply = function(e) {
-
-    const num = new Array(_this.getLength() + e.getLength() - 1);
-
-    for (let i = 0; i < _this.getLength(); i += 1) {
-      for (let j = 0; j < e.getLength(); j += 1) {
-        num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i) ) + QRMath.glog(e.getAt(j) ) );
-      }
-    }
-
-    return qrPolynomial(num, 0);
-  };
-
-  _this.mod = function(e) {
-
-    if (_this.getLength() - e.getLength() < 0) {
-      return _this;
-    }
-
-    const ratio = QRMath.glog(_this.getAt(0) ) - QRMath.glog(e.getAt(0) );
-
-    const num = new Array(_this.getLength() );
-    for (let i = 0; i < _this.getLength(); i += 1) {
-      num[i] = _this.getAt(i);
-    }
-
-    for (let i = 0; i < e.getLength(); i += 1) {
-      num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i) ) + ratio);
-    }
-
-    // recursive call
-    return qrPolynomial(num, 0).mod(e);
-  };
-
-  return _this;
-};
-
-//---------------------------------------------------------------------
-// QRRSBlock
-//---------------------------------------------------------------------
-
-const QRRSBlock = function() {
-
-  const RS_BLOCK_TABLE = [
-
-    // L
-    // M
-    // Q
-    // H
-
-    // 1
-    [1, 26, 19],
-    [1, 26, 16],
-    [1, 26, 13],
-    [1, 26, 9],
-
-    // 2
-    [1, 44, 34],
-    [1, 44, 28],
-    [1, 44, 22],
-    [1, 44, 16],
-
-    // 3
-    [1, 70, 55],
-    [1, 70, 44],
-    [2, 35, 17],
-    [2, 35, 13],
-
-    // 4
-    [1, 100, 80],
-    [2, 50, 32],
-    [2, 50, 24],
-    [4, 25, 9],
-
-    // 5
-    [1, 134, 108],
-    [2, 67, 43],
-    [2, 33, 15, 2, 34, 16],
-    [2, 33, 11, 2, 34, 12],
-
-    // 6
-    [2, 86, 68],
-    [4, 43, 27],
-    [4, 43, 19],
-    [4, 43, 15],
-
-    // 7
-    [2, 98, 78],
-    [4, 49, 31],
-    [2, 32, 14, 4, 33, 15],
-    [4, 39, 13, 1, 40, 14],
-
-    // 8
-    [2, 121, 97],
-    [2, 60, 38, 2, 61, 39],
-    [4, 40, 18, 2, 41, 19],
-    [4, 40, 14, 2, 41, 15],
-
-    // 9
-    [2, 146, 116],
-    [3, 58, 36, 2, 59, 37],
-    [4, 36, 16, 4, 37, 17],
-    [4, 36, 12, 4, 37, 13],
-
-    // 10
-    [2, 86, 68, 2, 87, 69],
-    [4, 69, 43, 1, 70, 44],
-    [6, 43, 19, 2, 44, 20],
-    [6, 43, 15, 2, 44, 16],
-
-    // 11
-    [4, 101, 81],
-    [1, 80, 50, 4, 81, 51],
-    [4, 50, 22, 4, 51, 23],
-    [3, 36, 12, 8, 37, 13],
-
-    // 12
-    [2, 116, 92, 2, 117, 93],
-    [6, 58, 36, 2, 59, 37],
-    [4, 46, 20, 6, 47, 21],
-    [7, 42, 14, 4, 43, 15],
-
-    // 13
-    [4, 133, 107],
-    [8, 59, 37, 1, 60, 38],
-    [8, 44, 20, 4, 45, 21],
-    [12, 33, 11, 4, 34, 12],
-
-    // 14
-    [3, 145, 115, 1, 146, 116],
-    [4, 64, 40, 5, 65, 41],
-    [11, 36, 16, 5, 37, 17],
-    [11, 36, 12, 5, 37, 13],
-
-    // 15
-    [5, 109, 87, 1, 110, 88],
-    [5, 65, 41, 5, 66, 42],
-    [5, 54, 24, 7, 55, 25],
-    [11, 36, 12, 7, 37, 13],
-
-    // 16
-    [5, 122, 98, 1, 123, 99],
-    [7, 73, 45, 3, 74, 46],
-    [15, 43, 19, 2, 44, 20],
-    [3, 45, 15, 13, 46, 16],
-
-    // 17
-    [1, 135, 107, 5, 136, 108],
-    [10, 74, 46, 1, 75, 47],
-    [1, 50, 22, 15, 51, 23],
-    [2, 42, 14, 17, 43, 15],
-
-    // 18
-    [5, 150, 120, 1, 151, 121],
-    [9, 69, 43, 4, 70, 44],
-    [17, 50, 22, 1, 51, 23],
-    [2, 42, 14, 19, 43, 15],
-
-    // 19
-    [3, 141, 113, 4, 142, 114],
-    [3, 70, 44, 11, 71, 45],
-    [17, 47, 21, 4, 48, 22],
-    [9, 39, 13, 16, 40, 14],
-
-    // 20
-    [3, 135, 107, 5, 136, 108],
-    [3, 67, 41, 13, 68, 42],
-    [15, 54, 24, 5, 55, 25],
-    [15, 43, 15, 10, 44, 16],
-
-    // 21
-    [4, 144, 116, 4, 145, 117],
-    [17, 68, 42],
-    [17, 50, 22, 6, 51, 23],
-    [19, 46, 16, 6, 47, 17],
-
-    // 22
-    [2, 139, 111, 7, 140, 112],
-    [17, 74, 46],
-    [7, 54, 24, 16, 55, 25],
-    [34, 37, 13],
-
-    // 23
-    [4, 151, 121, 5, 152, 122],
-    [4, 75, 47, 14, 76, 48],
-    [11, 54, 24, 14, 55, 25],
-    [16, 45, 15, 14, 46, 16],
-
-    // 24
-    [6, 147, 117, 4, 148, 118],
-    [6, 73, 45, 14, 74, 46],
-    [11, 54, 24, 16, 55, 25],
-    [30, 46, 16, 2, 47, 17],
-
-    // 25
-    [8, 132, 106, 4, 133, 107],
-    [8, 75, 47, 13, 76, 48],
-    [7, 54, 24, 22, 55, 25],
-    [22, 45, 15, 13, 46, 16],
-
-    // 26
-    [10, 142, 114, 2, 143, 115],
-    [19, 74, 46, 4, 75, 47],
-    [28, 50, 22, 6, 51, 23],
-    [33, 46, 16, 4, 47, 17],
-
-    // 27
-    [8, 152, 122, 4, 153, 123],
-    [22, 73, 45, 3, 74, 46],
-    [8, 53, 23, 26, 54, 24],
-    [12, 45, 15, 28, 46, 16],
-
-    // 28
-    [3, 147, 117, 10, 148, 118],
-    [3, 73, 45, 23, 74, 46],
-    [4, 54, 24, 31, 55, 25],
-    [11, 45, 15, 31, 46, 16],
-
-    // 29
-    [7, 146, 116, 7, 147, 117],
-    [21, 73, 45, 7, 74, 46],
-    [1, 53, 23, 37, 54, 24],
-    [19, 45, 15, 26, 46, 16],
-
-    // 30
-    [5, 145, 115, 10, 146, 116],
-    [19, 75, 47, 10, 76, 48],
-    [15, 54, 24, 25, 55, 25],
-    [23, 45, 15, 25, 46, 16],
-
-    // 31
-    [13, 145, 115, 3, 146, 116],
-    [2, 74, 46, 29, 75, 47],
-    [42, 54, 24, 1, 55, 25],
-    [23, 45, 15, 28, 46, 16],
-
-    // 32
-    [17, 145, 115],
-    [10, 74, 46, 23, 75, 47],
-    [10, 54, 24, 35, 55, 25],
-    [19, 45, 15, 35, 46, 16],
-
-    // 33
-    [17, 145, 115, 1, 146, 116],
-    [14, 74, 46, 21, 75, 47],
-    [29, 54, 24, 19, 55, 25],
-    [11, 45, 15, 46, 46, 16],
-
-    // 34
-    [13, 145, 115, 6, 146, 116],
-    [14, 74, 46, 23, 75, 47],
-    [44, 54, 24, 7, 55, 25],
-    [59, 46, 16, 1, 47, 17],
-
-    // 35
-    [12, 151, 121, 7, 152, 122],
-    [12, 75, 47, 26, 76, 48],
-    [39, 54, 24, 14, 55, 25],
-    [22, 45, 15, 41, 46, 16],
-
-    // 36
-    [6, 151, 121, 14, 152, 122],
-    [6, 75, 47, 34, 76, 48],
-    [46, 54, 24, 10, 55, 25],
-    [2, 45, 15, 64, 46, 16],
-
-    // 37
-    [17, 152, 122, 4, 153, 123],
-    [29, 74, 46, 14, 75, 47],
-    [49, 54, 24, 10, 55, 25],
-    [24, 45, 15, 46, 46, 16],
-
-    // 38
-    [4, 152, 122, 18, 153, 123],
-    [13, 74, 46, 32, 75, 47],
-    [48, 54, 24, 14, 55, 25],
-    [42, 45, 15, 32, 46, 16],
-
-    // 39
-    [20, 147, 117, 4, 148, 118],
-    [40, 75, 47, 7, 76, 48],
-    [43, 54, 24, 22, 55, 25],
-    [10, 45, 15, 67, 46, 16],
-
-    // 40
-    [19, 148, 118, 6, 149, 119],
-    [18, 75, 47, 31, 76, 48],
-    [34, 54, 24, 34, 55, 25],
-    [20, 45, 15, 61, 46, 16]
-  ];
-
-  const qrRSBlock = function(totalCount, dataCount) {
-    const _this = {};
-    _this.totalCount = totalCount;
-    _this.dataCount = dataCount;
-    return _this;
-  };
-
-  const _this = {};
-
-  const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
-
-    switch(errorCorrectionLevel) {
-    case QRErrorCorrectionLevel.L :
-      return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
-    case QRErrorCorrectionLevel.M :
-      return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
-    case QRErrorCorrectionLevel.Q :
-      return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
-    case QRErrorCorrectionLevel.H :
-      return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
-    default :
-      return undefined;
-    }
-  };
-
-  _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
-
-    const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
-
-    if (typeof rsBlock == 'undefined') {
-      throw 'bad rs block @ typeNumber:' + typeNumber +
-          '/errorCorrectionLevel:' + errorCorrectionLevel;
-    }
-
-    const length = rsBlock.length / 3;
-
-    const list = [];
-
-    for (let i = 0; i < length; i += 1) {
-
-      const count = rsBlock[i * 3 + 0];
-      const totalCount = rsBlock[i * 3 + 1];
-      const dataCount = rsBlock[i * 3 + 2];
-
-      for (let j = 0; j < count; j += 1) {
-        list.push(qrRSBlock(totalCount, dataCount) );
-      }
-    }
-
-    return list;
-  };
-
-  return _this;
-}();
-
-//---------------------------------------------------------------------
-// qrBitBuffer
-//---------------------------------------------------------------------
-
-const qrBitBuffer = function() {
-
-  const _buffer = [];
-  let _length = 0;
-
-  const _this = {};
-
-  _this.getBuffer = function() {
-    return _buffer;
-  };
-
-  _this.getAt = function(index) {
-    const bufIndex = Math.floor(index / 8);
-    return ( (_buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
-  };
-
-  _this.put = function(num, length) {
-    for (let i = 0; i < length; i += 1) {
-      _this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
-    }
-  };
-
-  _this.getLengthInBits = function() {
-    return _length;
-  };
-
-  _this.putBit = function(bit) {
-
-    const bufIndex = Math.floor(_length / 8);
-    if (_buffer.length <= bufIndex) {
-      _buffer.push(0);
-    }
-
-    if (bit) {
-      _buffer[bufIndex] |= (0x80 >>> (_length % 8) );
-    }
-
-    _length += 1;
-  };
-
-  return _this;
-};
-
-//---------------------------------------------------------------------
-// qrNumber
-//---------------------------------------------------------------------
-
-const qrNumber = function(data) {
-
-  const _mode = QRMode.MODE_NUMBER;
-  const _data = data;
-
-  const _this = {};
-
-  _this.getMode = function() {
-    return _mode;
-  };
-
-  _this.getLength = function(buffer) {
-    return _data.length;
-  };
-
-  _this.write = function(buffer) {
-
-    const data = _data;
-
-    let i = 0;
-
-    while (i + 2 < data.length) {
-      buffer.put(strToNum(data.substring(i, i + 3) ), 10);
-      i += 3;
-    }
-
-    if (i < data.length) {
-      if (data.length - i == 1) {
-        buffer.put(strToNum(data.substring(i, i + 1) ), 4);
-      } else if (data.length - i == 2) {
-        buffer.put(strToNum(data.substring(i, i + 2) ), 7);
-      }
-    }
-  };
-
-  const strToNum = function(s) {
-    let num = 0;
-    for (let i = 0; i < s.length; i += 1) {
-      num = num * 10 + chatToNum(s.charAt(i) );
-    }
-    return num;
-  };
-
-  const chatToNum = function(c) {
-    if ('0' <= c && c <= '9') {
-      return c.charCodeAt(0) - '0'.charCodeAt(0);
-    }
-    throw 'illegal char :' + c;
-  };
-
-  return _this;
-};
-
-//---------------------------------------------------------------------
-// qrAlphaNum
-//---------------------------------------------------------------------
-
-const qrAlphaNum = function(data) {
-
-  const _mode = QRMode.MODE_ALPHA_NUM;
-  const _data = data;
-
-  const _this = {};
-
-  _this.getMode = function() {
-    return _mode;
-  };
-
-  _this.getLength = function(buffer) {
-    return _data.length;
-  };
-
-  _this.write = function(buffer) {
-
-    const s = _data;
-
-    let i = 0;
-
-    while (i + 1 < s.length) {
-      buffer.put(
-        getCode(s.charAt(i) ) * 45 +
-        getCode(s.charAt(i + 1) ), 11);
-      i += 2;
-    }
-
-    if (i < s.length) {
-      buffer.put(getCode(s.charAt(i) ), 6);
-    }
-  };
-
-  const getCode = function(c) {
-
-    if ('0' <= c && c <= '9') {
-      return c.charCodeAt(0) - '0'.charCodeAt(0);
-    } else if ('A' <= c && c <= 'Z') {
-      return c.charCodeAt(0) - 'A'.charCodeAt(0) + 10;
-    } else {
-      switch (c) {
-      case '\u0020' : return 36;
-      case '$' : return 37;
-      case '%' : return 38;
-      case '*' : return 39;
-      case '+' : return 40;
-      case '-' : return 41;
-      case '.' : return 42;
-      case '/' : return 43;
-      case ':' : return 44;
-      default :
-        throw 'illegal char :' + c;
-      }
-    }
-  };
-
-  return _this;
-};
-
-//---------------------------------------------------------------------
-// qr8BitByte
-//---------------------------------------------------------------------
-
-const qr8BitByte = function(data) {
-
-  const _mode = QRMode.MODE_8BIT_BYTE;
-  const _data = data;
-  const _bytes = qrcode.stringToBytes(data);
-
-  const _this = {};
-
-  _this.getMode = function() {
-    return _mode;
-  };
-
-  _this.getLength = function(buffer) {
-    return _bytes.length;
-  };
-
-  _this.write = function(buffer) {
-    for (let i = 0; i < _bytes.length; i += 1) {
-      buffer.put(_bytes[i], 8);
-    }
-  };
-
-  return _this;
-};
-
-//---------------------------------------------------------------------
-// qrKanji
-//---------------------------------------------------------------------
-
-const qrKanji = function(data) {
-
-  const _mode = QRMode.MODE_KANJI;
-  const _data = data;
-
-  const stringToBytes = qrcode.stringToBytes;
-  !function(c, code) {
-    // self test for sjis support.
-    const test = stringToBytes(c);
-    if (test.length != 2 || ( (test[0] << 8) | test[1]) != code) {
-      throw 'sjis not supported.';
-    }
-  }('\u53cb', 0x9746);
-
-  const _bytes = stringToBytes(data);
-
-  const _this = {};
-
-  _this.getMode = function() {
-    return _mode;
-  };
-
-  _this.getLength = function(buffer) {
-    return ~~(_bytes.length / 2);
-  };
-
-  _this.write = function(buffer) {
-
-    const data = _bytes;
-
-    let i = 0;
-
-    while (i + 1 < data.length) {
-
-      let c = ( (0xff & data[i]) << 8) | (0xff & data[i + 1]);
-
-      if (0x8140 <= c && c <= 0x9FFC) {
-        c -= 0x8140;
-      } else if (0xE040 <= c && c <= 0xEBBF) {
-        c -= 0xC140;
-      } else {
-        throw 'illegal char at ' + (i + 1) + '/' + c;
-      }
-
-      c = ( (c >>> 8) & 0xff) * 0xC0 + (c & 0xff);
-
-      buffer.put(c, 13);
-
-      i += 2;
-    }
-
-    if (i < data.length) {
-      throw 'illegal char at ' + (i + 1);
-    }
-  };
-
-  return _this;
-};
-
-
-qrcode.stringToBytes = function (s) {
-  const utf8 = [];
-  for (let i = 0; i < s.length; i += 1) {
-    const cc = s.charCodeAt(i);
-    if (cc < 0x80) utf8.push(cc);
-    else if (cc < 0x800) {
-      utf8.push(0xc0 | (cc >> 6), 0x80 | (cc & 0x3f));
-    } else if (cc < 0xd800 || cc >= 0xe000) {
-      utf8.push(0xe0 | (cc >> 12), 0x80 | ((cc >> 6) & 0x3f), 0x80 | (cc & 0x3f));
-    } else {
-      i += 1;
-      const cp = 0x10000 + (((cc & 0x3ff) << 10) | (s.charCodeAt(i) & 0x3ff));
-      utf8.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
-    }
-  }
-  return utf8;
-};
-
-const qrFactory = qrcode;
-
 
 const MAX_IMPORT_TRACKS = 2000;
 const PREVIEW_PAGE_SIZE = 50;
@@ -1495,73 +33,42 @@ const PLAYLIST_CAPACITY_ERROR_RE = /上限|已满|最多|超过|limit|max\s*(?:t
 const PLATFORM_META = {
   netease: {
     label: '网易云',
-    glyph: '云',
     full: '网易云音乐',
     mode: 'account',
     tone: 'rose',
-    color: '#C20C0C',
-    gradient: 'linear-gradient(135deg, #E63946, #C20C0C)',
-    phoneFriendly: true,
     loginUrl: 'https://music.163.com/',
     cookieFields: ['MUSIC_U'],
     cookieHint: '在手机浏览器打开 music.163.com → 用手机号/微信/QQ 登录 → 复制整串 Cookie 粘贴（插件会自动提取 MUSIC_U）',
-    phoneHint: '手机浏览器登录 music.163.com 后，用支持 Cookie 导出的浏览器插件或网页控制台复制整串 Cookie 粘贴；也可以直接粘贴公开歌单链接 / 163cn.tv 短链 / 歌单 ID，免登录导入。',
+    phoneHint: '手机浏览器打开 music.163.com 登录后，长按地址栏旁的 🔒 → 网站设置/Cookie 不支持？直接用 Kiwi/支持书签脚本的浏览器导出 Cookie，或粘贴网页版 F12 里的整串 Cookie。',
     linkPlaceholder: '也可不登录：粘贴公开歌单链接 / 163cn.tv 短链 / 歌单 ID',
   },
   qq: {
     label: 'QQ音乐',
-    glyph: 'Q',
     full: 'QQ 音乐',
     mode: 'account',
     tone: 'emerald',
-    color: '#31C27C',
-    gradient: 'linear-gradient(135deg, #3FD68F, #1FB46B)',
-    phoneFriendly: true,
     loginUrl: 'https://y.qq.com/',
     cookieFields: ['uin', 'qm_keyst', 'qqmusic_key'],
     cookieHint: '在手机浏览器打开 y.qq.com 登录 → 复制整串 Cookie 直接粘贴，插件会自动拆出 uin 与 qm_keyst（也接受 uin=xxx; qm_keyst=xxx）',
-    phoneHint: '手机浏览器登录 y.qq.com 后，点【我的音乐】让歌单加载出来，再取整串 Cookie 粘贴最稳；也可直接粘贴公开歌单链接或歌单 ID 免登录导入。',
+    phoneHint: '手机浏览器登录 y.qq.com 后，点【我的音乐】让歌单加载出来，再取整串 Cookie 粘贴最稳。',
     linkPlaceholder: '也可不登录：粘贴公开歌单链接或歌单 ID',
   },
   qishui: {
     label: '汽水',
-    glyph: '汽',
     full: '汽水音乐',
     mode: 'account',
     tone: 'indigo',
-    color: '#3370FF',
-    gradient: 'linear-gradient(135deg, #5B8CFF, #2F5FE0)',
-    phoneFriendly: false,
     loginUrl: 'https://music.douyin.com/',
     cookieFields: ['sessionid'],
     cookieHint: '登录汽水音乐网页版 / PC 客户端后，复制整串 Cookie 粘贴（插件会自动提取 sessionid）',
-    phoneHint: '汽水网页版在手机浏览器较难直接登录取 Cookie：建议在电脑浏览器登录后复制整串 Cookie 回贴；手机端也可改用其他支持链接导入的平台。',
-    linkPlaceholder: '',
-  },
-  apple: {
-    label: 'Apple',
-    glyph: 'A',
-    full: 'Apple Music',
-    mode: 'account',
-    tone: 'accent',
-    color: '#FA2D48',
-    gradient: 'linear-gradient(135deg, #FF6B81, #FA2D48)',
-    phoneFriendly: false,
-    loginUrl: 'https://music.apple.com/',
-    cookieFields: ['media-user-token'],
-    cookieHint: '登录 music.apple.com 后复制整串 Cookie 粘贴（插件会自动提取 media-user-token，访问令牌自动获取）',
-    phoneHint: 'Apple Music 网页令牌在手机上较难获取：建议用电脑浏览器登录 music.apple.com 导出整串 Cookie 再回贴；手机端暂不支持免登录链接导入。',
+    phoneHint: '手机浏览器登录汽水网页版后，复制整串 Cookie 粘贴即可，不用自己找字段。',
     linkPlaceholder: '',
   },
   kugou: {
     label: '酷狗',
-    glyph: 'K',
     full: '酷狗音乐',
     mode: 'host',
     tone: 'accent',
-    color: '#1DB0FF',
-    gradient: 'linear-gradient(135deg, #4CC3FF, #0E94E0)',
-    phoneFriendly: true,
     loginUrl: 'https://www.kugou.com/',
     cookieFields: [],
     cookieHint: '',
@@ -1570,13 +77,9 @@ const PLATFORM_META = {
   },
   kuwo: {
     label: '酷我',
-    glyph: '酷',
     full: '酷我音乐',
     mode: 'link',
     tone: 'accent',
-    color: '#FFB200',
-    gradient: 'linear-gradient(135deg, #FFCE4D, #F29E00)',
-    phoneFriendly: true,
     loginUrl: 'https://www.kuwo.cn/',
     cookieFields: [],
     cookieHint: '',
@@ -1585,13 +88,9 @@ const PLATFORM_META = {
   },
   bodian: {
     label: '波点',
-    glyph: '波',
     full: '波点音乐',
     mode: 'link',
     tone: 'rose',
-    color: '#FF5C8A',
-    gradient: 'linear-gradient(135deg, #FF8FB0, #E83E72)',
-    phoneFriendly: true,
     loginUrl: 'https://h5app.kuwo.cn/m/bodian/',
     cookieFields: [],
     cookieHint: '',
@@ -1600,100 +99,40 @@ const PLATFORM_META = {
   },
   migu: {
     label: '咪咕',
-    glyph: '咪',
     full: '咪咕音乐',
     mode: 'link',
     tone: 'emerald',
-    color: '#00A870',
-    gradient: 'linear-gradient(135deg, #2BC995, #00905F)',
-    phoneFriendly: true,
     loginUrl: 'https://music.migu.cn/',
     cookieFields: [],
     cookieHint: '',
     phoneHint: '',
     linkPlaceholder: '粘贴咪咕歌单链接（music.migu.cn/…playlist…id=…）或纯数字歌单 ID',
   },
-  fanqie: {
-    label: '番茄',
-    glyph: '番',
-    full: '番茄音乐',
+  universal: {
+    label: '通用',
+    full: '通用歌单导入',
     mode: 'text',
     tone: 'rose',
-    color: '#FF6A00',
-    gradient: 'linear-gradient(135deg, #FF9A4D, #F26A00)',
-    phoneFriendly: true,
-    loginUrl: 'https://fanqienovel.com/',
+    loginUrl: '',
     cookieFields: [],
     cookieHint: '',
     phoneHint: '',
-    linkPlaceholder: '',
+    linkPlaceholder: '粘贴任意平台歌单链接 / 纯数字 ID，例如 music.163.com/playlist?id=…、y.qq.com/n/ryqq/playlist/…、kugou.com/songlist/…',
   },
 };
-const PLATFORM_ORDER = ['netease', 'qq', 'qishui', 'apple', 'kugou', 'kuwo', 'bodian', 'migu', 'fanqie'];
+const PLATFORM_ORDER = ['netease', 'qq', 'qishui', 'kugou', 'kuwo', 'bodian', 'migu', 'universal'];
 
-// 各音乐来源对应的 Lucide 开源线性图标（24 viewBox，内嵌 SVG data-URI 离线渲染）
-const PLAT_ICONS = {
-  netease: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />',
-  qq: '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />',
-  qishui: '<path d="m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8" /><path d="M5 8h14" /><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0" /><path d="m12 8 1-6h2" />',
-  apple: '<path d="M12 6.528V3a1 1 0 0 1 1-1" /><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21" />',
-  kugou: '<path d="M11.25 16.25h1.5L12 17z" /><path d="M16 14v.5" /><path d="M4.42 11.247A13.2 13.2 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.7 11.7 0 0 0-.493-3.309" /><path d="M8 14v.5" /><path d="M8.5 8.5c-.384 1.05-1.083 2.028-2.344 2.5-1.931.722-3.576-.297-3.656-1-.113-.994 1.177-6.53 4-7 1.923-.321 3.651.845 3.651 2.235A7.5 7.5 0 0 1 14 5.277c0-1.39 1.844-2.598 3.767-2.277 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5" />',
-  kuwo: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />',
-  bodian: '<circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" />',
-  migu: '<path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" /><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" /><circle cx="12" cy="9" r="2" /><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" /><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" /><path d="M9.5 18h5" /><path d="m8 22 4-11 4 11" />',
-  fanqie: '<path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z" /><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34" /><path d="m14 10-5.5 5.5" /><path d="M14 17.85V10H6.15" />',
+// 各平台在插件内「真实可用」的登录通道。methods 只写实测能走通的，reason 写清不能走的原因。
+const LOGIN_CAPS = {
+  netease: { methods: ['phone', 'sms', 'qr'], reason: '' },
+  qq: { methods: ['phone', 'qr'], reason: '' },
+  kugou: { methods: [], reason: '酷狗不需要在插件里再登录一次：弥音里已登录的酷狗账号，插件可以直接读歌单并按哈希无损直拷；没登录的话去弥音里登录酷狗即可。' },
+  qishui: { methods: ['phone', 'qr', 'cookie'], reason: '汽水音乐用抖音账号登录。手机上不方便自己扫自己的码，所以默认走「手机号 + 短信验证码」，也可以切换成扫码或 Cookie。' },
+  kuwo: { methods: [], reason: '酷我登录接口有两道门：web 接口要 reqId + secret 签名，H5 接口要它自家页面下发的 CSRF 令牌（第三方会话永远拿不到，实测一律返回 The request is illegal / CSRF Token Not Found）。所以酷我不做直登，粘歌单链接或 ID 一样能整单导入。' },
+  bodian: { methods: [], reason: '波点音乐用酷我账号体系，登录与风控和酷我完全一样，没有独立登录接口。它的分享链接里带 playlistId，粘链接就能整单导入。' },
+  migu: { methods: [], reason: '咪咕账号密码登录的加密链路能走通（RSA 公钥 + 加密口令，实测返回「帐号或密码错误」说明请求合法），但咪咕没有任何对外可用的「账号歌单」接口（v3 全路由 301 回首页、MIGUM 路由全部「路由请求不支持」），登录了也拿不到歌单。所以咪咕走歌单链接 / ID 导入。' },
+  universal: { methods: [], reason: '通用导入不需要登录：粘链接、粘歌单 ID、或者贴「歌名 - 歌手」清单都能认。' },
 };
-
-function platformStops(meta) {
-  const hex = String(meta.gradient || '').match(/#[0-9A-Fa-f]{6}/g) || [];
-  return hex.length >= 2 ? [hex[0], hex[1]] : [meta.color, meta.color];
-}
-
-// 来源圆形图标：平台渐变底 + 白色线性图标；选中时外圈双层蓝色光圈提示
-function platformIconUri(pid, meta, active) {
-  const [c1, c2] = platformStops(meta);
-  const inner = PLAT_ICONS[pid] || '<circle cx="12" cy="12" r="6" />';
-  const ring = active
-    ? '<circle cx="12" cy="12" r="11.4" fill="none" stroke="#5B8DEF" stroke-width="2.2" opacity="0.3"/>' +
-      '<circle cx="12" cy="12" r="10.1" fill="none" stroke="#8FB4FF" stroke-width="1.6" opacity="0.95"/>'
-    : '';
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
-    '<defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">' +
-    `<stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>` +
-    '</linearGradient></defs>' +
-    '<circle cx="12" cy="12" r="11" fill="url(#pg)"/>' +
-    `<g fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</g>` +
-    ring + '</svg>';
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
-// 把一段公开链接 / 文本编码为二维码 SVG（离线生成，不外传数据）；失败返回 null
-function buildQrUri(text) {
-  const content = String(text || '').trim();
-  if (!content || content.length > 500) return null;
-  try {
-    const qr = qrFactory(0, 'M');
-    qr.addData(content, 'Byte');
-    qr.make();
-    const n = qr.getModuleCount();
-    const margin = 3;
-    const size = n + margin * 2;
-    let d = '';
-    for (let r = 0; r < n; r += 1) {
-      for (let c = 0; c < n; c += 1) {
-        if (qr.isDark(r, c)) d += `M${c + margin} ${r + margin}h1v1h-1z`;
-      }
-    }
-    const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">` +
-      `<rect width="${size}" height="${size}" fill="#FFFFFF"/>` +
-      `<path d="${d}" fill="#15181E"/></svg>`;
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  } catch (e) {
-    return null;
-  }
-}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms || 0)));
@@ -1771,7 +210,7 @@ function cookieValue(cookie, name) {
   return m ? m[1].trim() : '';
 }
 
-// ---------------- 凭证智能解析 ----------------
+// ---------------- 凭证智能解析（v1.0.3） ----------------
 // 手机用户往往只能整段复制 Cookie（甚至带 `Cookie:` 前缀、带换行、带引号），
 // 这里统一清洗后按平台挑出必需字段，用户无需自己找 key。
 function normalizeCredentialText(raw) {
@@ -1815,7 +254,6 @@ function detectCredentialPlatform(raw) {
   if (pairs) {
     if (map['music_u']) return 'netease';
     if (map['qm_keyst'] || map['qqmusic_key'] || map['uin'] || map['p_uin'] || map['p_skey']) return 'qq';
-    if (map['media-user-token'] || map['media_user_token']) return 'apple';
     if (map['sessionid'] && (map['sid_tt'] || map['sid_guard'] || map['ttwid'] || map['odin_tt'])) return 'qishui';
     if (map['sessionid']) return 'qishui';
     return '';
@@ -1851,11 +289,6 @@ function buildPlatformCredential(target, raw) {
     const sid = pickCredentialField(map, ['sessionid']) || (!pairs ? text : '');
     if (!sid) throw new Error('未识别到 sessionid，请复制汽水音乐整串 Cookie 或只粘贴 sessionid 的值');
     return { cookie: `sessionid=${sid}`, field: 'sessionid', hint: 'sessionid' };
-  }
-  if (target === 'apple') {
-    const mut = pickCredentialField(map, ['media-user-token', 'media_user_token']) || (!pairs ? text : '');
-    if (!mut) throw new Error('未识别到 media-user-token，请复制 music.apple.com 整串 Cookie');
-    return { cookie: mut, field: 'media-user-token', hint: 'media-user-token' };
   }
   throw new Error('当前平台不支持凭证登录');
 }
@@ -1902,7 +335,7 @@ function parsePlainTextTracks(rawText) {
   return out;
 }
 
-function scoreCandidate(source, candidate, excludeVariants) {
+function scoreCandidate(source, candidate) {
   if (!candidate || !candidate.hash) return -999;
   const srcTitleRaw = String(source.title || '');
   const srcTitle = normalizeText(srcTitleRaw);
@@ -1945,20 +378,18 @@ function scoreCandidate(source, candidate, excludeVariants) {
     else if (diff > 45) score -= 18;
   }
   if (VERSION_PENALTY_RE.test(candTitleRaw) && !VERSION_PENALTY_RE.test(srcTitleRaw)) {
-    // 默认排除 Live / DJ / 伴奏 / Remix / 翻唱等版本；勾选「包含版本」后仅降分不剔除
-    if (excludeVariants) return -999;
     score -= 34;
   }
   if (candidate.isGray) score -= 12;
   return score;
 }
 
-function pickBestCandidate(source, candidates, excludeVariants) {
+function pickBestCandidate(source, candidates) {
   if (!Array.isArray(candidates) || !candidates.length) return null;
   let best = null;
   let bestScore = -999;
   for (const cand of candidates) {
-    const s = scoreCandidate(source, cand, excludeVariants);
+    const s = scoreCandidate(source, cand);
     if (s > bestScore) {
       bestScore = s;
       best = cand;
@@ -2083,19 +514,291 @@ function qqProfileAssetParams(uin, reqtype, offset, limit) {
   ].join('&');
 }
 
+// ============================================================================
+// 内联模块 · 登录中心底座（无外部依赖，全部在插件沙箱内运行）
+// - MD5：网易云密码摘要
+// - AES-128-CBC + RSA(1024)：网易云 weapi 参数加密
+// - hash33：QQ 扫码 ptqrtoken
+// - QR：二维码生成（qrcode-generator，MIT，Copyright (c) 2009 Kazuhiko Arase）
+// ============================================================================
+
+// ---- UTF-8 / Base64 ----
+function mliUtf8Bytes(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i += 1) {
+    let c = str.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      const c2 = str.charCodeAt(++i);
+      const cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+      out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    } else if (c >= 0xdc00 && c <= 0xdfff) out.push(0xef, 0xbf, 0xbd);
+    else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return out;
+}
+
+function mliBytesToBase64(bytes) {
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += B64[b0 >> 2];
+    out += B64[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? B64[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += i + 2 < bytes.length ? B64[b2 & 63] : '=';
+  }
+  return out;
+}
+
+function mliBytesToHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) out += bytes[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+// ---- MD5（RFC 1321，仅用于密码摘要）----
+function mliMd5(str) {
+  const bytes = mliUtf8Bytes(str);
+  const bitLen = bytes.length * 8;
+  const withPad = bytes.slice();
+  withPad.push(0x80);
+  while (withPad.length % 64 !== 56) withPad.push(0);
+  const lenLo = bitLen >>> 0;
+  const lenHi = Math.floor(bitLen / 4294967296) >>> 0;
+  for (let i = 0; i < 4; i += 1) withPad.push((lenLo >>> (8 * i)) & 0xff);
+  for (let i = 0; i < 4; i += 1) withPad.push((lenHi >>> (8 * i)) & 0xff);
+  const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+  const K = [];
+  for (let i = 0; i < 64; i += 1) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+  const rol = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;
+  for (let off = 0; off < withPad.length; off += 64) {
+    const M = [];
+    for (let i = 0; i < 16; i += 1) {
+      M[i] = withPad[off + i * 4] | (withPad[off + i * 4 + 1] << 8) | (withPad[off + i * 4 + 2] << 16) | (withPad[off + i * 4 + 3] << 24);
+    }
+    let A = a0;
+    let B = b0;
+    let C = c0;
+    let D = d0;
+    for (let i = 0; i < 64; i += 1) {
+      let F;
+      let g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + M[g]) >>> 0;
+      A = D;
+      D = C;
+      C = B;
+      B = (B + rol(F, S[i])) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0;
+    b0 = (b0 + B) >>> 0;
+    c0 = (c0 + C) >>> 0;
+    d0 = (d0 + D) >>> 0;
+  }
+  const out = [];
+  for (const v of [a0, b0, c0, d0]) for (let i = 0; i < 4; i += 1) out.push((v >>> (8 * i)) & 0xff);
+  return mliBytesToHex(out);
+}
+
+// ---- AES-128-CBC + PKCS7 ----
+const MLI_AES_SBOX = (() => {
+  const mul = (a, b) => {
+    let r = 0;
+    for (let i = 0; i < 8; i += 1) {
+      if (b & 1) r ^= a;
+      const hi = a & 0x80;
+      a = (a << 1) & 0xff;
+      if (hi) a ^= 0x1b;
+      b >>= 1;
+    }
+    return r;
+  };
+  const inv = new Array(256).fill(0);
+  for (let a = 1; a < 256; a += 1) {
+    for (let b = 1; b < 256; b += 1) {
+      if (mul(a, b) === 1) { inv[a] = b; break; }
+    }
+  }
+  const s = new Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    const b = inv[i];
+    let v = b ^ ((b << 1) | (b >> 7)) ^ ((b << 2) | (b >> 6)) ^ ((b << 3) | (b >> 5)) ^ ((b << 4) | (b >> 4));
+    s[i] = (v ^ 0x63) & 0xff;
+  }
+  return s;
+})();
+
+function mliAesExpandKey(key) {
+  const w = new Array(44);
+  for (let i = 0; i < 4; i += 1) w[i] = (key[i * 4] << 24) | (key[i * 4 + 1] << 16) | (key[i * 4 + 2] << 8) | key[i * 4 + 3];
+  let rcon = 1;
+  for (let i = 4; i < 44; i += 1) {
+    let t = w[i - 1];
+    if (i % 4 === 0) {
+      t = ((t << 8) | (t >>> 24)) >>> 0;
+      t = ((MLI_AES_SBOX[(t >>> 24) & 0xff] << 24) | (MLI_AES_SBOX[(t >>> 16) & 0xff] << 16) | (MLI_AES_SBOX[(t >>> 8) & 0xff] << 8) | MLI_AES_SBOX[t & 0xff]) >>> 0;
+      t = (t ^ (rcon << 24)) >>> 0;
+      rcon = ((rcon << 1) ^ (rcon & 0x80 ? 0x11b : 0)) & 0xff;
+    }
+    w[i] = (w[i - 4] ^ t) >>> 0;
+  }
+  return w;
+}
+
+function mliAesEncryptBlock(w, input) {
+  const sb = MLI_AES_SBOX;
+  const s = new Array(16);
+  for (let i = 0; i < 4; i += 1) {
+    const v = w[i];
+    s[i * 4] = (input[i * 4] ^ ((v >>> 24) & 0xff)) & 0xff;
+    s[i * 4 + 1] = (input[i * 4 + 1] ^ ((v >>> 16) & 0xff)) & 0xff;
+    s[i * 4 + 2] = (input[i * 4 + 2] ^ ((v >>> 8) & 0xff)) & 0xff;
+    s[i * 4 + 3] = (input[i * 4 + 3] ^ (v & 0xff)) & 0xff;
+  }
+  const t = new Array(16);
+  const xt = (b) => ((b << 1) ^ (b & 0x80 ? 0x1b : 0)) & 0xff;
+  for (let round = 1; round <= 10; round += 1) {
+    for (let c = 0; c < 4; c += 1) {
+      for (let r = 0; r < 4; r += 1) t[c * 4 + r] = sb[s[((c + r) % 4) * 4 + r]];
+    }
+    if (round !== 10) {
+      for (let c = 0; c < 4; c += 1) {
+        const a0 = t[c * 4];
+        const a1 = t[c * 4 + 1];
+        const a2 = t[c * 4 + 2];
+        const a3 = t[c * 4 + 3];
+        const b0 = xt(a0);
+        const b1 = xt(a1);
+        const b2 = xt(a2);
+        const b3 = xt(a3);
+        t[c * 4] = b0 ^ b1 ^ a1 ^ a2 ^ a3;
+        t[c * 4 + 1] = a0 ^ b1 ^ b2 ^ a2 ^ a3;
+        t[c * 4 + 2] = a0 ^ a1 ^ b2 ^ b3 ^ a3;
+        t[c * 4 + 3] = b0 ^ a0 ^ a1 ^ a2 ^ b3;
+      }
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const v = w[round * 4 + i];
+      s[i * 4] = (t[i * 4] ^ ((v >>> 24) & 0xff)) & 0xff;
+      s[i * 4 + 1] = (t[i * 4 + 1] ^ ((v >>> 16) & 0xff)) & 0xff;
+      s[i * 4 + 2] = (t[i * 4 + 2] ^ ((v >>> 8) & 0xff)) & 0xff;
+      s[i * 4 + 3] = (t[i * 4 + 3] ^ (v & 0xff)) & 0xff;
+    }
+  }
+  return s;
+}
+
+function mliAesCbcBase64(plain, keyBytes, ivBytes) {
+  const w = mliAesExpandKey(keyBytes);
+  const padLen = 16 - (plain.length % 16);
+  const data = plain.slice();
+  for (let i = 0; i < padLen; i += 1) data.push(padLen);
+  const out = [];
+  let prev = ivBytes.slice();
+  for (let off = 0; off < data.length; off += 16) {
+    const block = [];
+    for (let i = 0; i < 16; i += 1) block.push(data[off + i] ^ prev[i]);
+    const enc = mliAesEncryptBlock(w, block);
+    for (let i = 0; i < 16; i += 1) out.push(enc[i]);
+    prev = enc;
+  }
+  return mliBytesToBase64(out);
+}
+
+// ---- 网易云 weapi ----
+const MLI_NETEASE_RSA_N = 'e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b725152b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ecbda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d813cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7';
+const MLI_WEAPI_IV = mliUtf8Bytes('0102030405060708');
+const MLI_WEAPI_PRESET_KEY = '0CoJUm6Qyw8W8jud';
+const MLI_WEAPI_BASE62 = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function mliModPow(base, exp, mod) {
+  let result = 1n;
+  let b = base % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return result;
+}
+
+function mliRsaEncode(secretKey) {
+  const text = secretKey.split('').reverse().join('');
+  const m = BigInt('0x' + mliBytesToHex(mliUtf8Bytes(text)));
+  return mliModPow(m, 65537n, BigInt('0x' + MLI_NETEASE_RSA_N)).toString(16).padStart(256, '0');
+}
+
+function mliWeapiEncrypt(payload) {
+  let secretKey = '';
+  for (let i = 0; i < 16; i += 1) secretKey += MLI_WEAPI_BASE62[Math.floor(Math.random() * MLI_WEAPI_BASE62.length)];
+  const first = mliAesCbcBase64(mliUtf8Bytes(JSON.stringify(payload)), mliUtf8Bytes(MLI_WEAPI_PRESET_KEY), MLI_WEAPI_IV);
+  const params = mliAesCbcBase64(mliUtf8Bytes(first), mliUtf8Bytes(secretKey), MLI_WEAPI_IV);
+  return { params, encSecKey: mliRsaEncode(secretKey) };
+}
+
+// ---- QQ 扫码 token ----
+function mliHash33(text) {
+  let e = 0;
+  for (let i = 0; i < text.length; i += 1) e += (e << 5) + text.charCodeAt(i);
+  return 2147483647 & e;
+}
+
+// ---- 二维码 ----
+const mliQrFactory = (function () {
+    // qrcode-generator v1.4.4 · MIT · Copyright (c) 2009 Kazuhiko Arase
+  var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1})},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(o*r,n*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)},function(t){"function"==typeof define&&define.amd?define([],t):"object"==typeof exports&&(module.exports=t())}(function(){return qrcode});
+  return qrcode;
+})();
+
+function mliQrSvgDataUri(text, quietZone) {
+  const qr = mliQrFactory(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = typeof quietZone === 'number' ? quietZone : 2;
+  const total = n + quiet * 2;
+  let path = '';
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      if (qr.isDark(y, x)) path += `M${x + quiet} ${y + quiet}h1v1h-1z`;
+    }
+  }
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges">` +
+    `<rect width="${total}" height="${total}" fill="#FFFFFF"/>` +
+    `<path d="${path}" fill="#000000"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+// 供 teardown 释放二维码轮询定时器
+let mliActiveQrStop = null;
+
 module.exports = defineMelunePlugin({
   async setup(ctx) {
     let prefs = await ctx.storage.get(STORAGE_PREFS_KEY, {
       dedupeTracks: true,
       createPrivate: false,
       gentleMode: false,
-      includeVersions: false,
     });
     prefs = {
       dedupeTracks: prefs && typeof prefs.dedupeTracks === 'boolean' ? prefs.dedupeTracks : true,
       createPrivate: Boolean(prefs && prefs.createPrivate),
       gentleMode: Boolean(prefs && prefs.gentleMode),
-      includeVersions: Boolean(prefs && prefs.includeVersions),
     };
 
     let accounts = await ctx.storage.get(STORAGE_ACCOUNTS_KEY, {});
@@ -2141,9 +844,21 @@ module.exports = defineMelunePlugin({
     let hostPlaylists = [];
     let hostLoading = false;
 
-    // 链接二维码（手机扫码打开公开链接；不做扫码登录）
-    let qrInput = '';
-    let qrResult = null;
+// 登录中心状态（手机号 / 验证码 / 扫码直登）
+    let loginMethod = 'phone'; // 'phone' | 'qr' | 'cookie'
+    let loginPhone = '';
+    let loginPassword = '';
+    let loginCaptcha = '';
+    let loginBusy = false;
+    let loginTip = '';
+    let smsCooldownUntil = 0;
+    let qrSession = null;
+    let qrPollTimer = null;
+    let qrPollSeq = 0;
+    let qqCaptchaImage = '';
+    let qqCaptchaKey = '';
+    let qqCaptchaAnswer = '';
+    let qqCaptchaCookie = '';
 
     // 预览筛选与单曲替换
     let previewFilter = 'all';
@@ -2193,6 +908,1222 @@ module.exports = defineMelunePlugin({
     async function clearCheckpointSnapshot() {
       savedCheckpoint = null;
       await ctx.storage.remove(STORAGE_CHECKPOINT_KEY);
+    }
+
+// ---------------- 登录中心：手机号 / 验证码 / 扫码 直登 ----------------
+    // 全部请求走 ctx.http.request（可读多枚 Set-Cookie），登录成功后复用原有 Cookie 登录与歌单拉取流程。
+    const NET_EASE_HDR = {
+      'User-Agent': IPHONE_UA,
+      Referer: 'https://music.163.com/',
+      Accept: 'application/json, text/plain, */*',
+    };
+
+    function mliMaskPhone(p) {
+      const s = String(p || '');
+      return s.length >= 11 ? s.slice(0, 3) + '****' + s.slice(-4) : s;
+    }
+
+    function mliCanNativeLogin() {
+      return Boolean(ctx.http && typeof ctx.http.request === 'function');
+    }
+
+    function mliCookiesToMap(lines) {
+      const map = {};
+      (lines || []).forEach((line) => {
+        const first = String(line || '').split(';')[0];
+        const idx = first.indexOf('=');
+        if (idx > 0) {
+          const k = first.slice(0, idx).trim();
+          const v = first.slice(idx + 1).trim();
+          if (k) map[k] = v;
+        }
+      });
+      return map;
+    }
+
+    function mliResponseCookies(res) {
+      const map = mliCookiesToMap((res && res.setCookies) || []);
+      if (!Object.keys(map).length && res && res.headers && res.headers['set-cookie']) {
+        Object.assign(map, mliCookiesToMap([res.headers['set-cookie']]));
+      }
+      return map;
+    }
+
+    async function mliHttp(opts) {
+      if (!mliCanNativeLogin()) {
+        throw new Error('当前弥音版本不支持内置登录，请升级弥音到支持插件网络请求的版本，或改用 Cookie 粘贴');
+      }
+      const res = await ctx.http.request(opts);
+      if (!res || typeof res.status !== 'number') throw new Error('网络请求失败，请检查网络后重试');
+      return res;
+    }
+
+    async function mliGetText(url, headers, timeoutMs) {
+      return mliHttp({ method: 'GET', url, headers: headers || {}, readTimeoutMs: timeoutMs || 12000 });
+    }
+
+    function mliParseJson(text) {
+      try {
+        return JSON.parse(text);
+      } catch (err) {
+        return null;
+      }
+    }
+
+    async function neteaseWeapi(path, payload) {
+      const enc = mliWeapiEncrypt(Object.assign({ csrf_token: '' }, payload));
+      const body = 'params=' + encodeURIComponent(enc.params) + '&encSecKey=' + encodeURIComponent(enc.encSecKey);
+      const res = await mliHttp({
+        method: 'POST',
+        url: 'https://music.163.com/weapi/' + path + '?csrf_token=',
+        headers: Object.assign({}, NET_EASE_HDR, { 'Content-Type': 'application/x-www-form-urlencoded' }),
+        body,
+        readTimeoutMs: 15000,
+      });
+      return { json: mliParseJson(res.body), res };
+    }
+
+    async function mliFinishAccountLogin(cookieText) {
+      cookieInput = '';
+      await doLogin(cookieText);
+    }
+
+    mliActiveQrStop = mliStopQrPoll;
+
+    function mliStopQrPoll() {
+      qrPollSeq += 1;
+      if (qrPollTimer) {
+        clearTimeout(qrPollTimer);
+        qrPollTimer = null;
+      }
+    }
+
+    function mliScheduleQrPoll(delayMs) {
+      const seq = qrPollSeq;
+      if (qrPollTimer) clearTimeout(qrPollTimer);
+      qrPollTimer = setTimeout(() => {
+        if (seq !== qrPollSeq) return;
+        void mliQrPollOnce(seq);
+      }, delayMs);
+    }
+
+    async function mliNeteaseQrCreate() {
+      const res = await mliGetText('https://music.163.com/api/login/qrcode/unikey?type=1', NET_EASE_HDR);
+      const json = mliParseJson(res.body);
+      if (!json || json.code !== 200 || !json.unikey) {
+        throw new Error('二维码获取失败（可能触发风控），请稍后重试或改用手机号登录');
+      }
+      const payloadUrl = 'https://music.163.com/login?codekey=' + json.unikey;
+      return {
+        platform: 'netease',
+        key: json.unikey,
+        qrImage: mliQrSvgDataUri(payloadUrl, 2),
+        status: 'waiting',
+        tip: '用网易云音乐 App 扫一扫（也可以截图后用 App 扫一扫里的相册）',
+      };
+    }
+
+    async function mliNeteaseQrCheck(session) {
+      const res = await mliGetText(
+        'https://music.163.com/api/login/qrcode/client/login?key=' + encodeURIComponent(session.key) + '&type=1',
+        NET_EASE_HDR,
+      );
+      const json = mliParseJson(res.body) || {};
+      const code = Number(json.code);
+      if (code === 800) return { state: 'expired', tip: '二维码已过期，点「换一张」重新生成' };
+      if (code === 801) return { state: 'waiting', tip: '等待手机扫码' };
+      if (code === 802) return { state: 'scanned', tip: '已扫码，请在手机上点「确认登录」' };
+      if (code === 803) {
+        const jar = mliResponseCookies(res);
+        const musicU = jar.MUSIC_U || jar.MUSIC_A || '';
+        if (!musicU) return { state: 'error', tip: '已确认登录但未取到凭证，请改用手机号登录' };
+        return { state: 'success', cookie: 'MUSIC_U=' + musicU };
+      }
+      if (code === -462) return { state: 'error', tip: '网易云要求安全验证，请改用手机号 + 验证码登录' };
+      return { state: 'waiting', tip: '等待手机扫码' };
+    }
+
+    async function mliQqQrCreate() {
+      const url =
+        'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' +
+        Math.random() +
+        '&daid=383&pt_3rd_aid=100497308';
+      const res = await mliHttp({
+        method: 'GET',
+        url,
+        headers: {
+          'User-Agent': DESKTOP_UA,
+          Referer: 'https://xui.ptlogin2.qq.com/',
+        },
+        responseType: 'base64',
+        readTimeoutMs: 12000,
+      });
+      const jar = mliResponseCookies(res);
+      if (!jar.qrsig) throw new Error('QQ 二维码获取失败，请重试');
+      if (!res.body) throw new Error('QQ 二维码为空，请重试');
+      return {
+        platform: 'qq',
+        qrsig: jar.qrsig,
+        qrImage: 'data:image/png;base64,' + res.body,
+        status: 'waiting',
+        tip: '用手机 QQ 扫一扫（截图后也可在 QQ 扫一扫相册里选）',
+      };
+    }
+
+    async function mliQqQrCheck(session) {
+      const token = mliHash33(session.qrsig);
+      const url =
+        'https://ssl.ptlogin2.qq.com/ptqrlogin?u1=' +
+        encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump') +
+        '&ptqrtoken=' +
+        token +
+        '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=0-0-' +
+        Date.now() +
+        '&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
+      const res = await mliGetText(url, {
+        'User-Agent': DESKTOP_UA,
+        Referer: 'https://xui.ptlogin2.qq.com/',
+        Cookie: 'qrsig=' + session.qrsig,
+      });
+      const m = String(res.body || '').match(/ptuiCB\('(\d+)','\d+','([^']*)','\d+','([^']*)'/);
+      if (!m) return { state: 'waiting', tip: '等待手机扫码' };
+      const code = m[1];
+      const tipText = m[3] || '';
+      if (code === '66') return { state: 'waiting', tip: '二维码未失效，等待扫码' };
+      if (code === '67') return { state: 'scanned', tip: '已扫码，请在手机上确认登录' };
+      if (code === '65') return { state: 'expired', tip: '二维码已失效，点「换一张」重新生成' };
+      if (code === '68') return { state: 'error', tip: '已取消登录' };
+      if (code === '0') {
+        const loginUrl = m[2];
+        const cookies = await mliQqExchange(loginUrl);
+        if (!cookies) return { state: 'error', tip: 'QQ 授权成功但换取凭证失败，请改用 Cookie 粘贴' };
+        return { state: 'success', cookie: cookies };
+      }
+      return { state: 'waiting', tip: tipText || '等待手机扫码' };
+    }
+
+    async function mliQqExchange(loginUrl) {
+      if (!loginUrl) return '';
+      let code = '';
+      try {
+        const page = await mliGetText(loginUrl, {
+          'User-Agent': DESKTOP_UA,
+          Referer: 'https://graph.qq.com/',
+        });
+        const text = String((page && page.body) || '');
+        const m = text.match(/[?&]code=([A-Za-z0-9]+)/) || text.match(/name="code"\s+value="([^"]+)"/);
+        if (m) code = m[1];
+      } catch (err) {
+        code = '';
+      }
+      if (!code) return '';
+      try {
+        const res = await mliHttp({
+          method: 'POST',
+          url: 'https://u.y.qq.com/cgi-bin/musicu.fcg?format=json',
+          headers: {
+            'Content-Type': 'application/json',
+            Referer: 'https://y.qq.com/',
+            'User-Agent': DESKTOP_UA,
+          },
+          body: JSON.stringify({
+            comm: { g_tk: 5381, platform: 'yqq.json', ct: 24, cv: 0 },
+            req_1: { module: 'QQConnectLogin.LoginServer', method: 'QQLogin', param: { code } },
+          }),
+          readTimeoutMs: 15000,
+        });
+        const jar = mliResponseCookies(res);
+        const json = mliParseJson(res.body) || {};
+        const data = (json.req_1 && json.req_1.data) || {};
+        const key = jar.qm_keyst || jar.qqmusic_key || jar.p_skey || data.musickey || '';
+        const uin = jar.uin || jar.p_uin || data.musicid || '';
+        if (!key || !uin) return '';
+        return 'uin=' + String(uin).replace(/^o/, '') + '; qm_keyst=' + key;
+      } catch (err) {
+        return '';
+      }
+    }
+
+    async function mliQrPollOnce(seq) {
+      if (!qrSession || seq !== qrPollSeq) return;
+      const session = qrSession;
+      let result = { state: 'waiting', tip: '' };
+      try {
+        if (session.platform === 'netease') result = await mliNeteaseQrCheck(session);
+        else if (session.platform === 'qishui') result = await mliQishuiQrCheck(session);
+        else result = await mliQqQrCheck(session);
+      } catch (err) {
+        result = { state: 'waiting', tip: (err && err.message) || '网络波动，正在重试' };
+      }
+      if (seq !== qrPollSeq || !qrSession) return;
+      qrSession.status = result.state;
+      qrSession.tip = result.tip || qrSession.tip;
+      if (result.state === 'success') {
+        qrSession.status = 'success';
+        qrSession.tip = '登录成功，正在读取歌单';
+        mliStopQrPoll();
+        ctx.ui.refreshPanel();
+        await mliFinishAccountLogin(result.cookie);
+        qrSession = null;
+        ctx.ui.refreshPanel();
+        return;
+      }
+      ctx.ui.refreshPanel();
+      if (result.state === 'expired' || result.state === 'error') {
+        mliStopQrPoll();
+        return;
+      }
+      mliScheduleQrPoll(result.state === 'scanned' ? 2000 : 2500);
+    }
+
+    async function mliStartQrLogin() {
+      mliStopQrPoll();
+      qrSession = null;
+      loginTip = '';
+      loginBusy = true;
+      ctx.ui.refreshPanel();
+      try {
+        if (platform === 'netease') qrSession = await mliNeteaseQrCreate();
+        else if (platform === 'qishui') qrSession = await mliQishuiQrCreate();
+        else qrSession = await mliQqQrCreate();
+      } catch (err) {
+        loginTip = (err && err.message) || '二维码生成失败';
+        qrSession = null;
+        ctx.ui.toast(loginTip, 3000);
+      } finally {
+        loginBusy = false;
+        ctx.ui.refreshPanel();
+        if (qrSession) mliScheduleQrPoll(1500);
+      }
+    }
+
+    async function mliPhonePasswordLogin() {
+      if (platform === 'qishui') {
+        loginTip = '汽水音乐不支持手机号 + 密码登录，请用下面的「发送短信验证码」通道';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      if (platform === 'qq') {
+        await mliQqPhoneLogin();
+        return;
+      }
+      const phone = String(loginPhone || '').replace(/\D/g, '');
+      if (!/^1\d{10}$/.test(phone)) {
+        loginTip = '请填写 11 位手机号';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      if (String(loginPassword || '').length < 6) {
+        loginTip = '请填写登录密码（至少 6 位）';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      loginBusy = true;
+      loginTip = '正在登录网易云…';
+      ctx.ui.refreshPanel();
+      try {
+        const { json, res } = await neteaseWeapi('login/cellphone', {
+          phone,
+          countrycode: '86',
+          password: mliMd5(loginPassword),
+          rememberLogin: 'true',
+        });
+        if (!json) throw new Error('登录接口无响应，请检查网络');
+        if (json.code === 502 || json.code === 400) throw new Error('手机号或密码不正确');
+        if (json.code === 501) throw new Error('账号不存在');
+        if (json.code === 250 || json.code === 8810) throw new Error('账号被限制，请到网易云客户端处理');
+        if (json.code !== 200) throw new Error(json.message || json.msg || '登录失败，请改用验证码登录');
+        const jar = mliResponseCookies(res);
+        const musicU = jar.MUSIC_U || jar.MUSIC_A || '';
+        if (!musicU) throw new Error('登录成功但未取到凭证，请改用验证码登录');
+        loginPassword = '';
+        loginTip = '';
+        await mliFinishAccountLogin('MUSIC_U=' + musicU);
+      } catch (err) {
+        loginTip = (err && err.message) || '登录失败';
+        ctx.ui.toast(loginTip, 3200);
+      } finally {
+        loginBusy = false;
+        ctx.ui.refreshPanel();
+      }
+    }
+
+    async function mliSendSmsCode() {
+      const phone = String(loginPhone || '').replace(/\D/g, '');
+      if (!/^1\d{10}$/.test(phone)) {
+        loginTip = '请先填写 11 位手机号';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      if (Date.now() < smsCooldownUntil) {
+        ctx.ui.toast('验证码刚发过，请稍等几秒');
+        return;
+      }
+      loginBusy = true;
+      loginTip = '正在发送验证码…';
+      ctx.ui.refreshPanel();
+      try {
+        if (platform === 'qishui') {
+          await mliQishuiSmsSend(phone);
+          smsCooldownUntil = Date.now() + 60000;
+          loginTip = '验证码已发送到你的手机，填完后点「验证码登录」';
+          ctx.ui.toast('汽水验证码已发送');
+          return;
+        }
+        const { json } = await neteaseWeapi('sms/captcha/sent', { ctcode: '86', cellphone: phone });
+        if (!json || json.code !== 200) throw new Error((json && (json.message || json.msg)) || '验证码发送失败');
+        smsCooldownUntil = Date.now() + 60000;
+        loginTip = '验证码已发送，请查看短信（60 秒内可重发）';
+        ctx.ui.toast('验证码已发送');
+      } catch (err) {
+        loginTip = (err && err.message) || '验证码发送失败';
+        ctx.ui.toast(loginTip, 3200);
+      } finally {
+        loginBusy = false;
+        ctx.ui.refreshPanel();
+      }
+    }
+
+    async function mliCaptchaLogin() {
+      const phone = String(loginPhone || '').replace(/\D/g, '');
+      const captcha = String(loginCaptcha || '').replace(/\D/g, '');
+      if (!/^1\d{10}$/.test(phone)) {
+        loginTip = '请填写 11 位手机号';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      if (captcha.length < 4) {
+        loginTip = '请填写短信验证码';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      loginBusy = true;
+      loginTip = platform === 'qishui' ? '正在用验证码登录汽水音乐…' : '正在登录网易云…';
+      ctx.ui.refreshPanel();
+      try {
+        if (platform === 'qishui') {
+          const cookie = await mliQishuiSmsLogin(phone, captcha);
+          loginCaptcha = '';
+          loginTip = '';
+          await mliFinishAccountLogin(cookie);
+          return;
+        }
+        const { json, res } = await neteaseWeapi('login/cellphone', {
+          phone,
+          countrycode: '86',
+          captcha,
+          rememberLogin: 'true',
+        });
+        if (!json) throw new Error('登录接口无响应，请检查网络');
+        if (json.code === 503) throw new Error('验证码不正确或已过期');
+        if (json.code !== 200) throw new Error(json.message || json.msg || '登录失败');
+        const jar = mliResponseCookies(res);
+        const musicU = jar.MUSIC_U || jar.MUSIC_A || '';
+        if (!musicU) throw new Error('登录成功但未取到凭证，请改用扫码登录');
+        loginCaptcha = '';
+        loginTip = '';
+        await mliFinishAccountLogin('MUSIC_U=' + musicU);
+      } catch (err) {
+        loginTip = (err && err.message) || '登录失败';
+        ctx.ui.toast(loginTip, 3200);
+      } finally {
+        loginBusy = false;
+        ctx.ui.refreshPanel();
+      }
+    }
+
+
+    // ============ QQ 音乐：手机号 + 密码（QQ 互联 ptlogin2） ============
+    const MLI_QQ_MOD = BigInt(
+      '0xF20CE00BAE5361F8FA3AE9CEFA495362FF7DA1BA628F64A347F0A8C012BF0B25' +
+      '4A30CD92ABFFE7A6EE0DC424CB6166F8819EFA5BCCB20EDFB4AD02E412CCF579' +
+      'B1CA711D55B8B0B3AEB60153D5E0693A2A86F3167D7847A0CB8B00004716A909' +
+      '5D9BADC977CBB804DBDCBA6029A9710869A453F27DFDDF83C016D928B3CBF4C7',
+    );
+
+    function mliMd5Bytes(bytes) {
+      const bitLen = bytes.length * 8;
+      const pad = [];
+      for (let i = 0; i < bytes.length; i += 1) pad.push(bytes[i]);
+      pad.push(0x80);
+      while (pad.length % 64 !== 56) pad.push(0);
+      const lenLo = bitLen >>> 0;
+      const lenHi = Math.floor(bitLen / 4294967296) >>> 0;
+      for (let i = 0; i < 4; i += 1) pad.push((lenLo >>> (8 * i)) & 0xff);
+      for (let i = 0; i < 4; i += 1) pad.push((lenHi >>> (8 * i)) & 0xff);
+      const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+      const K = [];
+      for (let i = 0; i < 64; i += 1) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+      let a0 = 0x67452301;
+      let b0 = 0xefcdab89;
+      let c0 = 0x98badcfe;
+      let d0 = 0x10325476;
+      const rol = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;
+      for (let off = 0; off < pad.length; off += 64) {
+        const M = [];
+        for (let i = 0; i < 16; i += 1) {
+          M[i] = pad[off + i * 4] | (pad[off + i * 4 + 1] << 8) | (pad[off + i * 4 + 2] << 16) | (pad[off + i * 4 + 3] << 24);
+        }
+        let A = a0;
+        let B = b0;
+        let C = c0;
+        let D = d0;
+        for (let i = 0; i < 64; i += 1) {
+          let F;
+          let g;
+          if (i < 16) { F = (B & C) | (~B & D); g = i; }
+          else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+          else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+          else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+          F = (F + A + K[i] + M[g]) >>> 0;
+          A = D;
+          D = C;
+          C = B;
+          B = (B + rol(F, S[i])) >>> 0;
+        }
+        a0 = (a0 + A) >>> 0;
+        b0 = (b0 + B) >>> 0;
+        c0 = (c0 + C) >>> 0;
+        d0 = (d0 + D) >>> 0;
+      }
+      const out = [];
+      [a0, b0, c0, d0].forEach((v) => {
+        for (let i = 0; i < 4; i += 1) out.push((v >>> (8 * i)) & 0xff);
+      });
+      return out;
+    }
+
+    function mliHexToBytesLocal(hex) {
+      const out = new Uint8Array(Math.floor(hex.length / 2));
+      for (let i = 0; i < out.length; i += 1) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return out;
+    }
+
+    function mliBigToBytesLocal(num, len) {
+      let hex = num.toString(16);
+      if (hex.length % 2) hex = '0' + hex;
+      const raw = mliHexToBytesLocal(hex);
+      const out = new Uint8Array(len);
+      out.set(raw, len - raw.length);
+      return out;
+    }
+
+    function mliQqRsa(msgBytes) {
+      const k = 128;
+      const em = new Uint8Array(k);
+      em[0] = 0;
+      em[1] = 2;
+      const psLen = k - 3 - msgBytes.length;
+      for (let i = 0; i < psLen; i += 1) em[2 + i] = 1 + Math.floor(Math.random() * 255);
+      em[2 + psLen] = 0;
+      em.set(msgBytes, 3 + psLen);
+      const m = BigInt('0x' + mliBytesToHex(new Uint8Array(em)));
+      return mliBigToBytesLocal(mliModPow(m, BigInt(3), MLI_QQ_MOD), k);
+    }
+
+    function mliTeaEncryptBytes(data, key) {
+      const k = [];
+      for (let i = 0; i < 4; i += 1) {
+        k.push((((key[i * 4] << 24) >>> 0) | (key[i * 4 + 1] << 16) | (key[i * 4 + 2] << 8) | key[i * 4 + 3]) >>> 0);
+      }
+      const len = Math.ceil(data.length / 8) * 8;
+      const buf = new Uint8Array(len);
+      buf.set(data);
+      const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const delta = 0x9e3779b9;
+      for (let o = 0; o < len; o += 8) {
+        let v0 = view.getUint32(o);
+        let v1 = view.getUint32(o + 4);
+        let sum = 0;
+        for (let i = 0; i < 16; i += 1) {
+          sum = (sum + delta) >>> 0;
+          v0 = (v0 + (((((v1 << 4) >>> 0) + k[0]) >>> 0) ^ ((v1 + sum) >>> 0) ^ (((v1 >>> 5) + k[1]) >>> 0))) >>> 0;
+          v1 = (v1 + (((((v0 << 4) >>> 0) + k[2]) >>> 0) ^ ((v0 + sum) >>> 0) ^ (((v0 >>> 5) + k[3]) >>> 0))) >>> 0;
+        }
+        view.setUint32(o, v0);
+        view.setUint32(o + 4, v1);
+      }
+      return buf;
+    }
+
+    function mliQqPassword(password, uin, verifycode) {
+      const uinBytes = mliBigToBytesLocal(BigInt(uin), 8);
+      const md5pwd = new Uint8Array(mliMd5Bytes(mliUtf8Bytes(password)));
+      const combined = new Uint8Array(24);
+      combined.set(md5pwd, 0);
+      combined.set(uinBytes, 16);
+      const teaKey = new Uint8Array(mliMd5Bytes(combined));
+      const rsaHex = mliBytesToHex(mliQqRsa(md5pwd));
+      const vcodeHex = mliBytesToHex(new Uint8Array(mliUtf8Bytes(String(verifycode).toUpperCase())));
+      const sLen = ('0000' + (rsaHex.length / 2).toString(16)).slice(-4);
+      const cLen = ('0000' + (vcodeHex.length / 2).toString(16)).slice(-4);
+      const saltHex = sLen + rsaHex + mliBytesToHex(new Uint8Array(uinBytes)) + cLen + vcodeHex;
+      const enc = mliTeaEncryptBytes(mliHexToBytesLocal(saltHex), teaKey);
+      return mliBytesToBase64(new Uint8Array(enc)).replace(/\//g, '-').replace(/\+/g, '*').replace(/=/g, '_');
+    }
+
+    async function mliQqPhoneLogin() {
+      const phone = String(loginPhone || '').replace(/\D/g, '');
+      if (!/^1\d{10}$/.test(phone)) {
+        loginTip = '请填写 11 位手机号';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      if (String(loginPassword || '').length < 6) {
+        loginTip = '请填写 QQ 密码（至少 6 位）';
+        ctx.ui.toast(loginTip);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      loginBusy = true;
+      loginTip = '正在登录 QQ 音乐…';
+      ctx.ui.refreshPanel();
+      try {
+        const checkUrl =
+          'https://ssl.ptlogin2.qq.com/check?regmaster=&pt_tea=2&pt_vcode=1&uin=' + phone +
+          '&appid=716027609&js_ver=20102616&js_type=1&login_sig=&u1=' +
+          encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump') +
+          '&r=0.' + String(Date.now()).slice(-8) + '&pt_uistyle=40';
+        const checkRes = await mliGetText(checkUrl, { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' });
+        const m = String(checkRes.body || '').match(/ptui_checkVC\('(\d)','([^']*)','([^']*)'/);
+        if (!m) throw new Error('QQ 登录校验未通过，请改用扫码登录');
+        const needCaptcha = m[1] === '1';
+        const vcodeFromCheck = m[2];
+        const jar = mliResponseCookies(checkRes);
+        const cookieStr = Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
+
+        let verifycode = vcodeFromCheck;
+        if (needCaptcha) {
+          if (!qqCaptchaImage || qqCaptchaKey !== vcodeFromCheck) {
+            const imgUrl =
+              'https://ssl.captcha.qq.com/getimage?uin=' + phone + '&aid=716027609&cap_cd=' +
+              encodeURIComponent(vcodeFromCheck) + '&0.' + String(Date.now()).slice(-8);
+            const imgRes = await mliHttp({
+              method: 'GET',
+              url: imgUrl,
+              headers: { 'User-Agent': DESKTOP_UA, Cookie: cookieStr },
+              responseType: 'base64',
+              readTimeoutMs: 12000,
+            });
+            if (!imgRes.body) throw new Error('图形验证码获取失败，请改用扫码登录');
+            qqCaptchaImage = 'data:image/jpeg;base64,' + imgRes.body;
+            qqCaptchaKey = vcodeFromCheck;
+            qqCaptchaCookie = cookieStr;
+            qqCaptchaAnswer = '';
+            loginTip = '腾讯要求输入图形验证码，照图填写后点「继续登录」';
+            return;
+          }
+          if (!qqCaptchaAnswer || qqCaptchaAnswer.length < 4) {
+            loginTip = '请先填写图片里的验证码';
+            return;
+          }
+          verifycode = qqCaptchaAnswer;
+        }
+
+        const p = mliQqPassword(loginPassword, phone, verifycode);
+        const loginUrl =
+          'https://ssl.ptlogin2.qq.com/login?u=' + phone +
+          '&verifycode=' + encodeURIComponent(verifycode) +
+          '&pt_vcode_v1=0&pt_ver=1&p=' + encodeURIComponent(p) +
+          '&pt_randsalt=2&u1=' + encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump') +
+          '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=2-2-' + Date.now() +
+          '&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308';
+        const loginRes = await mliGetText(loginUrl, {
+          'User-Agent': DESKTOP_UA,
+          Referer: 'https://xui.ptlogin2.qq.com/',
+          Cookie: cookieStr,
+        });
+        const cb = String(loginRes.body || '').match(/ptuiCB\('(\d+)','\d+','([^']*)','\d+','([^']*)'/);
+        if (!cb) throw new Error('QQ 登录返回异常，请改用扫码登录');
+        const code = cb[1];
+        const msg = cb[3] || '';
+        if (code === '3') throw new Error('QQ 账号或密码不正确');
+        if (code === '4') throw new Error('腾讯风控拦截（页面过期），请改用扫码登录');
+        if (code === '7') throw new Error('腾讯风控拦截（参数校验未过），请改用扫码登录');
+        if (code !== '0') throw new Error(msg || 'QQ 登录失败，请改用扫码登录');
+
+        const cookies = await mliQqExchange(cb[2]);
+        if (!cookies) throw new Error('QQ 登录成功但换取音乐凭证失败，请改用 Cookie 粘贴');
+        loginPassword = '';
+        qqCaptchaImage = '';
+        qqCaptchaAnswer = '';
+        loginTip = '';
+        await mliFinishAccountLogin(cookies);
+      } catch (err) {
+        loginTip = (err && err.message) || 'QQ 登录失败';
+        ctx.ui.toast(loginTip, 3200);
+      } finally {
+        loginBusy = false;
+        ctx.ui.refreshPanel();
+      }
+    }
+
+
+    // ---- 汽水：手机号 + 短信验证码登录（api.qishui.com passport） ----
+    async function mliQishuiPost(path, params) {
+      const body = mliQsEncode(params);
+      const res = await mliHttp({
+        method: 'POST',
+        url: 'https://api.qishui.com' + path + '?' + body,
+        headers: {
+          Accept: 'application/json, text/javascript',
+          'User-Agent': 'LunaPC/3.0.0(290101097)',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'x-ss-stub': mliMd5(body).toUpperCase(),
+          'x-tt-passport-trace-id': params.biz_trace_id,
+        },
+        body,
+        readTimeoutMs: 15000,
+      });
+      return { json: mliParseJson(res.body) || {}, res };
+    }
+
+    function mliQishuiErrMsg(data) {
+      const code = Number((data && data.error_code) || 0);
+      if (code === 0) return '';
+      const map = {
+        7: '汽水提示「访问太频繁」，请等一分钟再试',
+        16: '汽水拒绝了这个应用身份，请改用扫码登录',
+        1003: '手机号格式不正确',
+        1203: '验证码错误或已过期，请重新获取',
+        1204: '验证码错误，请核对后再填',
+        2046: '汽水要求二次安全验证，请改用扫码登录',
+        3052: '手机号格式不被接受，请检查号码',
+      };
+      if (map[code]) return map[code];
+      const desc = (data && (data.description || data.message)) || '';
+      return desc && desc !== 'error' ? desc + (code ? `（${code}）` : '') : `请求失败（错误码 ${code}）`;
+    }
+
+    function mliQishuiMergedCookie(base, extra) {
+      const map = {};
+      String(base || '').split(';').forEach((part) => {
+        const i = part.indexOf('=');
+        if (i > 0) map[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      });
+      Object.keys(extra || {}).forEach((k) => {
+        if (extra[k]) map[k] = extra[k];
+      });
+      return map;
+    }
+
+    async function mliQishuiSmsSend(phone) {
+      const device = await mliQishuiDevice();
+      const params = mliQishuiParams(device, mliQishuiTrace());
+      params.mobile = '+86' + phone;
+      params.type = '24';
+      params.auto_read = '0';
+      params.check_rename = '1';
+      const { json } = await mliQishuiPost('/passport/web/send_code/', params);
+      const data = json.data || {};
+      const code = Number(data.error_code || 0);
+      if (code !== 0) throw new Error(mliQishuiErrMsg(data));
+      return data;
+    }
+
+    async function mliQishuiSmsLogin(phone, smsCode) {
+      const device = await mliQishuiDevice();
+      const attempts = ['+86' + phone, phone];
+      let lastMsg = '';
+      for (let i = 0; i < attempts.length; i += 1) {
+        const params = mliQishuiParams(device, mliQishuiTrace());
+        params.mobile = attempts[i];
+        params.code = smsCode;
+        params.type = '24';
+        const { json, res } = await mliQishuiPost('/passport/web/sms_login/', params);
+        const data = json.data || {};
+        const code = Number(data.error_code || 0);
+        if (code === 0) {
+          const merged = mliQishuiMergedCookie('', mliResponseCookies(res));
+          ['session_cookie', 'cookie'].forEach((k) => {
+            if (typeof data[k] === 'string') {
+              String(data[k]).split(';').forEach((part) => {
+                const j = part.indexOf('=');
+                if (j > 0) merged[part.slice(0, j).trim()] = part.slice(j + 1).trim();
+              });
+            }
+          });
+          ['sessionid', 'session_id'].forEach((k) => {
+            if (typeof data[k] === 'string') merged.sessionid = data[k];
+          });
+          if (data.auth && typeof data.auth === 'object') {
+            ['sessionid', 'session_id'].forEach((k) => {
+              if (typeof data.auth[k] === 'string') merged.sessionid = data.auth[k];
+            });
+          }
+          if (!merged.sessionid && data.redirect_url) {
+            try {
+              const hop = await mliGetText(String(data.redirect_url), {
+                'User-Agent': 'LunaPC/3.0.0(29010197)',
+              }, 15000);
+              Object.assign(merged, mliResponseCookies(hop));
+            } catch (err) {
+              // 忽略
+            }
+          }
+          if (!merged.sessionid) throw new Error('登录成功但没拿到汽水登录态，请改用扫码登录');
+          return Object.keys(merged).filter((k) => merged[k]).map((k) => k + '=' + merged[k]).join('; ');
+        }
+        lastMsg = mliQishuiErrMsg(data);
+        if (code !== 16 && code !== 3052 && code !== 1003) break;
+      }
+      throw new Error(lastMsg || '短信验证码登录失败');
+    }
+
+    // ============ 汽水音乐：抖音账号扫码登录（passport get_qrcode） ============
+    const MLI_QISHUI_AID = '386088';
+    let qishuiDevice = null;
+
+    function mliRandDigits(n) {
+      let out = '';
+      for (let i = 0; i < n; i += 1) out += String(Math.floor(Math.random() * 10));
+      return out;
+    }
+
+    function mliRandBytes(n) {
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) out[i] = Math.floor(Math.random() * 256);
+      return out;
+    }
+
+    function mliBase64Url(bytes) {
+      return mliBytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function mliRandHex(n) {
+      return mliBytesToHex(mliRandBytes(n));
+    }
+
+    function mliRandUuid() {
+      const h = mliRandHex(16);
+      return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+    }
+
+    function mliQishuiTrace() {
+      return '00' + mliRandHex(16).slice(0, 30);
+    }
+
+    async function mliQishuiDevice() {
+      if (qishuiDevice && qishuiDevice.device_id) return qishuiDevice;
+      try {
+        const saved = await ctx.storage.get('qishui.device.v1', null);
+        if (saved && saved.device_id && saved.install_id) {
+          qishuiDevice = saved;
+          return saved;
+        }
+      } catch (err) {
+        // 忽略
+      }
+      qishuiDevice = { device_id: mliRandDigits(16), install_id: mliRandDigits(15) };
+      try {
+        await ctx.storage.set('qishui.device.v1', qishuiDevice);
+      } catch (err) {
+        // 忽略
+      }
+      return qishuiDevice;
+    }
+
+    function mliQishuiParams(device, trace) {
+      return {
+        passport_jssdk_version: '2.4.13',
+        passport_jssdk_type: 'normal',
+        is_from_ttaccountsdk: '1',
+        aid: MLI_QISHUI_AID,
+        language: 'zh',
+        account_sdk_source: 'web',
+        p_js_v: '2.4.13',
+        p_js_t: 'pro',
+        p_zt: '3.3.5',
+        p_ver: '1.0.29',
+        request_host: 'app%3A%2F%2Fresources',
+        p_bd: '1.0.0.41',
+        is_new_login: '1',
+        is_from_iesaccountsaas: '1',
+        device_platform: 'PC',
+        version_code: '3.5.2',
+        account_sdk_source_info: '00',
+        biz_trace_id: trace,
+        device_id: device.device_id,
+        install_id: device.install_id,
+        did: device.device_id,
+        iid: device.install_id,
+        msToken: mliBase64Url(mliRandBytes(88)),
+      };
+    }
+
+    function mliQsEncode(params) {
+      return Object.keys(params)
+        .map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k]))
+        .join('&');
+    }
+
+    async function mliQishuiQrCreate() {
+      const device = await mliQishuiDevice();
+      const trace = mliQishuiTrace();
+      const portrait = mliRandUuid() + '.login';
+      const params = mliQishuiParams(device, trace);
+      params.next = 'https://api.qishui.com';
+      params.need_logo = 'false';
+      params.need_short_url = 'false';
+      const res = await mliGetText('https://api.qishui.com/passport/web/get_qrcode/?' + mliQsEncode(params), {
+        Accept: 'application/json, text/javascript',
+        'User-Agent': 'LunaPC/3.0.0(290101097)',
+        'x-tt-passport-verify-portrait': portrait,
+        'x-tt-passport-trace-id': trace,
+      }, 15000);
+      const json = mliParseJson(res.body) || {};
+      const data = json.data || {};
+      if (json.message !== 'success' || Number(data.error_code || 0) !== 0 || !data.token) {
+        throw new Error(data.description || '汽水二维码生成失败，请稍后重试');
+      }
+      const jar = mliResponseCookies(res);
+      return {
+        platform: 'qishui',
+        key: data.token,
+        qrImage: data.qrcode || '',
+        status: 'waiting',
+        tip: '用抖音 App 扫一扫（已登录汽水/抖音的账号），扫完在手机上点确认',
+        portrait,
+        device,
+        isFrontier: data.is_frontier === true,
+        cookie: Object.keys(jar).map((k) => k + '=' + jar[k]).join('; '),
+      };
+    }
+
+    async function mliQishuiQrCheck(session) {
+      const trace = mliQishuiTrace();
+      const device = session.device || (await mliQishuiDevice());
+      const params = mliQishuiParams(device, trace);
+      const body =
+        'need_logo=false&need_short_url=false&is_frontier=' + (session.isFrontier ? 'true' : 'false') +
+        '&token=' + encodeURIComponent(session.key) +
+        '&is_new_login=1&next=' + encodeURIComponent('https://api.qishui.com');
+      const res = await mliHttp({
+        method: 'POST',
+        url: 'https://api.qishui.com/passport/web/check_qrconnect/?' + mliQsEncode(params),
+        headers: {
+          Accept: 'application/json, text/javascript',
+          'User-Agent': 'LunaPC/3.0.0(290101097)',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'x-ss-stub': mliMd5(body).toUpperCase(),
+          'x-tt-passport-verify-portrait': session.portrait || '',
+          'x-tt-passport-trace-id': trace,
+          ...(session.cookie ? { Cookie: session.cookie } : {}),
+        },
+        body,
+        readTimeoutMs: 15000,
+      });
+      const json = mliParseJson(res.body) || {};
+      const data = json.data || {};
+      const status = String(data.status || '').toLowerCase();
+      const errCode = Number(data.error_code || 0);
+      const jar = mliResponseCookies(res);
+      const merged = {};
+      String(session.cookie || '').split(';').forEach((part) => {
+        const i = part.indexOf('=');
+        if (i > 0) merged[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      });
+      Object.keys(jar).forEach((k) => {
+        merged[k] = jar[k];
+      });
+      const cookieStr = Object.keys(merged).map((k) => k + '=' + merged[k]).join('; ');
+      session.cookie = cookieStr;
+
+      if (errCode === 2 || status === 'expired' || status === 'expire' || status === 'timeout') {
+        return { state: 'expired', tip: '汽水二维码已过期，点「换一张」重新生成' };
+      }
+      if (errCode === 2046) {
+        return { state: 'error', tip: '汽水要求二次安全验证，请改用 Cookie 方式登录' };
+      }
+      if (errCode === 7) {
+        return { state: 'waiting', tip: '汽水正在核验，稍等一下（不要反复扫码）' };
+      }
+
+      const confirmed = status === '3' || status === 'confirmed' || status === 'success' ||
+        data.logged_in === true || data.session_cookie !== undefined;
+      if (confirmed) {
+        const pool = [];
+        ['session_cookie', 'cookie'].forEach((k) => {
+          if (typeof data[k] === 'string') pool.push(data[k]);
+          if (json && typeof json[k] === 'string') pool.push(json[k]);
+        });
+        ['sessionid', 'session_id'].forEach((k) => {
+          if (typeof data[k] === 'string') pool.push('sessionid=' + data[k]);
+        });
+        if (data.auth && typeof data.auth === 'object') {
+          ['sessionid', 'session_id'].forEach((k) => {
+            if (typeof data.auth[k] === 'string') pool.push('sessionid=' + data.auth[k]);
+          });
+        }
+        const all = {};
+        String(cookieStr || '').split(';').forEach((part) => {
+          const i = part.indexOf('=');
+          if (i > 0) all[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+        });
+        pool.forEach((chunk) => {
+          String(chunk).split(';').forEach((part) => {
+            const i = part.indexOf('=');
+            if (i > 0) all[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+          });
+        });
+        if (!all.sessionid && data.redirect_url) {
+          try {
+            const hop = await mliGetText(String(data.redirect_url), {
+              'User-Agent': 'LunaPC/3.0.0(290101097)',
+              ...(cookieStr ? { Cookie: cookieStr } : {}),
+            }, 15000);
+            const hopJar = mliResponseCookies(hop);
+            Object.keys(hopJar).forEach((k) => {
+              all[k] = hopJar[k];
+            });
+          } catch (err) {
+            // 忽略
+          }
+        }
+        if (!all.sessionid) {
+          return { state: 'error', tip: '扫码成功但没拿到汽水登录态，请改用 Cookie 方式' };
+        }
+        const out = Object.keys(all).filter((k) => all[k]).map((k) => k + '=' + all[k]).join('; ');
+        return { state: 'success', cookie: out };
+      }
+
+      if (status === '2' || status === 'scanned') {
+        return { state: 'scanned', tip: '已扫码，请在手机上点「确认登录」' };
+      }
+      return { state: 'waiting', tip: '等待抖音 App 扫码' };
+    }
+
+function mliQrBadge(status) {
+      if (status === 'scanned') return '已扫码';
+      if (status === 'expired') return '已过期';
+      if (status === 'error') return '需重试';
+      if (status === 'success') return '成功';
+      return '待扫码';
+    }
+
+    function mliLoginMatrixBlock() {
+      const rows = PLATFORM_ORDER.map((pid) => {
+        const c = LOGIN_CAPS[pid] || { methods: [], reason: '' };
+        const m = c.methods;
+        let way = '链接 / 文本导入';
+        if (pid === 'universal') way = '任意平台链接 / 歌单 ID / 文本清单';
+        else if (pid === 'netease') way = '手机号 + 密码 / 短信验证码 / 扫码';
+        else if (pid === 'qq') way = '手机号 + QQ 密码 / 扫码';
+        else if (pid === 'qishui') way = '手机号 + 验证码 / 抖音扫码 / Cookie';
+        else if (m.indexOf('cookie') >= 0) way = 'Cookie 粘贴';
+        else if (pid === 'kugou') way = '直接读弥音里已登录的酷狗账号';
+        return { label: PLATFORM_META[pid].full, value: way };
+      });
+      return {
+        type: 'collapsible',
+        id: 'loginMatrix',
+        title: '各平台分别支持哪种登录',
+        summary: '网易云 / QQ / 汽水面板内直登，其余走链接或 Cookie',
+        defaultOpen: false,
+        blocks: [
+          { type: 'kv-grid', items: rows },
+          {
+            type: 'notice',
+            tone: 'info',
+            text: '插件内登录只做实测能跑通的通道：网易云（手机号 / 密码 / 验证码 / 扫码）、QQ 音乐（手机号 + 密码 / 扫码）、汽水音乐（手机号 + 短信验证码 / 抖音扫码）、酷狗（直接读弥音里已登录的账号）。酷我、波点受平台 CSRF 令牌 + 请求签名双重限制，咪咕没有账号歌单接口，这三家硬做会变成「点了没反应」，所以统一用「通用导入」粘链接 / ID，一样整单迁移。',
+          },
+        ],
+      };
+    }
+
+    function loginBlocksFor(meta) {
+      const blocks = [];
+      const caps = LOGIN_CAPS[platform] || { methods: [], reason: '' };
+      const supportsPhone = caps.methods.indexOf('phone') >= 0;
+      const supportsQr = caps.methods.indexOf('qr') >= 0;
+      const supportsCookie = caps.methods.indexOf('cookie') >= 0 || caps.methods.length === 0;
+      const canNative = mliCanNativeLogin() && (supportsQr || supportsPhone);
+
+      if (!canNative) {
+        blocks.push({
+          type: 'notice',
+          tone: 'warning',
+          text: mliCanNativeLogin()
+            ? `${caps.reason || meta.full + '暂未开放插件内直接登录。'} 这里用 Cookie 方式：点「复制登录网址」，在手机浏览器登录后复制整串 Cookie 粘贴，插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`
+            : `当前弥音版本未开放插件直连登录。${caps.reason || ''} 仍可用 Cookie 方式：点「复制登录网址」，在手机浏览器登录后复制整串 Cookie 粘贴，插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`,
+        });
+        blocks.push({
+          type: 'button-row',
+          buttons: [
+            { id: 'copyLoginUrl', label: `复制 ${meta.full} 登录网址`, action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
+          ],
+        });
+        blocks.push({
+          type: 'text-input',
+          id: 'cookieInput',
+          label: `${meta.full} 凭证`,
+          placeholder: '整串 Cookie、Cookie: xxx 前缀、或只填关键字段的值，都可以',
+          value: cookieInput,
+          multiline: true,
+          rows: 4,
+          clearable: true,
+          submitLabel: accountLoading ? '登录中…' : '登录并拉取歌单',
+          action: 'loginAccount',
+          hint: meta.cookieHint,
+        });
+        if (accountError) blocks.push({ type: 'notice', tone: 'error', text: accountError });
+        return blocks;
+      }
+
+      blocks.push({
+        type: 'notice',
+        tone: 'info',
+        text: supportsPhone
+          ? (platform === 'qishui'
+            ? '内置登录：填手机号 → 收一条短信验证码 → 直接登录，登录后自动列出汽水账号里的全部歌单。手机上不用自己扫自己的码，也可以切到扫码或 Cookie。'
+            : '内置登录：填手机号 + 密码，或收一条短信验证码就能登录，登录后自动列出你账号里的全部歌单（含私人歌单、我喜欢），不用再复制 Cookie。')
+          : (platform === 'qishui'
+            ? '内置登录：生成官方二维码后用抖音 App 扫码，手机点确认就登录，登录后自动列出汽水账号里的全部歌单。'
+            : '内置登录：直接扫码授权，登录后自动列出你账号里的全部歌单。二维码也可截图后在手机 App 的「扫一扫 → 相册」里选择。'),
+      });
+
+      const chips = [];
+      if (supportsPhone) chips.push({ id: 'lm-phone', label: '手机号登录', active: loginMethod === 'phone', action: 'switchLoginMethod', payload: { method: 'phone' }, allowWhileBusy: true });
+      chips.push({ id: 'lm-qr', label: '扫码登录', active: loginMethod === 'qr' || (!supportsPhone && loginMethod === 'cookie'), action: 'switchLoginMethod', payload: { method: 'qr' }, allowWhileBusy: true });
+      chips.push({ id: 'lm-cookie', label: 'Cookie 粘贴', active: loginMethod === 'cookie', action: 'switchLoginMethod', payload: { method: 'cookie' }, allowWhileBusy: true });
+      blocks.push({ type: 'filter-chips', items: chips });
+
+      if (loginMethod === 'phone' && supportsPhone) {
+        const isQq = platform === 'qq';
+        const isQishui = platform === 'qishui';
+        blocks.push({
+          type: 'text-input',
+          id: 'loginPhone',
+          label: isQq ? '手机号（绑定的 QQ 号）' : '手机号',
+          placeholder: '11 位手机号',
+          value: loginPhone,
+          action: 'setLoginPhone',
+          submitLabel: '保存手机号',
+          hint: isQq ? '用于 QQ 互联登录，只发给腾讯官方接口' : (isQishui ? '用于向汽水（抖音）账号体系发短信验证码，只发给官方接口' : '只用于向网易云发起登录，不上传任何第三方服务器'),
+        });
+        if (!isQishui) blocks.push({
+          type: 'text-input',
+          id: 'loginPwd',
+          label: isQq ? 'QQ 密码' : '登录密码',
+          placeholder: '填完点右侧按钮直接登录',
+          value: '',
+          action: 'doPhoneLogin',
+          submitLabel: loginBusy ? '登录中…' : (isQq ? '用手机号 + 密码登录' : '用密码登录'),
+          hint: isQq
+            ? '密码在本地做 MD5 后经 RSA + TEA 加密发给腾讯，不保存明文；腾讯要验证码时会显示图片'
+            : '密码只在本地做一次 MD5 摘要后发给网易云，插件不保存明文',
+        });
+        if (isQq) {
+          if (qqCaptchaImage) {
+            blocks.push({
+              type: 'media-grid',
+              columns: 2,
+              items: [{
+                id: 'qq-cap',
+                title: '图形验证码',
+                subtitle: '腾讯要求人机校验',
+                coverUrl: qqCaptchaImage,
+                action: 'noopQr',
+              }],
+            });
+            blocks.push({
+              type: 'text-input',
+              id: 'qqCaptcha',
+              label: '验证码',
+              placeholder: '照右图输入',
+              value: '',
+              action: 'setQqCaptcha',
+              submitLabel: loginBusy ? '登录中…' : '继续登录',
+            });
+          }
+        } else {
+        blocks.push({
+          type: 'button-row',
+          buttons: [
+            { id: 'sendSms', label: '发送短信验证码', action: 'sendSmsCode', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
+          ],
+        });
+        blocks.push({
+          type: 'text-input',
+          id: 'loginCaptcha',
+          label: '短信验证码',
+          placeholder: '没设密码 / 密码不对时用这个',
+          value: '',
+          action: 'doCaptchaLogin',
+          submitLabel: loginBusy ? '登录中…' : '验证码登录',
+        });
+        }
+      } else if (loginMethod === 'qr' || !supportsPhone) {
+        if (qrSession && qrSession.qrImage) {
+          blocks.push({
+            type: 'media-grid',
+            columns: 2,
+            items: [
+              {
+                id: 'qr-card',
+                title: qrSession.status === 'success' ? '登录成功' : '扫码登录',
+                subtitle: qrSession.tip || '',
+                badge: mliQrBadge(qrSession.status),
+                coverUrl: qrSession.qrImage,
+                action: 'noopQr',
+              },
+            ],
+          });
+          blocks.push({
+            type: 'button-row',
+            buttons: [
+              { id: 'refreshQr', label: '换一张', action: 'refreshQr', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
+            ],
+          });
+        } else {
+          blocks.push({
+            type: 'button-row',
+            buttons: [
+              { id: 'startQr', label: loginBusy ? '生成中…' : `生成${meta.full}登录二维码`, action: 'startQrLogin', variant: 'primary', loading: loginBusy, allowWhileBusy: true },
+            ],
+          });
+        }
+      } else {
+        blocks.push({
+          type: 'notice',
+          tone: 'info',
+          text: `也可以复制整串 Cookie 粘贴：点「复制登录网址」→ 手机浏览器登录 → 复制整串 Cookie。插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`,
+        });
+        blocks.push({
+          type: 'button-row',
+          buttons: [
+            { id: 'copyLoginUrl', label: `复制 ${meta.full} 登录网址`, action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
+          ],
+        });
+        blocks.push({
+          type: 'text-input',
+          id: 'cookieInput',
+          label: `${meta.full} 凭证`,
+          placeholder: '整串 Cookie、Cookie: xxx 前缀、或只填关键字段的值，都可以',
+          value: cookieInput,
+          multiline: true,
+          rows: 4,
+          clearable: true,
+          submitLabel: accountLoading ? '登录中…' : '登录并拉取歌单',
+          action: 'loginAccount',
+          hint: meta.cookieHint,
+        });
+      }
+
+      if (loginTip) blocks.push({ type: 'notice', tone: 'info', text: loginTip });
+      if (accountError) blocks.push({ type: 'notice', tone: 'error', text: accountError });
+      blocks.push(mliLoginMatrixBlock());
+      return blocks;
     }
 
     // ---------------- 网易云 ----------------
@@ -2640,125 +2571,6 @@ module.exports = defineMelunePlugin({
       return { name, tracks, label: `汽水音乐 · ${name}` };
     }
 
-    // ---------------- Apple Music ----------------
-    async function getAppleBearer() {
-      const cached = await ctx.storage.get(STORAGE_APPLE_TOKEN_KEY, null);
-      if (cached && cached.token && Date.now() - Number(cached.at || 0) < 20 * 24 * 3600 * 1000) {
-        return cached.token;
-      }
-      const home = await ctx.http.getText('https://music.apple.com/', { 'User-Agent': DESKTOP_UA }, 12000);
-      const html = String((home && home.body) || '');
-      const bundleMatch = /(?:src|href)=["']([^"']*assets\/index[^"']*\.js)["']/i.exec(html);
-      if (!bundleMatch) throw new Error('未能从 Apple Music 网页提取访问令牌（页面结构可能已变化）');
-      let bundlePath = bundleMatch[1];
-      if (/^\/\//.test(bundlePath)) bundlePath = `https:${bundlePath}`;
-      else if (!/^https?:/i.test(bundlePath)) bundlePath = `https://music.apple.com/${bundlePath.replace(/^\//, '')}`;
-      const js = await ctx.http.getText(bundlePath, { 'User-Agent': DESKTOP_UA }, 15000);
-      const body = String((js && js.body) || '');
-      const tokens = body.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g) || [];
-      if (!tokens.length) throw new Error('未在 Apple Music 脚本中找到访问令牌');
-      const preferred = tokens.find((t) => t.startsWith('eyJhbGciOiJFUzI1NiIsImtpZCI6IldlYlBsYXlLaWQifQ'));
-      const token = preferred || tokens[0];
-      await ctx.storage.set(STORAGE_APPLE_TOKEN_KEY, { token, at: Date.now() });
-      return token;
-    }
-
-    function appleHeaders(bearer, mediaUserToken) {
-      return {
-        'User-Agent': DESKTOP_UA,
-        Authorization: `Bearer ${bearer}`,
-        Origin: 'https://music.apple.com',
-        Referer: 'https://music.apple.com/',
-        Accept: 'application/json',
-        Cookie: `media-user-token=${mediaUserToken}`,
-      };
-    }
-
-    function normalizeAppleCookie(raw) {
-      const text = String(raw || '').trim();
-      if (!text) return '';
-      const v = cookieValue(text, 'media-user-token');
-      return v || text;
-    }
-
-    async function appleLogin(rawCookie) {
-      const mut = buildPlatformCredential('apple', rawCookie).cookie;
-      if (!mut) throw new Error('请先粘贴 media-user-token');
-      const bearer = await getAppleBearer();
-      const json = await ctx.http.getJson(
-        'https://amp-api.music.apple.com/v1/me/library/playlists?limit=1',
-        appleHeaders(bearer, mut),
-        12000,
-      );
-      if (!json || !Array.isArray(json.data)) {
-        throw new Error('登录失败：media-user-token 无效或已过期（需 Apple Music 有效订阅）');
-      }
-      accounts.apple = { cookie: mut, nickname: 'Apple Music 资料库' };
-      await saveAccounts();
-      return accounts.apple;
-    }
-
-    async function appleAccountPlaylists() {
-      const acc = accounts.apple;
-      if (!acc) throw new Error('请先登录 Apple Music');
-      const bearer = await getAppleBearer();
-      const out = [];
-      let url = 'https://amp-api.music.apple.com/v1/me/library/playlists?limit=100';
-      for (let guard = 0; guard < 10 && url && out.length < MAX_ACCOUNT_PLAYLISTS; guard += 1) {
-        const json = await ctx.http.getJson(url, appleHeaders(bearer, acc.cookie), 12000);
-        const list = (json && Array.isArray(json.data) && json.data) || [];
-        for (const p of list) {
-          const attrs = (p && p.attributes) || {};
-          out.push({
-            id: String(p.id || ''),
-            name: String(attrs.name || '未命名歌单'),
-            trackCount: Number(attrs.trackCount || 0),
-            coverUrl: '',
-            owned: true,
-          });
-        }
-        const next = json && json.next;
-        url = next ? (String(next).startsWith('http') ? String(next) : `https://amp-api.music.apple.com${next}`) : '';
-        if (!list.length) break;
-      }
-      return out;
-    }
-
-    async function fetchApplePlaylist(id, name, mySeq) {
-      const acc = accounts.apple;
-      if (!acc) throw new Error('请先登录 Apple Music');
-      const bearer = await getAppleBearer();
-      const tracks = [];
-      let url = `https://amp-api.music.apple.com/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100`;
-      for (let guard = 0; guard < 30 && url; guard += 1) {
-        if (stopRequested || mySeq !== runSeq) break;
-        const json = await ctx.http.getJson(url, appleHeaders(bearer, acc.cookie), 12000);
-        const list = (json && Array.isArray(json.data) && json.data) || [];
-        for (const t of list) {
-          const attrs = (t && t.attributes) || {};
-          const title = String(attrs.name || '').trim();
-          if (!title) continue;
-          tracks.push({
-            id: String(t.id || ''),
-            title,
-            artist: String(attrs.artistName || '').trim(),
-            durationSec: msToSec(attrs.durationInMillis),
-          });
-          if (tracks.length >= MAX_IMPORT_TRACKS) break;
-        }
-        fetchTotal = Math.max(tracks.length, fetchTotal);
-        fetchDone = tracks.length;
-        sourceLabel = `Apple Music · ${name}`;
-        ctx.ui.refreshPanel();
-        if (tracks.length >= MAX_IMPORT_TRACKS) break;
-        const next = json && json.next;
-        url = next ? (String(next).startsWith('http') ? String(next) : `https://amp-api.music.apple.com${next}`) : '';
-        if (!list.length) break;
-      }
-      if (!tracks.length) throw new Error('该 Apple Music 歌单暂无可读取曲目');
-      return { name: name || 'Apple Music 歌单', tracks, label: `Apple Music · ${name}` };
-    }
-
     // ---------------- 酷狗（宿主账号 + 公开链接） ----------------
     async function loadHostPlaylists() {
       if (hostLoading) return;
@@ -3144,10 +2956,10 @@ module.exports = defineMelunePlugin({
           try {
             const first = await ctx.kugou.searchSongs(primaryQuery, 1, 8);
             consecutiveErrors = 0;
-            let picked = pickBestCandidate(track, (first && first.songs) || [], !prefs.includeVersions);
+            let picked = pickBestCandidate(track, (first && first.songs) || []);
             if (!picked && track.artist) {
               const retry = await ctx.kugou.searchSongs(track.title, 1, 8);
-              picked = pickBestCandidate(track, (retry && retry.songs) || [], !prefs.includeVersions);
+              picked = pickBestCandidate(track, (retry && retry.songs) || []);
             }
             return picked;
           } catch {
@@ -3329,7 +3141,7 @@ module.exports = defineMelunePlugin({
             at: new Date().toISOString().slice(0, 16).replace('T', ' '),
           },
           ...history,
-        ].slice(0, 5);
+        ].slice(0, 8);
         await ctx.storage.set(STORAGE_HISTORY_KEY, history);
         ctx.ui.haptic('success');
         ctx.ui.toast(`导入成功：${res.totalAdded} 首已迁入弥音`);
@@ -3389,7 +3201,6 @@ module.exports = defineMelunePlugin({
         if (platform === 'netease') acc = await neteaseLogin(value);
         else if (platform === 'qq') acc = await qqLogin(value);
         else if (platform === 'qishui') acc = await qishuiLogin(value);
-        else if (platform === 'apple') acc = await appleLogin(value);
         else throw new Error('当前平台不支持 Cookie 登录');
         cookieInput = '';
         ctx.ui.haptic('success');
@@ -3413,7 +3224,6 @@ module.exports = defineMelunePlugin({
         if (platform === 'netease') accountPlaylists = await neteaseAccountPlaylists();
         else if (platform === 'qq') accountPlaylists = await qqAccountPlaylists();
         else if (platform === 'qishui') accountPlaylists = await qishuiAccountPlaylists();
-        else if (platform === 'apple') accountPlaylists = await appleAccountPlaylists();
         if (!accountPlaylists.length) accountError = '该账号下暂无歌单';
       } catch (err) {
         accountError = (err && err.message) || '拉取账号歌单失败';
@@ -3434,8 +3244,6 @@ module.exports = defineMelunePlugin({
         else await runFetchAndImport(() => fetchQqPlaylist(p.id, mySeq), mySeq);
       } else if (platform === 'qishui') {
         await runFetchAndImport(() => fetchQishuiPlaylist(p.id, mySeq), mySeq);
-      } else if (platform === 'apple') {
-        await runFetchAndImport(() => fetchApplePlaylist(p.id, p.name, mySeq), mySeq);
       }
     }
 
@@ -3468,14 +3276,14 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    async function runLinkImport(value) {
+    async function runLinkImport(value, parsedIn) {
       const raw = String(value || '').trim();
       linkInput = raw;
       if (!raw) {
         ctx.ui.toast('请先粘贴歌单链接或 ID');
         return;
       }
-      const parsed = parseLinkInput(raw, platform);
+      const parsed = parsedIn || parseLinkInput(raw, platform);
       if (!parsed) {
         accountError = '未识别到有效歌单链接 / ID，请检查输入';
         ctx.ui.toast(accountError, 3000);
@@ -3526,6 +3334,39 @@ module.exports = defineMelunePlugin({
       }, mySeq);
     }
 
+    // 通用：一次试遍所有平台解析器，认出哪个平台就走哪个平台的取数逻辑
+    function mliParseAnyLink(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return null;
+      const order = ['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'migu'];
+      for (let i = 0; i < order.length; i += 1) {
+        const hit = parseLinkInput(text, order[i]);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    async function runUniversalImport(value) {
+      const raw = String(value || '').trim();
+      textInput = raw;
+      if (!raw) {
+        ctx.ui.toast('粘贴歌单链接 / 歌单 ID / 歌名清单都可以');
+        return;
+      }
+      const hit = mliParseAnyLink(raw);
+      if (hit) {
+        const names = {
+          netease: '网易云音乐', qq: 'QQ 音乐', 'netease-short': '网易云音乐', 'qq-short': 'QQ 音乐',
+          kugou: '酷狗音乐', 'kugou-gcid': '酷狗音乐', 'kugou-special': '酷狗音乐',
+          kuwo: '酷我音乐', bodian: '波点音乐', migu: '咪咕音乐',
+        };
+        ctx.ui.toast(`识别为${names[hit.kind] || '公开歌单'}，开始读取…`);
+        await runLinkImport(raw, hit);
+        return;
+      }
+      await runTextImport(raw);
+    }
+
     async function runTextImport(value) {
       const raw = String(value || '').trim();
       textInput = raw;
@@ -3538,9 +3379,9 @@ module.exports = defineMelunePlugin({
       await runFetchAndImport(async () => {
         const today = new Date().toISOString().slice(0, 10);
         return {
-          name: `番茄音乐导入 ${today}`,
+          name: `通用导入 ${today}`,
           tracks,
-          label: `番茄音乐 · 文本清单 ${tracks.length} 首`,
+          label: `通用导入 · 文本清单 ${tracks.length} 首`,
         };
       }, mySeq);
     }
@@ -3578,24 +3419,14 @@ module.exports = defineMelunePlugin({
           sections.push({
             blocks: [
               {
-                type: 'media-grid',
-                columns: 3,
-                circle: true,
-                title: '选择音乐来源',
-                items: PLATFORM_ORDER.map((pid) => {
-                  const m = PLATFORM_META[pid];
-                  const isActive = platform === pid;
-                  return {
-                    id: `plat-${pid}`,
-                    title: m.label,
-                    subtitle: m.mode === 'account' ? '账号直登' : m.mode === 'host' ? '无损直拷' : m.mode === 'link' ? '链接导入' : '文本导入',
-                    badge: isActive ? '当前' : undefined,
-                    coverUrl: platformIconUri(pid, m, isActive),
-                    placeholderColor: m.gradient,
-                    action: 'switchPlatform',
-                    payload: { id: pid },
-                  };
-                }),
+                type: 'filter-chips',
+                items: PLATFORM_ORDER.map((pid) => ({
+                  id: `plat-${pid}`,
+                  label: PLATFORM_META[pid].label,
+                  active: platform === pid,
+                  action: 'switchPlatform',
+                  payload: { id: pid },
+                })),
               },
               {
                 type: 'hero-banner',
@@ -3638,15 +3469,6 @@ module.exports = defineMelunePlugin({
           }
 
           if (phase === 'source') {
-            sections.push({
-              blocks: [
-                {
-                  type: 'notice',
-                  tone: 'info',
-                  text: '支持的输入：账号登录后点选本人歌单（含私人歌单、我喜欢、自建与收藏）；也支持单曲链接、公开歌单链接 / ID、纯文本歌名（一行一首）、CSV 或「歌名 - 歌手」清单。解析后先在核对列表预览，勾选 / 删除后再导入。付费 / 会员专属曲目仅限本人已订阅、本就可正常试听的迁入，不抓取、不破解付费曲库；遇到登录失效、验证码或页面打不开，可改用公开链接或复制歌名逐行导入。',
-                },
-              ],
-            });
             // 账号登录区
             if (meta.mode === 'account') {
               const acc = accounts[platform];
@@ -3698,52 +3520,11 @@ module.exports = defineMelunePlugin({
                 });
               } else {
                 sections.push({
-                  title: '登录账号（整串 Cookie 直接粘贴即可）',
-                  blocks: [
-                    ...(meta.phoneFriendly
-                      ? []
-                      : [
-                          {
-                            type: 'notice',
-                            tone: 'warning',
-                            text: `${meta.full} 网页版在手机浏览器较难直接登录取凭证，建议在电脑浏览器登录后复制整串 Cookie 回贴；手机端可优先选用其他支持链接 / 文本导入的来源。`,
-                          },
-                        ]),
-                    {
-                      type: 'notice',
-                      tone: 'info',
-                      text: `手机三步：① 点「复制登录网址」，在手机浏览器粘贴打开 ② 用手机号 / 微信 / QQ 登录并进入「我的音乐」让歌单加载出来 ③ 复制整串 Cookie 粘贴到下方输入框 —— 插件会自动挑出 ${meta.cookieFields.join(' / ') || '所需字段'}，不用你自己找 key。`,
-                    },
-                    {
-                      type: 'button-row',
-                      buttons: [
-                        {
-                          id: 'copyLoginUrl',
-                          label: `复制 ${meta.full} 登录网址`,
-                          action: 'copyLoginUrl',
-                          variant: 'secondary',
-                          allowWhileBusy: true,
-                        },
-                      ],
-                    },
-                    {
-                      type: 'text-input',
-                      id: 'cookieInput',
-                      label: `${meta.full} 凭证`,
-                      placeholder: '整串 Cookie、Cookie: xxx 前缀、或只填关键字段的值，都可以',
-                      value: cookieInput,
-                      multiline: true,
-                      rows: 4,
-                      clearable: true,
-                      submitLabel: accountLoading ? '登录中…' : '登录并拉取歌单',
-                      action: 'loginAccount',
-                      hint: meta.phoneHint || meta.cookieHint,
-                    },
-                  ],
+                  title: '登录账号',
+                  blocks: loginBlocksFor(meta),
                 });
               }
             }
-
             // 酷狗宿主账号区
             if (meta.mode === 'host') {
               sections.push({
@@ -3793,6 +3574,9 @@ module.exports = defineMelunePlugin({
               sections.push({
                 title: meta.mode === 'link' ? '歌单链接导入' : '链接 / ID 导入',
                 blocks: [
+                  ...(meta.mode === 'link' && (LOGIN_CAPS[platform] || {}).reason
+                    ? [{ type: 'notice', tone: 'info', text: LOGIN_CAPS[platform].reason }]
+                    : []),
                   {
                     type: 'text-input',
                     id: 'linkInput',
@@ -3809,69 +3593,33 @@ module.exports = defineMelunePlugin({
               });
             }
 
-            // 链接二维码：把公开链接生成二维码，手机扫码打开（不做扫码登录）
-            sections.push({
-              title: '链接二维码（手机扫码打开）',
-              blocks: [
-                {
-                  type: 'notice',
-                  tone: 'info',
-                  text: '把公开歌单 / 分享链接生成二维码，用手机相机扫码即可在浏览器打开。私密歌单、我喜欢仍需在上方登录后读取；本插件不做扫码登录，也不抓取账号。',
-                },
-                {
-                  type: 'text-input',
-                  id: 'qrInput',
-                  label: '要生成二维码的链接 / 文本',
-                  placeholder: '粘贴歌单分享链接，留空则沿用上方链接',
-                  value: qrInput,
-                  multiline: true,
-                  rows: 2,
-                  clearable: true,
-                  submitLabel: '生成二维码',
-                  action: 'generateQr',
-                },
-                ...(qrResult
-                  ? [
-                      {
-                        type: 'media-grid',
-                        items: [
-                          {
-                            id: 'qr-preview',
-                            title: '用手机相机 / 相册扫码打开',
-                            subtitle: qrResult.url,
-                            badge: '二维码',
-                            coverUrl: qrResult.uri,
-                            action: 'generateQr',
-                            payload: {},
-                          },
-                        ],
-                      },
-                    ]
-                  : []),
-              ],
-            });
-
-            // 文本导入区（番茄）
+            // 通用导入区（任意平台链接 / 歌单 ID / 文本清单）
             if (meta.mode === 'text') {
               sections.push({
-                title: '文本歌单导入',
+                title: '通用导入 · 链接 / ID / 文本',
                 blocks: [
                   {
                     type: 'notice',
                     tone: 'info',
-                    text: '番茄音乐暂无公开歌单接口。在番茄音乐中复制歌单分享文本，或手动整理「歌名 - 歌手」逐行粘贴，即可智能匹配迁入。',
+                    text: '一个框全包：粘任意平台的歌单分享链接或纯数字歌单 ID（网易云 / QQ / 酷狗 / 酷我 / 波点 / 咪咕），插件自动认出平台并整单取数；认不出链接时，按「歌名 - 歌手」逐行当文本清单智能匹配。',
                   },
                   {
                     type: 'text-input',
-                    id: 'textInput',
-                    label: '曲目列表（每行一首）',
-                    placeholder: '晴天 - 周杰伦\n七里香 - 周杰伦\n真的爱你 - Beyond',
+                    id: 'anyInput',
+                    label: '链接 / 歌单 ID / 歌名清单',
+                    placeholder: 'https://music.163.com/playlist?id=3778678\n或：y.qq.com/n/ryqq/playlist/7599…\n或：晴天 - 周杰伦',
                     value: textInput,
                     multiline: true,
                     rows: 6,
                     clearable: true,
-                    submitLabel: '解析并匹配曲库',
-                    action: 'startTextImport',
+                    submitLabel: '识别并导入',
+                    action: 'startUniversalImport',
+                  },
+                  {
+                    type: 'button-row',
+                    buttons: [
+                      { id: 'anyText', label: '按纯文本清单导入', action: 'startTextImport', variant: 'secondary', allowWhileBusy: true },
+                    ],
                   },
                 ],
               });
@@ -3913,14 +3661,6 @@ module.exports = defineMelunePlugin({
                     value: prefs.gentleMode,
                     action: 'toggleGentleMode',
                   },
-                  {
-                    type: 'toggle',
-                    id: 'includeVersions',
-                    label: '包含 Live / DJ / 伴奏 / Remix / 翻唱等版本',
-                    sub: '默认只匹配正式录音室版本；勾选后才纳入现场、混音、伴奏等版本',
-                    value: prefs.includeVersions,
-                    action: 'toggleIncludeVersions',
-                  },
                 ],
               },
               {
@@ -3932,7 +3672,7 @@ module.exports = defineMelunePlugin({
                   {
                     type: 'notice',
                     tone: 'info',
-                    text: '本插件已做手机适配：不需要会开发者工具，也不需要电脑。复制整串 Cookie 直接粘贴，插件会自动识别平台（QQ音乐 / 网易云 / 汽水 / Apple）、自动拆出 uin、qm_keyst、MUSIC_U、sessionid 等字段。',
+                    text: '本插件已做手机适配：不需要会开发者工具，也不需要电脑。复制整串 Cookie 直接粘贴，插件会自动识别平台（QQ音乐 / 网易云 / 汽水）、自动拆出 uin、qm_keyst、MUSIC_U、sessionid 等字段。',
                   },
                   {
                     type: 'notice',
@@ -3950,7 +3690,7 @@ module.exports = defineMelunePlugin({
                   {
                     type: 'notice',
                     tone: 'info',
-                    text: '所有请求由本机直连各平台官方域名（music.163.com / y.qq.com / api.qishui.com / music.apple.com / kugou.com / kuwo.cn / h5app.kuwo.cn / migu.cn），无中转服务器。Cookie 仅保存在本插件隔离存储内，可随时退出登录清除。',
+                    text: '所有请求由本机直连各平台官方域名（music.163.com / y.qq.com / api.qishui.com / kugou.com / kuwo.cn / h5app.kuwo.cn / migu.cn），无中转服务器。Cookie 仅保存在本插件隔离存储内，可随时退出登录清除。',
                   },
                 ],
               },
@@ -4217,10 +3957,10 @@ module.exports = defineMelunePlugin({
                 blocks: [
                   {
                     type: 'steps',
-                    items: history.slice(0, 5).map((h) => ({
+                    items: history.slice(0, 6).map((h) => ({
                       label: h.name || '导入歌单',
                       status: 'success',
-                      detail: `${h.matched}/${h.total} · ${h.source || ''} · ${h.at}`,
+                      detail: `${h.matched}/${h.total} · ${h.at}`,
                     })),
                   },
                 ],
@@ -4242,8 +3982,16 @@ module.exports = defineMelunePlugin({
           accountPlaylists = [];
           cookieInput = '';
           linkInput = '';
-          qrInput = '';
-          qrResult = null;
+          loginTip = '';
+          mliStopQrPoll();
+          qrSession = null;
+          qqCaptchaImage = '';
+          qqCaptchaKey = '';
+          qqCaptchaAnswer = '';
+          qqCaptchaCookie = '';
+          const capsList = (LOGIN_CAPS[pid] || { methods: [] }).methods;
+          const preferPhone = capsList.indexOf('phone') >= 0 && (pid === 'netease' || pid === 'qishui');
+          loginMethod = preferPhone ? 'phone' : (capsList.indexOf('qr') >= 0 ? 'qr' : 'cookie');
           if (pid === 'kugou' && !hostPlaylists.length) void loadHostPlaylists();
           if (PLATFORM_META[pid].mode === 'account' && accounts[pid] && !accountPlaylists.length) {
             void refreshAccountPlaylists();
@@ -4253,6 +4001,51 @@ module.exports = defineMelunePlugin({
         }
         if (action === 'loginAccount') {
           await doLogin((payload && payload.value) || cookieInput);
+          return;
+        }
+// ---- 登录中心动作 ----
+        if (action === 'switchLoginMethod') {
+          const method = String((payload && payload.method) || 'phone');
+          loginMethod = method === 'qr' || method === 'cookie' || method === 'phone' ? method : 'phone';
+          loginTip = '';
+          if (loginMethod !== 'qr') {
+            mliStopQrPoll();
+            qrSession = null;
+          }
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (action === 'setLoginPhone') {
+          loginPhone = String((payload && payload.value) || '').replace(/\D/g, '').slice(0, 11);
+          loginTip = '';
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (action === 'doPhoneLogin') {
+          loginPassword = String((payload && payload.value) || loginPassword || '');
+          await mliPhonePasswordLogin();
+          return;
+        }
+        if (action === 'setQqCaptcha') {
+          qqCaptchaAnswer = String((payload && payload.value) || '').replace(/\s/g, '');
+          await mliQqPhoneLogin();
+          return;
+        }
+        if (action === 'sendSmsCode') {
+          await mliSendSmsCode();
+          return;
+        }
+        if (action === 'doCaptchaLogin') {
+          loginCaptcha = String((payload && payload.value) || loginCaptcha || '');
+          await mliCaptchaLogin();
+          return;
+        }
+        if (action === 'startQrLogin' || action === 'refreshQr') {
+          await mliStartQrLogin();
+          return;
+        }
+        if (action === 'noopQr') {
+          ctx.ui.refreshPanel();
           return;
         }
         if (action === 'copyLoginUrl') {
@@ -4303,20 +4096,8 @@ module.exports = defineMelunePlugin({
           await runTextImport((payload && payload.value) || textInput);
           return;
         }
-        if (action === 'generateQr') {
-          const raw = String((payload && payload.value) || qrInput || linkInput || '').trim();
-          if (!raw) {
-            ctx.ui.toast('请先粘贴歌单链接或分享文本');
-            return;
-          }
-          const uri = buildQrUri(raw);
-          if (!uri) {
-            ctx.ui.toast('内容过长或无法生成二维码，缩短链接后再试');
-            return;
-          }
-          qrInput = raw;
-          qrResult = { url: raw, uri };
-          ctx.ui.refreshPanel();
+        if (action === 'startUniversalImport') {
+          await runUniversalImport((payload && payload.value) || textInput);
           return;
         }
         if (action === 'stopTask') {
@@ -4385,10 +4166,6 @@ module.exports = defineMelunePlugin({
         }
         if (action === 'toggleGentleMode') {
           await savePrefs({ gentleMode: !prefs.gentleMode });
-          return;
-        }
-        if (action === 'toggleIncludeVersions') {
-          await savePrefs({ includeVersions: !prefs.includeVersions });
           return;
         }
         if (action === 'setTargetMode') {
@@ -4513,17 +4290,22 @@ module.exports = defineMelunePlugin({
           errorMessage = '';
           swapTargetIdx = -1;
           directHashMode = false;
-          qrInput = '';
-          qrResult = null;
           ctx.ui.refreshPanel();
         }
       },
     });
 
-    ctx.log('info', '全源导入插件已就绪：网易云 / QQ / 汽水 / Apple / 酷狗 / 酷我 / 波点 / 咪咕 / 番茄(文本)');
+    ctx.log('info', '全源导入插件已就绪：网易云 / QQ / 汽水 / 酷狗 / 酷我 / 波点 / 咪咕 / 通用(任意链接·ID·文本)');
   },
 
   teardown() {
-    // 无定时器与后台任务，无需额外释放
+    // 释放二维码轮询定时器
+    if (mliActiveQrStop) {
+      try {
+        mliActiveQrStop();
+      } catch (err) {
+        // 忽略
+      }
+    }
   },
 });
