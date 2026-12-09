@@ -32,54 +32,24 @@
       "hostPermissions": [
         "player.control"
       ],
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-genre-radio",
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-listen-together",
-      "name": "一起听",
-      "version": "0.0.3",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "utility",
-      "icon": "users-group",
-      "featured": true,
-      "presentation": "page",
-      "entrySurface": "library",
-      "tagline": "粘贴链接直达同曲 · 候选点选 · 自建中继跨端对齐",
-      "description": "粘贴九大平台一起看/分享链接或文案，自动去噪拆分歌名与歌手，联合检索打分（版本/灰歌惩罚、候选排序），粘贴即匹配同一首开播，弱匹配时列出候选曲目供点选。配合自建 HTTP 中继：房主推送当前曲目与播放/暂停，客人轮询对齐同一首并镜像播放/暂停；支持离线邀请口令。宿主沙箱不暴露进度读取与拖动接口，无法逐句锁定进度。",
-      "entry": "index.js",
-      "sha256": "f8654fd885a4cc02fd3274877cf6a9863e26225a716cd847cfd29d8935a55c77",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-listen-together",
-      "permissions": [
-        "storage",
-        "network",
-        "kugou.api",
-        "ui.panel"
-      ],
-      "hostPermissions": [
-        "player.control"
-      ],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-listen-together/index.js"
     },
     {
       "protocol": "melune-ext/v1",
       "id": "melune-multi-import",
       "name": "全源导入",
-      "version": "0.0.8",
-      "author": "忘忧（匹配引擎改编自 xhd2005/melune-plugins，MIT；QR 编码核心 MIT, Kazuhiko Arase）",
+      "version": "1.0.3",
+      "author": "忘忧（匹配引擎改编自 xhd2005/melune-plugins，MIT；二维码 qrcode-generator，MIT，Kazuhiko Arase）",
       "license": "MIT",
       "category": "utility",
-      "icon": "playlist-add",
+      "icon": "music",
       "featured": true,
-      "tagline": "账号歌单一键迁入 · 链接二维码 · 预览勾选 · 三档匹配标注 · 选中光圈提示",
-      "description": "登录网易云 / QQ 音乐 / 汽水 / Apple 账号后自动列出本人全部歌单（含私人歌单、我喜欢、自建与收藏）点选迁入；酷狗账号歌单哈希级无损直拷；酷我 / 波点 / 咪咕粘贴公开歌单链接导入；番茄音乐文本导入。也支持粘贴单曲链接、公开歌单链接 / ID、纯文本歌名（一行一首）或「歌名 - 歌手」清单，先解析成核对列表预览：显示平台来源、歌名、歌手与原始片段，可勾选 / 删除 / 单曲替换，确认后再匹配本机曲库进队列。可把公开歌单 / 分享链接离线生成二维码，用手机相机扫码在浏览器打开；该二维码仅用于分享链接，不做扫码登录、不抓取账号。匹配分三档标注：歌名 + 歌手都对上为「已匹配」，只对上歌名标为「待核对」，未找到单独列出并可一键复制歌名重试；自动去重、分批写入并显示进度。默认排除 Live / DJ / 伴奏 / Remix / 翻唱等版本，可在偏好里勾选包含。九大来源各配一枚 Lucide 开源线性图标，落在专属渐变圆底上，当前选中来源外圈显示蓝色光圈提示；支持最近 5 次导入记录（只存文本与结果，不存 Cookie）。付费 / 会员专属曲目仅限本人账号已订阅、本就可正常试听的前提下迁入，不抓取、不破解付费曲库；遇到登录失效 / 验证码 / 页面打不开，可改用公开链接或歌名清单导入。",
+      "tagline": "手机号 / 扫码直登 · 通用歌单导入",
+      "description": "内置登录中心：网易云支持手机号 + 密码、短信验证码、扫码；QQ 音乐支持手机号 + QQ 密码（走 QQ 互联 ptlogin2，腾讯要验证码时面板直接显示图形验证码）与扫码授权；汽水音乐支持手机号 + 短信验证码（默认通道）与抖音扫码。登录后自动列出账号全部歌单（含私人歌单、我喜欢）。凭证只存插件隔离沙箱，密码只在本地做一次摘要后直发官方接口，不经过任何第三方服务器。酷狗直接用弥音里已登录的账号哈希级无损直拷；酷我 / 波点 / 咪咕不开放第三方登录接口，统一走「通用歌单导入」——粘贴任意平台的歌单链接、纯数字歌单 ID 自动识别整单取数，也可按「歌名 - 歌手」纯文本清单匹配本机曲库。Apple Music 已从插件中移除。请求由本机直连各平台官方域名，4 路并发匹配 + 断点续传 + 超限自动分卷。",
       "entry": "index.js",
-      "sha256": "902cfcfe46a0a9e978b0d6ea57d3f97ee9b5814bfd666739daf549b288fa64fe",
+      "sha256": "13110702da5b3843a60e466886d10f3b4fd2f9f982e6c5c5f337e6fcef1179f0",
       "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-multi-import",
+      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-multi-import",
       "permissions": [
         "storage",
         "network",
@@ -91,54 +61,6 @@
         "player.control"
       ],
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-multi-import/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-sound-effects",
-      "name": "音效增强",
-      "version": "0.0.6",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "audio",
-      "icon": "wave-sine",
-      "featured": true,
-      "tagline": "九款音效预设 + 自定义音效 · 图标化面板（DSP 需宿主开放）",
-      "description": "内置智能音效、360 环绕 Pro、超重低音、清澈人声、3D 音效、HIFI 现场、动感电音、摇滚音效、复古唱片 Pro 九款带专属配色图标的预设；支持命名并自选图标 / 配色保存自定义音效。所有 DSP 下发与音效处理器注册均先校验权限与桥接，未开放的宿主上面板与自定义音效仍可正常使用、方案本地留存。",
-      "entry": "index.js",
-      "sha256": "db2adf0ce9e68f2e7ec14bc354404f9a6cc2aa3f5761b0a9d76021073ae56be8",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-sound-effects",
-      "permissions": [
-        "storage",
-        "ui.panel"
-      ],
-      "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-sound-effects/index.js"
-    },
-    {
-      "protocol": "melune-ext/v1",
-      "id": "melune-theme-studio",
-      "name": "外观定制",
-      "version": "0.0.4",
-      "author": "忘忧",
-      "license": "MIT",
-      "category": "utility",
-      "icon": "sparkles",
-      "featured": true,
-      "tagline": "歌词样式 · 横屏舞台 · 快捷胶囊实时生效 · 配色本地方案",
-      "description": "在插件面板统一定制外观：经典 / 海报 / 杂志三种歌词样式、原生舞台 / 3D 封面流 / 蜂窝马赛克三种横屏舞台、播放器快捷胶囊开关，均直接下发宿主生效；另提供精选与自定义十六进制强调色作为本地方案留存（宿主未开放全局主题色写入）。",
-      "entry": "index.js",
-      "sha256": "8f7c86e78cfb7d93732d447654377a796690702457a18cc54492060e59bfd774",
-      "minAppVersion": "2.6.2",
-      "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-theme-studio",
-      "permissions": [
-        "storage",
-        "ui.panel",
-        "lyric.style",
-        "landscape.stage"
-      ],
-      "hostPermissions": [],
-      "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-theme-studio/index.js"
     }
   ]
 }
