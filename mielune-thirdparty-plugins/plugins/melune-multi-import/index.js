@@ -720,6 +720,16 @@ function mliQrSvgDataUri(text, quietZone) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
+// 离线编码的真位图二维码（GIF data URI）：面板 <img> 与安卓/桌面相册原生落盘都能解码，
+// 避免 SVG 被当成位图存进相册后变成打不开的坏图。
+function mliQrBitmapDataUri(text, quietZone) {
+  const qr = mliQrFactory(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const quiet = typeof quietZone === 'number' ? quietZone : 2;
+  return qr.createDataURL(4, quiet * 4);
+}
+
 // 归一化图片地址：裸 base64 补 data URI 前缀；已是 data URI / http 地址则原样返回。
 function mliNormalizeImageDataUri(src) {
   if (!src || typeof src !== 'string') return '';
@@ -819,6 +829,7 @@ module.exports = defineMelunePlugin({
     let qrSession = null;
     let qrPollTimer = null;
     let qrPollSeq = 0;
+    let qqExchangeFail = '';
     let qqCaptchaImage = '';
     let qqCaptchaKey = '';
     let qqCaptchaAnswer = '';
@@ -903,9 +914,15 @@ module.exports = defineMelunePlugin({
 
     // 把二维码位图保存到本机相册 / 图片目录。ctx 白名单未暴露图片落盘时，
     // 依次尝试桌面 Tauri 内部命令与安卓 Capacitor 插件；都不可用则返回 false 由上层复制链接。
-    async function mliSaveQrImage(dataUri, fileName) {
-      if (!dataUri) return { ok: false, reason: 'empty' };
-      const name = String(fileName || 'melune-login-qr.png');
+    // qrText：离线编码二维码的原始串，SVG 无法被原生相册当位图解码时，用它重编码为 GIF 位图。
+    async function mliSaveQrImage(dataUri, fileName, qrText) {
+      let uri = dataUri;
+      if ((!uri || typeof uri !== 'string') && qrText) uri = mliQrBitmapDataUri(qrText, 2);
+      if (!uri) return { ok: false, reason: 'empty' };
+      if (uri.startsWith('data:image/svg+xml') && qrText) uri = mliQrBitmapDataUri(qrText, 2);
+      const isGif = uri.startsWith('data:image/gif');
+      const baseName = String(fileName || 'melune-login-qr').replace(/\.(png|jpg|jpeg|gif|webp)$/i, '');
+      const name = isGif ? baseName + '.gif' : baseName + '.png';
       // 1) 官方 ctx 桥（宿主未来开放即优先走这里）
       const ctxBridges = [
         ctx.ui && ctx.ui.saveImageToGallery,
@@ -916,7 +933,7 @@ module.exports = defineMelunePlugin({
       ].filter((f) => typeof f === 'function');
       for (const bridge of ctxBridges) {
         try {
-          const r = await bridge(dataUri, name);
+          const r = await bridge(uri, name);
           if (!r || r.saved !== false) return { ok: true, via: 'ctx' };
         } catch (err) { /* 继续尝试下一条通道 */ }
       }
@@ -926,13 +943,17 @@ module.exports = defineMelunePlugin({
         if (typeof window !== 'undefined' && window) {
           const internals = window.__TAURI_INTERNALS__;
           if (internals && typeof internals.invoke === 'function') {
-            const r = await internals.invoke('echo_sys_save_image', { base64Image: dataUri, fileName: name });
+            // 同时带 camelCase 与 snake_case 键，兼容不同 Tauri 版本的参数反序列化
+            const r = await internals.invoke('echo_sys_save_image', {
+              base64Image: uri, fileName: name,
+              base64_image: uri, file_name: name,
+            });
             if (r && r.saved !== false) return { ok: true, via: 'tauri', path: r.path || '' };
           }
           const capPlugins = window.Capacitor && window.Capacitor.Plugins;
           const echoSys = capPlugins && capPlugins.EchoSystem;
           if (echoSys && typeof echoSys.saveImageToGallery === 'function') {
-            const r = await echoSys.saveImageToGallery({ base64Image: dataUri, fileName: name });
+            const r = await echoSys.saveImageToGallery({ base64Image: uri, fileName: name });
             if (r && r.saved !== false) return { ok: true, via: 'capacitor' };
           }
         }
@@ -1037,7 +1058,9 @@ module.exports = defineMelunePlugin({
       return {
         platform: 'netease',
         key: unikey,
-        qrImage: mliQrSvgDataUri(payloadUrl, 2),
+        qrImage: mliQrBitmapDataUri(payloadUrl, 2),
+        qrText: payloadUrl,
+        scanUrl: payloadUrl,
         status: 'waiting',
         tip: '用网易云音乐 App 扫一扫（也可以截图后用 App 扫一扫里的相册）',
       };
@@ -1123,7 +1146,7 @@ module.exports = defineMelunePlugin({
       if (code === '0') {
         if (!sigx || !uin) return { state: 'error', tip: 'QQ 授权成功但回调参数不全，请改用 Cookie 粘贴' };
         const cookies = await mliQqExchange(uin, sigx);
-        if (!cookies) return { state: 'error', tip: 'QQ 授权成功但换取凭证失败，请改用 Cookie 粘贴' };
+        if (!cookies) return { state: 'error', tip: 'QQ 授权成功但换取凭证失败' + (qqExchangeFail ? `（${qqExchangeFail}）` : '') + '，请改用 Cookie 粘贴' };
         return { state: 'success', cookie: cookies };
       }
       return { state: 'waiting', tip: tipText || '等待手机扫码' };
@@ -1132,6 +1155,7 @@ module.exports = defineMelunePlugin({
     // 扫码确认后的三段换取链路（对齐官方 H5 / 开源 QQMusicApi）：
     // 1) check_sig 换 p_skey；2) graph.qq.com/authorize 取授权 code；3) LoginServer QQLogin 落凭证
     async function mliQqExchange(uin, sigx) {
+      qqExchangeFail = '';
       const sigUrl = 'https://ssl.ptlogin2.graph.qq.com/check_sig?' + mliQsEncode({
         uin,
         pttype: '1',
@@ -1227,11 +1251,21 @@ module.exports = defineMelunePlugin({
         const jar = mliResponseCookies(res);
         const json = mliParseJson(res.body) || {};
         const data = (json.req_1 && json.req_1.data) || {};
-        const key = jar.qm_keyst || jar.qqmusic_key || jar.p_skey || data.musickey || '';
-        const uinOut = jar.uin || jar.p_uin || data.musicid || '';
-        if (!key || !uinOut) return '';
-        return 'uin=' + String(uinOut).replace(/^o/, '') + '; qm_keyst=' + key;
+        const retCode = (json.req_1 && json.req_1.code) || data.code || 0;
+        const key =
+          jar.qm_keyst || jar.qqmusic_key || jar.p_skey ||
+          data.musickey || data.music_key || data.qqmusic_key || '';
+        const uinOut =
+          jar.uin || jar.p_uin || data.musicid || data.music_uin ||
+          data.qqmusic_uin || data.uin || '';
+        if (!key || !uinOut) {
+          const reason = (json.req_1 && json.req_1.message) || data.message || (retCode ? `LoginServer 返回码 ${retCode}` : '');
+          qqExchangeFail = reason || '';
+          return '';
+        }
+        return 'uin=' + String(uinOut).replace(/^o/, '') + '; qm_keyst=' + key + '; qqmusic_key=' + key;
       } catch (err) {
+        qqExchangeFail = (err && err.message) || '';
         return '';
       }
     }
@@ -1704,7 +1738,7 @@ module.exports = defineMelunePlugin({
         const sigX = (cb[2].match(/(?:\?|&)ptsigx=([^&]+)/) || [])[1] || '';
         if (!sigUin || !sigX) throw new Error('QQ 登录成功但回调参数不全，请改用 Cookie 粘贴');
         const cookies = await mliQqExchange(sigUin, sigX);
-        if (!cookies) throw new Error('QQ 登录成功但换取音乐凭证失败，请改用 Cookie 粘贴');
+        if (!cookies) throw new Error('QQ 登录成功但换取音乐凭证失败' + (qqExchangeFail ? `（${qqExchangeFail}）` : '') + '，请改用 Cookie 粘贴');
         loginPassword = '';
         qqCaptchaImage = '';
         qqCaptchaKey = '';
@@ -1724,21 +1758,43 @@ module.exports = defineMelunePlugin({
 
 
     // ---- 汽水：手机号 + 短信验证码登录（api.qishui.com passport） ----
+    // 跨请求共享的安全 Cookie 罐：建码 / 发短信 / 登录 / 轮询全程复用，避免每次冷启动被风控判为新设备。
+    const qishuiJar = {};
+    function mliQishuiJarHeader() {
+      return Object.keys(qishuiJar).map((k) => k + '=' + qishuiJar[k]).join('; ');
+    }
+    function mliQishuiHarvest(res) {
+      Object.assign(qishuiJar, mliResponseCookies(res));
+    }
+    // 预检：先访问根域拿 Set-Cookie（ttwid / odin_tt / __ac_nonce 等安全 Cookie），再走 passport 接口。
+    async function mliQishuiPreflight() {
+      try {
+        const res = await mliGetText('https://api.qishui.com/', {
+          Accept: 'application/json, text/javascript',
+          'User-Agent': MLI_QS_WEB_UA,
+        }, 12000);
+        mliQishuiHarvest(res);
+      } catch (err) { /* 预检失败不阻断主流程 */ }
+    }
+
     async function mliQishuiPost(path, params) {
       const body = mliQsEncode(params);
+      const cookieHeader = mliQishuiJarHeader();
       const res = await mliHttp({
         method: 'POST',
         url: 'https://api.qishui.com' + path + '?' + body,
         headers: {
           Accept: 'application/json, text/javascript',
-          'User-Agent': 'LunaPC/3.0.0(290101097)',
+          'User-Agent': MLI_QS_WEB_UA,
           'Content-Type': 'application/x-www-form-urlencoded',
           'x-ss-stub': mliMd5(body).toUpperCase(),
           'x-tt-passport-trace-id': params.biz_trace_id,
+          ...(cookieHeader ? { Cookie: cookieHeader } : {}),
         },
         body,
         readTimeoutMs: 15000,
       });
+      mliQishuiHarvest(res);
       return { json: mliParseJson(res.body) || {}, res };
     }
 
@@ -1746,12 +1802,12 @@ module.exports = defineMelunePlugin({
       const code = Number((data && data.error_code) || 0);
       if (code === 0) return '';
       const map = {
-        7: '汽水提示「访问太频繁」，请等一分钟再试',
-        16: '汽水拒绝了这个应用身份，请改用扫码登录',
+        7: '汽水风控提示「访问太频繁」：插件环境缺少官方安全组件签名，短时间内反复重试会被限流，请等待 10 分钟以上，或改用 Cookie 粘贴登录',
+        16: '汽水拒绝了当前应用身份（需官方安全组件校验），插件内无法绕过，请改用扫码或 Cookie 粘贴登录',
         1003: '手机号格式不正确',
         1203: '验证码错误或已过期，请重新获取',
         1204: '验证码错误，请核对后再填',
-        2046: '汽水要求二次安全验证，请改用扫码登录',
+        2046: '汽水要求二次安全验证（需浏览器 / 官方安全组件），插件内无法完成，请改用 Cookie 粘贴登录',
         3052: '手机号格式不被接受，请检查号码',
       };
       if (map[code]) return map[code];
@@ -1773,6 +1829,7 @@ module.exports = defineMelunePlugin({
 
     async function mliQishuiSmsSend(phone) {
       const device = await mliQishuiDevice();
+      await mliQishuiPreflight();
       const params = mliQishuiParams(device, mliQishuiTrace());
       params.mobile = '+86' + phone;
       params.type = '24';
@@ -1875,11 +1932,17 @@ module.exports = defineMelunePlugin({
         h.slice(16, 20) + '-' + mliRandDigits(11) + '.login';
     }
 
+    function mliQishuiNewMsToken() {
+      return mliBytesToHex(mliRandBytes(66)).slice(0, 88) + '==';
+    }
+
     async function mliQishuiDevice() {
       if (qishuiDevice && qishuiDevice.device_id) return qishuiDevice;
       try {
         const saved = await ctx.storage.get('qishui.device.v1', null);
         if (saved && saved.device_id && saved.install_id) {
+          // 旧记录缺 msToken 时补齐；msToken 与设备号一样全程固定，不随每次请求轮换
+          if (!saved.msToken) saved.msToken = mliQishuiNewMsToken();
           qishuiDevice = saved;
           return saved;
         }
@@ -1890,6 +1953,7 @@ module.exports = defineMelunePlugin({
         device_id: mliRandDigits(16),
         install_id: mliRandDigits(15),
         verify_portrait_id: mliQishuiPortraitId(),
+        msToken: mliQishuiNewMsToken(),
       };
       try {
         await ctx.storage.set('qishui.device.v1', qishuiDevice);
@@ -1923,8 +1987,8 @@ module.exports = defineMelunePlugin({
         install_id: device.install_id,
         did: device.device_id,
         iid: device.install_id,
-        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的 hex（前 88 字符 + "==" 填充）
-        msToken: mliBytesToHex(mliRandBytes(66)).slice(0, 88) + '==',
+        // msToken 与设备号绑定、全程固定（对齐参考实现的会话级 msToken）
+        msToken: device.msToken || mliQishuiNewMsToken(),
       };
     }
 
@@ -1938,18 +2002,22 @@ module.exports = defineMelunePlugin({
       // 建码参数对齐纯 HTTP 参考实现：带设备号 / install_id / msToken / trace 与 portrait 头
       const device = await mliQishuiDevice();
       const trace = mliQishuiTrace();
+      await mliQishuiPreflight();
       const portrait = device.verify_portrait_id || mliQishuiPortraitId();
       const params = mliQishuiParams(device, trace);
       params.next = 'https://api.qishui.com';
       params.need_logo = 'false';
       params.need_short_url = 'false';
       params.is_new_login = '1';
+      const preflightCookie = mliQishuiJarHeader();
       const res = await mliGetText('https://api.qishui.com/passport/web/get_qrcode/?' + mliQsEncode(params), {
         Accept: 'application/json, text/javascript',
         'User-Agent': MLI_QS_WEB_UA,
         'x-tt-passport-verify-portrait': portrait,
         'x-tt-passport-trace-id': trace,
+        ...(preflightCookie ? { Cookie: preflightCookie } : {}),
       }, 15000);
+      mliQishuiHarvest(res);
       const rawBody = String((res && res.body) || '');
       if (/^\s*<html|\s*<!doctype/i.test(rawBody)) {
         // 服务端回退到了网页错误页：插件内拿不到会话，直接引导 Cookie 通道
@@ -1966,8 +2034,8 @@ module.exports = defineMelunePlugin({
         '&os=Windows&computer_name=' + encodeURIComponent('mielune');
       let qrImage = data.qrcode || '';
       if (!qrImage) {
-        // 无位图时按 token 拼官方扫码跳转链接，再用离线二维码编码
-        qrImage = mliQrSvgDataUri(scanUrl, 2);
+        // 无位图时按 token 拼官方扫码跳转链接，再用离线真位图编码（GIF，面板与相册均可解码）
+        qrImage = mliQrBitmapDataUri(scanUrl, 2);
       } else if (/^https?:\/\//i.test(qrImage)) {
         // 位图是外链时，经原生通道回拉成 data URI，避免宿主图块直接加载外链失败进错误页
         try {
@@ -1980,8 +2048,8 @@ module.exports = defineMelunePlugin({
           });
           if (imgRes && imgRes.body) qrImage = 'data:image/png;base64,' + imgRes.body;
         } catch (err) {
-          // 回拉失败则退回离线编码扫码链接
-          qrImage = mliQrSvgDataUri(scanUrl, 2);
+          // 回拉失败则退回离线真位图编码扫码链接
+          qrImage = mliQrBitmapDataUri(scanUrl, 2);
         }
       } else if (!/^data:/.test(qrImage)) {
         qrImage = 'data:image/png;base64,' + qrImage;
@@ -1991,6 +2059,7 @@ module.exports = defineMelunePlugin({
         platform: 'qishui',
         key: data.token,
         qrImage,
+        qrText: scanUrl,
         scanUrl,
         status: 'waiting',
         tip: '用抖音 App 扫一扫（已登录汽水/抖音的账号），扫完在手机上点确认',
@@ -2009,6 +2078,14 @@ module.exports = defineMelunePlugin({
         'need_logo=false&need_short_url=false&is_frontier=true&is_new_login=1' +
         '&next=' + encodeURIComponent('https://api.qishui.com') +
         '&token=' + encodeURIComponent(session.key);
+      // 合并建码会话 Cookie 与共享安全 Cookie 罐
+      const checkCookieMap = {};
+      String(session.cookie || '').split(';').forEach((part) => {
+        const i = part.indexOf('=');
+        if (i > 0) checkCookieMap[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      });
+      Object.keys(qishuiJar).forEach((k) => { checkCookieMap[k] = qishuiJar[k]; });
+      const checkCookie = Object.keys(checkCookieMap).map((k) => k + '=' + checkCookieMap[k]).join('; ');
       const res = await mliHttp({
         method: 'POST',
         url: 'https://api.qishui.com/passport/web/check_qrconnect/?' + mliQsEncode(params),
@@ -2019,11 +2096,12 @@ module.exports = defineMelunePlugin({
           'x-ss-stub': mliMd5(body).toUpperCase(),
           'x-tt-passport-verify-portrait': session.portrait || '',
           'x-tt-passport-trace-id': trace,
-          ...(session.cookie ? { Cookie: session.cookie } : {}),
+          ...(checkCookie ? { Cookie: checkCookie } : {}),
         },
         body,
         readTimeoutMs: 15000,
       });
+      mliQishuiHarvest(res);
       const json = mliParseJson(res.body) || {};
       const data = json.data || {};
       const status = String(data.status || '').toLowerCase();
@@ -2031,16 +2109,14 @@ module.exports = defineMelunePlugin({
 
       const jar = mliResponseCookies(res);
       const all = {};
-      String(session.cookie || '').split(';').forEach((part) => {
-        const i = part.indexOf('=');
-        if (i > 0) all[part.slice(0, i).trim()] = part.slice(i + 1).trim();
-      });
-      Object.keys(jar).forEach((k) => {
-        all[k] = jar[k];
-      });
+      Object.keys(checkCookieMap).forEach((k) => { all[k] = checkCookieMap[k]; });
+      Object.keys(jar).forEach((k) => { all[k] = jar[k]; });
 
       if (errCode === 2046) {
-        return { state: 'error', tip: '汽水要求二次安全验证，请改用 Cookie 方式登录' };
+        return { state: 'error', tip: '汽水要求二次安全验证（需官方安全组件），插件内无法完成，请改用 Cookie 方式登录' };
+      }
+      if (errCode === 7) {
+        return { state: 'error', tip: '汽水风控限流（错误码 7）：请等待 10 分钟以上再刷新二维码，或改用 Cookie 粘贴登录' };
       }
       if (errCode === 2 || /expire|invalid/.test(status)) {
         return { state: 'expired', tip: '汽水二维码已过期，点「换一张」重新生成' };
@@ -4152,7 +4228,7 @@ function mliQrBadge(status) {
             ctx.ui.toast('二维码还没生成，请先点「生成登录二维码」');
             return;
           }
-          const saved = await mliSaveQrImage(dataUri, `${platform}-login-qr.png`);
+          const saved = await mliSaveQrImage(dataUri, `${platform}-login-qr.png`, (qrSession && qrSession.qrText) || '');
           if (saved.ok) {
             ctx.ui.toast(saved.path ? `二维码已保存到：${saved.path}` : '二维码已保存到本机相册 / 图片目录', 3600);
             return;
