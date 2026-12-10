@@ -126,9 +126,9 @@ const STORAGE_KEY = 'lastGenre';
 const STORAGE_ROUND = 'round.v1';
 const STORAGE_RECENT = 'recent.v1';
 
-const POOL_TARGET = 120; // 一次入队的曲目上限（够听很久，又不至于把队列页撑爆）
+const POOL_TARGET = 120; // 一轮入队 120 首；播完自动再补 120 首，无限叠加
 const POOL_CACHE_MS = 10 * 60 * 1000;
-const RECENT_CAP = 400;
+const PERSIST_CAP = 5000; // 本机留存的已推曲目上限；内存会话内不裁剪，保证同轮/跨轮都不重复
 const PAGE_SIZE = 30;
 const PAGES_PER_KW = 3;
 const CONCURRENCY = 5;
@@ -299,6 +299,11 @@ module.exports = defineMelunePlugin({
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // genreId -> { at, items }
     let recentHashes = new Set();
+    let recentTexts = new Set(); // 标题|歌手 复合键：hash / id 缺失或同源换号时也能去重
+
+    function pushedTextKey(song) {
+      return `${String(song.title || '').trim().toLowerCase()}|${String(song.artist || '').trim().toLowerCase()}`;
+    }
 
     // 定时器一律先清后建：热重载 / 重复 setup 不会叠加
     if (moduleTickTimer) {
@@ -332,7 +337,12 @@ module.exports = defineMelunePlugin({
     }
     try {
       const savedRecent = await ctx.storage.get(STORAGE_RECENT, null);
-      if (Array.isArray(savedRecent)) recentHashes = new Set(savedRecent.map(String));
+      if (Array.isArray(savedRecent)) {
+        recentHashes = new Set(savedRecent.map(String));
+      } else if (savedRecent && typeof savedRecent === 'object') {
+        if (Array.isArray(savedRecent.h)) recentHashes = new Set(savedRecent.h.map(String));
+        if (Array.isArray(savedRecent.t)) recentTexts = new Set(savedRecent.t.map(String));
+      }
     } catch (err) {
       // 忽略
     }
@@ -359,13 +369,17 @@ module.exports = defineMelunePlugin({
 
     async function rememberPushed(songs) {
       songs.forEach((s) => {
-        if (s && s.hash) recentHashes.add(String(s.hash));
+        if (!s) return;
+        const key = String(s.hash || s.id || '');
+        if (key) recentHashes.add(key);
+        const textKey = pushedTextKey(s);
+        if (textKey !== '|') recentTexts.add(textKey);
       });
-      const arr = [...recentHashes];
-      if (arr.length > RECENT_CAP) arr.splice(0, arr.length - RECENT_CAP);
-      recentHashes = new Set(arr);
+      // 会话内存不裁剪；仅落盘时按上限裁剪旧条目，避免本机存储无限膨胀
+      const hArr = [...recentHashes].slice(-PERSIST_CAP);
+      const tArr = [...recentTexts].slice(-PERSIST_CAP);
       try {
-        await ctx.storage.set(STORAGE_RECENT, arr);
+        await ctx.storage.set(STORAGE_RECENT, { h: hArr, t: tArr });
       } catch (err) {
         // 忽略
       }
@@ -461,9 +475,10 @@ module.exports = defineMelunePlugin({
         return out;
       });
 
-      // 先排掉最近推过的歌，让「换一批」真的换；池子太小再允许重复
-      const fresh = buckets.map((b) => b.filter((s) => !recentHashes.has(String(s.hash || s.id))));
-      const use = fresh.reduce((n, b) => n + b.length, 0) >= 40 ? fresh : buckets;
+      // 永久去重：已推过的歌（hash/id 或标题+歌手）不再入池；仅当全部候选都被排空时才回退原始桶
+      const isFresh = (s) => !recentHashes.has(String(s.hash || s.id)) && !recentTexts.has(pushedTextKey(s));
+      const fresh = buckets.map((b) => b.filter(isFresh));
+      const use = fresh.reduce((n, b) => n + b.length, 0) === 0 ? buckets : fresh;
 
       // 加权轮流取：新鲜层 2 : 主关键词 3 : 备关键词 2
       const weights = [2, 3, 2];

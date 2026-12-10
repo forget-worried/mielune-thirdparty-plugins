@@ -687,8 +687,8 @@ function mliWeapiEncrypt(payload) {
 }
 
 // ---- QQ 扫码 token ----
-function mliHash33(text) {
-  let e = 0;
+function mliHash33(text, seed) {
+  let e = seed || 0;
   for (let i = 0; i < text.length; i += 1) e += (e << 5) + text.charCodeAt(i);
   return 2147483647 & e;
 }
@@ -1068,23 +1068,7 @@ module.exports = defineMelunePlugin({
     }
 
     async function mliQqQrCreate() {
-      // 先向 xlogin 取 pt_login_sig：扫码轮询必须带上，否则手机确认后回调不识别会话
-      const xloginUrl =
-        'https://xui.ptlogin2.qq.com/cgi-bin/xlogin?which=Login&display=pc&response_type=code&client_id=100497308&redirect_uri=' +
-        encodeURIComponent('https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/') +
-        '&state=state&scope=all';
-      const jar = {};
-      try {
-        const xRes = await mliHttp({
-          method: 'GET',
-          url: xloginUrl,
-          headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' },
-          readTimeoutMs: 12000,
-        });
-        Object.assign(jar, mliResponseCookies(xRes));
-      } catch (err) {
-        // 忽略：后续轮询仍可只用 qrsig 会话
-      }
+      // 对齐官方 H5 / 主流开源实现：ptqrshow 仅下发 qrsig 会话 cookie，轮询只带 qrsig
       const url =
         'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' +
         Math.random() +
@@ -1099,15 +1083,12 @@ module.exports = defineMelunePlugin({
         responseType: 'base64',
         readTimeoutMs: 12000,
       });
-      Object.assign(jar, mliResponseCookies(res));
+      const jar = mliResponseCookies(res);
       if (!jar.qrsig) throw new Error('QQ 二维码获取失败，请重试');
       if (!res.body) throw new Error('QQ 二维码为空，请重试');
-      const ptCookies = Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
       return {
         platform: 'qq',
         qrsig: jar.qrsig,
-        ptLoginSig: jar.pt_login_sig || '',
-        ptCookies,
         qrImage: mliNormalizeImageDataUri('data:image/png;base64,' + res.body),
         status: 'waiting',
         tip: '用手机 QQ 扫一扫（截图后也可在 QQ 扫一扫相册里选）',
@@ -1116,7 +1097,6 @@ module.exports = defineMelunePlugin({
 
     async function mliQqQrCheck(session) {
       const token = mliHash33(session.qrsig);
-      const sig = session.ptLoginSig || '';
       const url =
         'https://ssl.ptlogin2.qq.com/ptqrlogin?u1=' +
         encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump') +
@@ -1124,47 +1104,108 @@ module.exports = defineMelunePlugin({
         token +
         '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=0-0-' +
         Date.now() +
-        '&js_ver=20102616&js_type=1&login_sig=' +
-        encodeURIComponent(sig) +
-        '&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
-      const cookieHeader = session.ptCookies ||
-        ('qrsig=' + session.qrsig + (sig ? '; pt_login_sig=' + sig : ''));
+        '&js_ver=20102616&js_type=1&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
       const res = await mliGetText(url, {
         'User-Agent': DESKTOP_UA,
         Referer: 'https://xui.ptlogin2.qq.com/',
-        Cookie: cookieHeader,
-      });
+        Cookie: 'qrsig=' + session.qrsig,
+      }, 15000);
       const m = String(res.body || '').match(/ptuiCB\('(\d+)','\d+','([^']*)','\d+','([^']*)'/);
       if (!m) return { state: 'waiting', tip: '等待手机扫码' };
       const code = m[1];
+      const sigx = (m[2].match(/(?:\?|&)ptsigx=([^&]+)/) || [])[1] || '';
+      const uin = (m[2].match(/(?:\?|&)uin=([^&]+)/) || [])[1] || '';
       const tipText = m[3] || '';
       if (code === '66') return { state: 'waiting', tip: '二维码未失效，等待扫码' };
       if (code === '67') return { state: 'scanned', tip: '已扫码，请在手机上确认登录' };
       if (code === '65') return { state: 'expired', tip: '二维码已失效，点「换一张」重新生成' };
       if (code === '68') return { state: 'error', tip: '已取消登录' };
       if (code === '0') {
-        const loginUrl = m[2];
-        const cookies = await mliQqExchange(loginUrl, session.ptCookies || '');
+        if (!sigx || !uin) return { state: 'error', tip: 'QQ 授权成功但回调参数不全，请改用 Cookie 粘贴' };
+        const cookies = await mliQqExchange(uin, sigx);
         if (!cookies) return { state: 'error', tip: 'QQ 授权成功但换取凭证失败，请改用 Cookie 粘贴' };
         return { state: 'success', cookie: cookies };
       }
       return { state: 'waiting', tip: tipText || '等待手机扫码' };
     }
 
-    async function mliQqExchange(loginUrl, ptCookies) {
-      if (!loginUrl) return '';
-      let code = '';
+    // 扫码确认后的三段换取链路（对齐官方 H5 / 开源 QQMusicApi）：
+    // 1) check_sig 换 p_skey；2) graph.qq.com/authorize 取授权 code；3) LoginServer QQLogin 落凭证
+    async function mliQqExchange(uin, sigx) {
+      const sigUrl = 'https://ssl.ptlogin2.graph.qq.com/check_sig?' + mliQsEncode({
+        uin,
+        pttype: '1',
+        service: 'ptqrlogin',
+        nodirect: '0',
+        ptsigx: sigx,
+        s_url: 'https://graph.qq.com/oauth2.0/login_jump',
+        ptlang: '2052',
+        ptredirect: '100',
+        aid: '716027609',
+        daid: '383',
+        j_later: '0',
+        low_login_hour: '0',
+        regmaster: '0',
+        pt_login_type: '3',
+        pt_aid: '0',
+        pt_aaid: '16',
+        pt_light: '0',
+        pt_3rd_aid: '100497308',
+      });
+      let sigRes;
       try {
-        const page = await mliGetText(loginUrl, {
-          'User-Agent': DESKTOP_UA,
-          Referer: 'https://graph.qq.com/',
-          Cookie: ptCookies || '',
+        sigRes = await mliHttp({
+          method: 'GET',
+          url: sigUrl,
+          headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' },
+          followRedirects: false,
+          readTimeoutMs: 15000,
         });
-        const text = String((page && page.body) || '');
-        const m = text.match(/[?&]code=([A-Za-z0-9]+)/) || text.match(/name="code"\s+value="([^"]+)"/);
-        if (m) code = m[1];
       } catch (err) {
-        code = '';
+        return '';
+      }
+      const sigJar = mliResponseCookies(sigRes);
+      const pSkey = sigJar.p_skey || sigJar.qqmusic_key || '';
+      if (!pSkey) return '';
+      const sigCookieHeader = Object.keys(sigJar).map((k) => k + '=' + sigJar[k]).join('; ');
+      const authBody = mliQsEncode({
+        response_type: 'code',
+        client_id: '100497308',
+        redirect_uri: 'https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/',
+        scope: 'get_user_info,get_app_friends',
+        state: 'state',
+        switch: '',
+        from_ptlogin: '1',
+        src: '1',
+        update_auth: '1',
+        openapi: '1010_1030',
+        g_tk: String(mliHash33(pSkey, 5381)),
+        auth_time: String(Date.now()),
+        ui: mliRandUuid(),
+      });
+      let authRes;
+      try {
+        authRes = await mliHttp({
+          method: 'POST',
+          url: 'https://graph.qq.com/oauth2.0/authorize',
+          headers: {
+            'User-Agent': DESKTOP_UA,
+            Referer: 'https://y.qq.com/',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Cookie: sigCookieHeader,
+          },
+          body: authBody,
+          followRedirects: false,
+          readTimeoutMs: 15000,
+        });
+      } catch (err) {
+        return '';
+      }
+      const loc = String((authRes.headers && (authRes.headers.location || authRes.headers.Location)) || '');
+      let code = (loc.match(/[?&]code=([A-Za-z0-9]+)/) || [])[1] || '';
+      if (!code) {
+        const bodyMatch = String(authRes.body || '').match(/name="code"\s+value="([^"]+)"/);
+        if (bodyMatch) code = bodyMatch[1];
       }
       if (!code) return '';
       try {
@@ -1175,7 +1216,7 @@ module.exports = defineMelunePlugin({
             'Content-Type': 'application/json',
             Referer: 'https://y.qq.com/',
             'User-Agent': DESKTOP_UA,
-            Cookie: ptCookies || '',
+            Cookie: sigCookieHeader,
           },
           body: JSON.stringify({
             comm: { g_tk: 5381, platform: 'yqq.json', ct: 24, cv: 0 },
@@ -1187,9 +1228,9 @@ module.exports = defineMelunePlugin({
         const json = mliParseJson(res.body) || {};
         const data = (json.req_1 && json.req_1.data) || {};
         const key = jar.qm_keyst || jar.qqmusic_key || jar.p_skey || data.musickey || '';
-        const uin = jar.uin || jar.p_uin || data.musicid || '';
-        if (!key || !uin) return '';
-        return 'uin=' + String(uin).replace(/^o/, '') + '; qm_keyst=' + key;
+        const uinOut = jar.uin || jar.p_uin || data.musicid || '';
+        if (!key || !uinOut) return '';
+        return 'uin=' + String(uinOut).replace(/^o/, '') + '; qm_keyst=' + key;
       } catch (err) {
         return '';
       }
@@ -1659,7 +1700,10 @@ module.exports = defineMelunePlugin({
         }
         if (code !== '0') throw new Error(msg || 'QQ 登录失败，请改用扫码登录');
 
-        const cookies = await mliQqExchange(cb[2]);
+        const sigUin = (cb[2].match(/(?:\?|&)uin=([^&]+)/) || [])[1] || '';
+        const sigX = (cb[2].match(/(?:\?|&)ptsigx=([^&]+)/) || [])[1] || '';
+        if (!sigUin || !sigX) throw new Error('QQ 登录成功但回调参数不全，请改用 Cookie 粘贴');
+        const cookies = await mliQqExchange(sigUin, sigX);
         if (!cookies) throw new Error('QQ 登录成功但换取音乐凭证失败，请改用 Cookie 粘贴');
         loginPassword = '';
         qqCaptchaImage = '';
@@ -1792,7 +1836,7 @@ module.exports = defineMelunePlugin({
 
     // ============ 汽水音乐：抖音账号扫码登录（passport get_qrcode） ============
     const MLI_QISHUI_AID = '386088';
-    const MLI_QS_WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
+    const MLI_QS_WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) SodaMusic/3.2.1 Chrome/136.0.7103.59 Electron/36.4.0 Safari/537.36';
     let qishuiDevice = null;
 
     function mliRandDigits(n) {
@@ -1879,8 +1923,8 @@ module.exports = defineMelunePlugin({
         install_id: device.install_id,
         did: device.device_id,
         iid: device.install_id,
-        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的标准 base64（88 字符 + "==" 填充）
-        msToken: mliBytesToBase64(mliRandBytes(66)),
+        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的 hex（前 88 字符 + "==" 填充）
+        msToken: mliBytesToHex(mliRandBytes(66)).slice(0, 88) + '==',
       };
     }
 
@@ -1899,6 +1943,7 @@ module.exports = defineMelunePlugin({
       params.next = 'https://api.qishui.com';
       params.need_logo = 'false';
       params.need_short_url = 'false';
+      params.is_new_login = '1';
       const res = await mliGetText('https://api.qishui.com/passport/web/get_qrcode/?' + mliQsEncode(params), {
         Accept: 'application/json, text/javascript',
         'User-Agent': MLI_QS_WEB_UA,
