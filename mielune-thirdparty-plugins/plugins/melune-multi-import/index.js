@@ -1,5 +1,7 @@
-// melune-multi-import v1.1.6 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// melune-multi-import v1.1.7 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
 // 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
+// v1.1.7：QQ 扫码会话全量 Cookie 贯穿建码 / 轮询 / 换票；网易云会话 Cookie 持久化并补 noCheckToken
+//         与响应体凭证兜底；汽水 msToken 改为 66 字节标准 base64，会话标识键全程贯穿。
 // v1.1.6：二维码保存接入桌面 Tauri / 安卓 Capacitor 原生落盘桥；汽水建码会话参数对齐参考实现、
 //         http 位图回拉为 data URI；QQ 风控拦截时面板内明确指引并自动切到扫码 / Cookie 通道。
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
@@ -981,16 +983,23 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    const neteaseJar = {};
+
     async function neteaseWeapi(path, payload) {
       const enc = mliWeapiEncrypt(Object.assign({ csrf_token: '' }, payload));
       const body = 'params=' + encodeURIComponent(enc.params) + '&encSecKey=' + encodeURIComponent(enc.encSecKey);
+      const cookieHeader = Object.keys(neteaseJar).map((k) => k + '=' + neteaseJar[k]).join('; ');
       const res = await mliHttp({
         method: 'POST',
         url: 'https://music.163.com/weapi/' + path + '?csrf_token=',
-        headers: Object.assign({}, NET_EASE_HDR, { 'Content-Type': 'application/x-www-form-urlencoded' }),
+        headers: Object.assign({}, NET_EASE_HDR, {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        }),
         body,
         readTimeoutMs: 15000,
       });
+      Object.assign(neteaseJar, mliResponseCookies(res));
       return { json: mliParseJson(res.body), res };
     }
 
@@ -1035,7 +1044,7 @@ module.exports = defineMelunePlugin({
     }
 
     async function mliNeteaseQrCheck(session) {
-      const { json, res } = await neteaseWeapi('login/qrcode/client/login', { key: session.key, type: 1 });
+      const { json, res } = await neteaseWeapi('login/qrcode/client/login', { key: session.key, type: 1, noCheckToken: true });
       const body = json || {};
       const code = Number(body.code);
       if (code === 800) return { state: 'expired', tip: '二维码已过期，点「换一张」重新生成' };
@@ -1043,7 +1052,14 @@ module.exports = defineMelunePlugin({
       if (code === 802) return { state: 'scanned', tip: '已扫码，请在手机上点「确认登录」' };
       if (code === 803) {
         const jar = mliResponseCookies(res);
-        const musicU = jar.MUSIC_U || jar.MUSIC_A || '';
+        let musicU = jar.MUSIC_U || jar.MUSIC_A || '';
+        // Set-Cookie 缺标识时，从响应体 cookie / MUSIC_U 字段兜底提取
+        if (!musicU) {
+          const bodyCookie = String(body.cookie || '');
+          const m = bodyCookie.match(/MUSIC_U=([^;]+)/) || bodyCookie.match(/MUSIC_A=([^;]+)/);
+          if (m) musicU = m[1];
+          else if (body.MUSIC_U) musicU = body.MUSIC_U;
+        }
         if (!musicU) return { state: 'error', tip: '已确认登录但未取到凭证，请改用手机号登录' };
         return { state: 'success', cookie: 'MUSIC_U=' + musicU };
       }
@@ -1057,7 +1073,7 @@ module.exports = defineMelunePlugin({
         'https://xui.ptlogin2.qq.com/cgi-bin/xlogin?which=Login&display=pc&response_type=code&client_id=100497308&redirect_uri=' +
         encodeURIComponent('https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/') +
         '&state=state&scope=all';
-      let ptLoginSig = '';
+      const jar = {};
       try {
         const xRes = await mliHttp({
           method: 'GET',
@@ -1065,9 +1081,9 @@ module.exports = defineMelunePlugin({
           headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' },
           readTimeoutMs: 12000,
         });
-        ptLoginSig = mliResponseCookies(xRes).pt_login_sig || '';
+        Object.assign(jar, mliResponseCookies(xRes));
       } catch (err) {
-        ptLoginSig = '';
+        // 忽略：后续轮询仍可只用 qrsig 会话
       }
       const url =
         'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' +
@@ -1083,13 +1099,15 @@ module.exports = defineMelunePlugin({
         responseType: 'base64',
         readTimeoutMs: 12000,
       });
-      const jar = mliResponseCookies(res);
+      Object.assign(jar, mliResponseCookies(res));
       if (!jar.qrsig) throw new Error('QQ 二维码获取失败，请重试');
       if (!res.body) throw new Error('QQ 二维码为空，请重试');
+      const ptCookies = Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
       return {
         platform: 'qq',
         qrsig: jar.qrsig,
-        ptLoginSig,
+        ptLoginSig: jar.pt_login_sig || '',
+        ptCookies,
         qrImage: mliNormalizeImageDataUri('data:image/png;base64,' + res.body),
         status: 'waiting',
         tip: '用手机 QQ 扫一扫（截图后也可在 QQ 扫一扫相册里选）',
@@ -1109,7 +1127,8 @@ module.exports = defineMelunePlugin({
         '&js_ver=20102616&js_type=1&login_sig=' +
         encodeURIComponent(sig) +
         '&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
-      const cookieHeader = 'qrsig=' + session.qrsig + (sig ? '; pt_login_sig=' + sig : '');
+      const cookieHeader = session.ptCookies ||
+        ('qrsig=' + session.qrsig + (sig ? '; pt_login_sig=' + sig : ''));
       const res = await mliGetText(url, {
         'User-Agent': DESKTOP_UA,
         Referer: 'https://xui.ptlogin2.qq.com/',
@@ -1125,20 +1144,21 @@ module.exports = defineMelunePlugin({
       if (code === '68') return { state: 'error', tip: '已取消登录' };
       if (code === '0') {
         const loginUrl = m[2];
-        const cookies = await mliQqExchange(loginUrl);
+        const cookies = await mliQqExchange(loginUrl, session.ptCookies || '');
         if (!cookies) return { state: 'error', tip: 'QQ 授权成功但换取凭证失败，请改用 Cookie 粘贴' };
         return { state: 'success', cookie: cookies };
       }
       return { state: 'waiting', tip: tipText || '等待手机扫码' };
     }
 
-    async function mliQqExchange(loginUrl) {
+    async function mliQqExchange(loginUrl, ptCookies) {
       if (!loginUrl) return '';
       let code = '';
       try {
         const page = await mliGetText(loginUrl, {
           'User-Agent': DESKTOP_UA,
           Referer: 'https://graph.qq.com/',
+          Cookie: ptCookies || '',
         });
         const text = String((page && page.body) || '');
         const m = text.match(/[?&]code=([A-Za-z0-9]+)/) || text.match(/name="code"\s+value="([^"]+)"/);
@@ -1155,6 +1175,7 @@ module.exports = defineMelunePlugin({
             'Content-Type': 'application/json',
             Referer: 'https://y.qq.com/',
             'User-Agent': DESKTOP_UA,
+            Cookie: ptCookies || '',
           },
           body: JSON.stringify({
             comm: { g_tk: 5381, platform: 'yqq.json', ct: 24, cv: 0 },
@@ -1858,8 +1879,8 @@ module.exports = defineMelunePlugin({
         install_id: device.install_id,
         did: device.device_id,
         iid: device.install_id,
-        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的十六进制（132 字符），不做 base64 改写
-        msToken: mliRandHex(66),
+        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的标准 base64（88 字符 + "==" 填充）
+        msToken: mliBytesToBase64(mliRandBytes(66)),
       };
     }
 
