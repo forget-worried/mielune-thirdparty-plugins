@@ -1,0 +1,31 @@
+name: sync-pkg
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download package
+        run: curl -L --retry 3 -o pkg.zip "https://aka.doubaocdn.com/s/2rbN8pD6zV"
+      - name: Sync source / mirror / bundle
+        run: |
+          set -e
+          rm -rf _stage && mkdir _stage
+          unzip -q pkg.zip -d _stage
+          rm -rf mielune-thirdparty-plugins
+          cp -r _stage/mielune-thirdparty-plugins mielune-thirdparty-plugins
+          mkdir -p _bundle
+          rm -rf _bundle/mielune-thirdparty-plugins
+          cp -r _stage/_bundle/mielune-thirdparty-plugins _bundle/mielune-thirdparty-plugins
+          cp _stage/bundle.zip bundle.zip
+      - name: Commit
+        run: |
+          git config user.name "忘忧"
+          git config user.email "forget-worried@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "chore: sync multi-import v1.1.10 bundle"
+          git push
