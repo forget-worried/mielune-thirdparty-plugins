@@ -2,7 +2,7 @@
   "protocol": "melune-ext/v1",
   "id": "melune-multi-import",
   "name": "全源导入",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "author": "忘忧（匹配引擎改编自 xhd2005/melune-plugins，MIT；二维码 qrcode-generator，MIT，Kazuhiko Arase）",
   "license": "MIT",
   "category": "utility",
@@ -11,7 +11,7 @@
   "tagline": "手机号 / 扫码直登 · 通用歌单导入",
   "description": "内置登录中心：网易云支持手机号 + 密码、短信验证码、扫码；QQ 音乐支持手机号 + QQ 密码（图形验证码在面板放大显示）与扫码授权；汽水音乐支持手机号 + 短信验证码（默认通道）与抖音扫码。各平台手机号分别独立保存、互不互通。登录后自动列出账号全部歌单（含私人歌单、我喜欢）。凭证只存插件隔离沙箱，密码只在本地做一次摘要后直发官方接口，不经过任何第三方服务器。酷狗直接用弥音里已登录的账号哈希级无损直拷；其余歌单用「通用歌单导入」——粘贴任意平台的歌单链接、纯数字歌单 ID 自动识别整单取数，也可按「歌名 - 歌手」纯文本清单匹配本机曲库。请求由本机直连各平台官方域名，4 路并发匹配 + 断点续传 + 超限自动分卷。",
   "entry": "index.js",
-  "sha256": "36059ec397015c14eeb710c4b2ca452c9ae26d9917679e2141613cf646feb9ff",
+  "sha256": "f1030579b2374a643962bfbba1dbebb402e28cc176b0aae18bca2c697d9d9fa3",
   "minAppVersion": "2.6.2",
   "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/plugins/melune-multi-import",
   "permissions": [
