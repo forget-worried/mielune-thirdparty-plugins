@@ -1,6 +1,7 @@
-// melune-multi-import v1.1.5 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// melune-multi-import v1.1.6 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
 // 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
-// v1.1.5：汽水扫码恢复完整会话参数与多会话标识键；QQ 图形验证码二段复用会话、不再重复 check 丢态。
+// v1.1.6：二维码保存接入桌面 Tauri / 安卓 Capacitor 原生落盘桥；汽水建码会话参数对齐参考实现、
+//         http 位图回拉为 data URI；QQ 风控拦截时面板内明确指引并自动切到扫码 / Cookie 通道。
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
 //   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com
@@ -898,6 +899,45 @@ module.exports = defineMelunePlugin({
       return Boolean(ctx.http && typeof ctx.http.request === 'function');
     }
 
+    // 把二维码位图保存到本机相册 / 图片目录。ctx 白名单未暴露图片落盘时，
+    // 依次尝试桌面 Tauri 内部命令与安卓 Capacitor 插件；都不可用则返回 false 由上层复制链接。
+    async function mliSaveQrImage(dataUri, fileName) {
+      if (!dataUri) return { ok: false, reason: 'empty' };
+      const name = String(fileName || 'melune-login-qr.png');
+      // 1) 官方 ctx 桥（宿主未来开放即优先走这里）
+      const ctxBridges = [
+        ctx.ui && ctx.ui.saveImageToGallery,
+        ctx.ui && ctx.ui.saveImage,
+        ctx.ui && ctx.ui.savePhoto,
+        ctx.ui && ctx.ui.saveQRCode,
+        ctx.media && ctx.media.saveImage,
+      ].filter((f) => typeof f === 'function');
+      for (const bridge of ctxBridges) {
+        try {
+          const r = await bridge(dataUri, name);
+          if (!r || r.saved !== false) return { ok: true, via: 'ctx' };
+        } catch (err) { /* 继续尝试下一条通道 */ }
+      }
+      // 2) 桌面 Tauri：内部命令 echo_sys_save_image 落盘到 图片/MELUNE
+      // 3) 安卓 Capacitor：EchoSystem.saveImageToGallery 写入相册
+      try {
+        if (typeof window !== 'undefined' && window) {
+          const internals = window.__TAURI_INTERNALS__;
+          if (internals && typeof internals.invoke === 'function') {
+            const r = await internals.invoke('echo_sys_save_image', { base64Image: dataUri, fileName: name });
+            if (r && r.saved !== false) return { ok: true, via: 'tauri', path: r.path || '' };
+          }
+          const capPlugins = window.Capacitor && window.Capacitor.Plugins;
+          const echoSys = capPlugins && capPlugins.EchoSystem;
+          if (echoSys && typeof echoSys.saveImageToGallery === 'function') {
+            const r = await echoSys.saveImageToGallery({ base64Image: dataUri, fileName: name });
+            if (r && r.saved !== false) return { ok: true, via: 'capacitor' };
+          }
+        }
+      } catch (err) { /* 通道不可用 */ }
+      return { ok: false, reason: 'bridge-unavailable' };
+    }
+
     function mliCookiesToMap(lines) {
       const map = {};
       (lines || []).forEach((line) => {
@@ -1584,8 +1624,18 @@ module.exports = defineMelunePlugin({
           throw new Error('图形验证码错误或已过期，请点「换一张验证码」后重新填写');
         }
         if (code === '3') throw new Error('QQ 账号或密码不正确');
-        if (code === '4') throw new Error('腾讯风控拦截（页面过期），请改用扫码登录');
-        if (code === '7') throw new Error('腾讯风控拦截（参数校验未过），请改用扫码登录');
+        if (code === '4' || code === '7') {
+          // 腾讯 ptlogin2 风控：纯 HTTP 插件无法复现浏览器指纹 / JS ticket，直登被拦。
+          // 清掉验证码态，面板自动切到扫码，并在面板内持久说明可用通道。
+          qqCaptchaImage = '';
+          qqCaptchaKey = '';
+          qqCaptchaAnswer = '';
+          qqCaptchaVcode = '';
+          qqCaptchaCookie = '';
+          loginMethod = 'qr';
+          accountError = 'QQ 密码直登被腾讯风控拦截（需浏览器环境校验，插件无法复现）。请改用「扫码登录」扫授权二维码，或切到「Cookie 粘贴」把登录后的整串 Cookie 粘进来。';
+          throw new Error('腾讯风控拦截，已为你切到扫码登录');
+        }
         if (code !== '0') throw new Error(msg || 'QQ 登录失败，请改用扫码登录');
 
         const cookies = await mliQqExchange(cb[2]);
@@ -1753,6 +1803,13 @@ module.exports = defineMelunePlugin({
       return '00' + mliRandHex(16).slice(0, 30);
     }
 
+    function mliQishuiPortraitId() {
+      const h = mliRandHex(16);
+      // 参考实现格式：{8}-{4}-{4}-{4}-{11}.login
+      return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' +
+        h.slice(16, 20) + '-' + mliRandDigits(11) + '.login';
+    }
+
     async function mliQishuiDevice() {
       if (qishuiDevice && qishuiDevice.device_id) return qishuiDevice;
       try {
@@ -1764,7 +1821,11 @@ module.exports = defineMelunePlugin({
       } catch (err) {
         // 忽略
       }
-      qishuiDevice = { device_id: mliRandDigits(16), install_id: mliRandDigits(15) };
+      qishuiDevice = {
+        device_id: mliRandDigits(16),
+        install_id: mliRandDigits(15),
+        verify_portrait_id: mliQishuiPortraitId(),
+      };
       try {
         await ctx.storage.set('qishui.device.v1', qishuiDevice);
       } catch (err) {
@@ -1797,7 +1858,8 @@ module.exports = defineMelunePlugin({
         install_id: device.install_id,
         did: device.device_id,
         iid: device.install_id,
-        msToken: mliBase64Url(mliRandBytes(88)),
+        // 对齐纯 HTTP 参考实现：msToken 为 66 字节随机数的十六进制（132 字符），不做 base64 改写
+        msToken: mliRandHex(66),
       };
     }
 
@@ -1811,7 +1873,7 @@ module.exports = defineMelunePlugin({
       // 建码参数对齐纯 HTTP 参考实现：带设备号 / install_id / msToken / trace 与 portrait 头
       const device = await mliQishuiDevice();
       const trace = mliQishuiTrace();
-      const portrait = mliRandUuid() + '.login';
+      const portrait = device.verify_portrait_id || mliQishuiPortraitId();
       const params = mliQishuiParams(device, trace);
       params.next = 'https://api.qishui.com';
       params.need_logo = 'false';
@@ -1822,20 +1884,40 @@ module.exports = defineMelunePlugin({
         'x-tt-passport-verify-portrait': portrait,
         'x-tt-passport-trace-id': trace,
       }, 15000);
-      const json = mliParseJson(res.body) || {};
+      const rawBody = String((res && res.body) || '');
+      if (/^\s*<html|\s*<!doctype/i.test(rawBody)) {
+        // 服务端回退到了网页错误页：插件内拿不到会话，直接引导 Cookie 通道
+        throw new Error('汽水登录页面异常（需浏览器环境校验），请改用 Cookie 粘贴登录');
+      }
+      const json = mliParseJson(rawBody) || {};
       const data = json.data || {};
       if (!data.token || (!data.qrcode && !data.qrcode_index_url)) {
         throw new Error(data.description || '汽水二维码生成失败，请稍后重试');
       }
       const jar = mliResponseCookies(res);
+      const scanUrl =
+        'https://bff-pc.qishui.com/light/invoke/scan_login?token=' + encodeURIComponent(data.token) +
+        '&os=Windows&computer_name=' + encodeURIComponent('mielune');
       let qrImage = data.qrcode || '';
       if (!qrImage) {
         // 无位图时按 token 拼官方扫码跳转链接，再用离线二维码编码
-        const scanUrl =
-          'https://bff-pc.qishui.com/light/invoke/scan_login?token=' + encodeURIComponent(data.token) +
-          '&os=Windows&computer_name=' + encodeURIComponent('mielune');
         qrImage = mliQrSvgDataUri(scanUrl, 2);
-      } else if (!/^data:|^https?:\/\//.test(qrImage)) {
+      } else if (/^https?:\/\//i.test(qrImage)) {
+        // 位图是外链时，经原生通道回拉成 data URI，避免宿主图块直接加载外链失败进错误页
+        try {
+          const imgRes = await mliHttp({
+            method: 'GET',
+            url: qrImage,
+            headers: { 'User-Agent': MLI_QS_WEB_UA, Referer: 'https://api.qishui.com/' },
+            responseType: 'base64',
+            readTimeoutMs: 12000,
+          });
+          if (imgRes && imgRes.body) qrImage = 'data:image/png;base64,' + imgRes.body;
+        } catch (err) {
+          // 回拉失败则退回离线编码扫码链接
+          qrImage = mliQrSvgDataUri(scanUrl, 2);
+        }
+      } else if (!/^data:/.test(qrImage)) {
         qrImage = 'data:image/png;base64,' + qrImage;
       }
       qrImage = mliNormalizeImageDataUri(qrImage);
@@ -1843,6 +1925,7 @@ module.exports = defineMelunePlugin({
         platform: 'qishui',
         key: data.token,
         qrImage,
+        scanUrl,
         status: 'waiting',
         tip: '用抖音 App 扫一扫（已登录汽水/抖音的账号），扫完在手机上点确认',
         device,
@@ -4003,19 +4086,20 @@ function mliQrBadge(status) {
             ctx.ui.toast('二维码还没生成，请先点「生成登录二维码」');
             return;
           }
-          const saver = ctx.ui.saveImage || ctx.ui.savePhoto || ctx.ui.saveQRCode || ctx.ui.download || ctx.ui.share;
-          if (typeof saver === 'function') {
-            try {
-              await saver(dataUri);
-              ctx.ui.toast('二维码已保存，到对应 App 的扫一扫里选择相册识别');
-              return;
-            } catch (err) {
-              // 回退到复制
-            }
+          const saved = await mliSaveQrImage(dataUri, `${platform}-login-qr.png`);
+          if (saved.ok) {
+            ctx.ui.toast(saved.path ? `二维码已保存到：${saved.path}` : '二维码已保存到本机相册 / 图片目录', 3600);
+            return;
           }
-          // data URI 不能作为外部页面地址打开（会进 WebView 失败页），这里只复制不跳转
-          await ctx.ui.copy(dataUri);
-          ctx.ui.toast('二维码已复制，粘贴保存后到对应 App 扫一扫识别');
+          // 原生落盘桥不可用时：优先复制扫码链接（可在浏览器 / App 内打开识别），其次复制位图
+          const scanUrl = (qrSession && qrSession.scanUrl) || '';
+          if (scanUrl) {
+            await ctx.ui.copy(scanUrl);
+            ctx.ui.toast('本机暂不支持直接存图，已复制扫码链接；可粘贴到浏览器打开后扫码', 3600);
+          } else {
+            await ctx.ui.copy(dataUri);
+            ctx.ui.toast('本机暂不支持直接存图，已复制二维码位图，粘贴保存后再扫一扫识别', 3600);
+          }
           return;
         }
         if (action === 'copyLoginUrl') {
