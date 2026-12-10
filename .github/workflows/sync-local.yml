@@ -1,0 +1,27 @@
+name: sync-local-bundle
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download local bundle
+        run: |
+          curl -fsSL -o bundle.zip "https://aka.doubaocdn.com/s/4vuowrolHg"
+          mkdir -p _bundle
+          unzip -o -q bundle.zip -d _bundle
+      - name: Replace plugin source
+        run: |
+          rm -rf ./mielune-thirdparty-plugins
+          cp -r _bundle/mielune-thirdparty-plugins ./mielune-thirdparty-plugins
+      - name: Commit and push
+        run: |
+          git config user.name "forget-worried"
+          git config user.email "forget-worried@users.noreply.github.com"
+          git add -A
+          git commit -m "全源导入 v1.1.2：修复扫码二维码/图形验证码位图不显示" || echo "no changes"
+          git push
