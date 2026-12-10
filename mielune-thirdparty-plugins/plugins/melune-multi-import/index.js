@@ -1,7 +1,7 @@
-// melune-multi-import v1.1.1 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// melune-multi-import v1.1.2 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
 // 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
-// v1.1.1：修复扫码登录链路；QQ 登录补 pt_login_sig；网易云切 weapi 建码/校验；汽水二维码归一化放大；
-//         扫码卡片改为「保存二维码」；修复保存手机号被误判为已登录（号码草稿与有效凭证分离）；验证码框放大
+// v1.1.2：回归修复——扫码二维码 / 图形验证码位图不再包进 SVG 画布，按直接 data URI 直出；
+//         裸 base64 缺前缀自动补全；回归断言锁定不再把位图嵌进 SVG 内嵌位图标签。
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
 //   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com
