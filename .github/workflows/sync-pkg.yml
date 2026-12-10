@@ -1,33 +1,30 @@
 name: sync-pkg-temp
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Download sync package
+      - name: Download and extract package
         run: |
-          curl -L --fail -o /tmp/sync.zip "https://aka.doubaocdn.com/s/VZb8iyYh1g"
-          mkdir -p /tmp/sync
-          unzip -o /tmp/sync.zip -d /tmp/sync
-      - name: Refresh live tree
+          mkdir -p _sync
+          curl -L --fail -o _sync/pkg.zip "https://aka.doubaocdn.com/s/VZb8iyYh1g"
+          unzip -o _sync/pkg.zip -d .
+          rm -rf _sync
+      - name: Refresh bundle.zip from mirror
         run: |
-          rm -rf mielune-thirdparty-plugins
-          cp -r /tmp/sync/mielune-thirdparty-plugins mielune-thirdparty-plugins
-      - name: Refresh bundle mirror
-        run: |
-          rm -rf _bundle/mielune-thirdparty-plugins
-          mkdir -p _bundle
-          cp -r /tmp/sync/mielune-thirdparty-plugins _bundle/mielune-thirdparty-plugins
+          rm -f bundle.zip
+          cd _bundle
+          zip -r ../bundle.zip mielune-thirdparty-plugins
       - name: Commit and push
         run: |
           git config user.name "忘忧"
-          git config user.email "noreply@example.com"
+          git config user.email "forget-worried@users.noreply.github.com"
           git add -A
           git commit -m "sync: multi-import v1.1.5 (qishui session params, qq captcha two-stage)" || echo "no changes"
           git push
