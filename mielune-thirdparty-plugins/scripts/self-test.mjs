@@ -242,6 +242,11 @@ async function main() {
       const savedPrefs = JSON.parse(ctx.store.get('prefs.v1') || '{}');
       assert.strictEqual(savedPrefs.dedupeTracks, false, '全源导入：去重开关持久化到本机存储');
 
+      // 回归锁定：位图二维码 / 图形验证码必须是直接 data URI，不得再包进 SVG 画布
+      assert.ok(!code.includes('<image '), '全源导入：未把位图嵌进 SVG 内嵌位图标签（宿主不渲染）');
+      assert.ok(!/mliEnlargeDataUri/.test(code), '全源导入：旧的位图 SVG 放大 helper 已移除');
+      assert.ok(code.includes('mliNormalizeImageDataUri'), '全源导入：图片地址归一化 helper 在位');
+
       ok('全源导入：平台切换闭环 · 手机号独立保存 · 通用导入入口与偏好开关正常');
     }
   }

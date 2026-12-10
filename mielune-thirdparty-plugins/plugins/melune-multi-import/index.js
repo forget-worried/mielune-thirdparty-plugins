@@ -718,19 +718,13 @@ function mliQrSvgDataUri(text, quietZone) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
-// 把小尺寸二维码 / 验证码位图包进可拉伸的 SVG 画布，面板里按全宽放大显示
-function mliEnlargeDataUri(src, size) {
+// 归一化图片地址：裸 base64 补 data URI 前缀；已是 data URI / http 地址则原样返回。
+// 注意：宿主面板不渲染「SVG 画布内嵌位图标签」，所以不要把位图再包进 SVG 画布。
+function mliNormalizeImageDataUri(src) {
   if (!src || typeof src !== 'string') return '';
   let uri = src;
   if (!/^data:|^https?:\/\//.test(uri)) uri = 'data:image/png;base64,' + uri;
-  if (uri.startsWith('data:image/svg+xml')) return uri;
-  const s = size || 300;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${s} ${s}">` +
-    `<rect width="${s}" height="${s}" fill="#FFFFFF"/>` +
-    `<image href="${encodeURIComponent(uri)}" x="10" y="10" width="${s - 20}" height="${s - 20}" preserveAspectRatio="xMidYMid meet"/>` +
-    `</svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return uri;
 }
 
 // 供 teardown 释放二维码轮询定时器
@@ -1038,7 +1032,7 @@ module.exports = defineMelunePlugin({
         platform: 'qq',
         qrsig: jar.qrsig,
         ptLoginSig,
-        qrImage: mliEnlargeDataUri('data:image/png;base64,' + res.body, 280),
+        qrImage: mliNormalizeImageDataUri('data:image/png;base64,' + res.body),
         status: 'waiting',
         tip: '用手机 QQ 扫一扫（截图后也可在 QQ 扫一扫相册里选）',
       };
@@ -1494,7 +1488,7 @@ module.exports = defineMelunePlugin({
               readTimeoutMs: 12000,
             });
             if (!imgRes.body) throw new Error('图形验证码获取失败，请改用扫码登录');
-            qqCaptchaImage = mliEnlargeDataUri('data:image/jpeg;base64,' + imgRes.body, 260);
+            qqCaptchaImage = mliNormalizeImageDataUri('data:image/jpeg;base64,' + imgRes.body);
             qqCaptchaKey = vcodeFromCheck;
             qqCaptchaCookie = cookieStr;
             qqCaptchaAnswer = '';
@@ -1768,7 +1762,7 @@ module.exports = defineMelunePlugin({
       // 二维码字段可能是 data URI、http 图片地址或裸 base64，统一归一化后放大
       let qrImage = data.qrcode || '';
       if (qrImage && !/^data:|^https?:\/\//.test(qrImage)) qrImage = 'data:image/png;base64,' + qrImage;
-      if (qrImage) qrImage = mliEnlargeDataUri(qrImage, 280);
+      if (qrImage) qrImage = mliNormalizeImageDataUri(qrImage);
       return {
         platform: 'qishui',
         key: data.token,
