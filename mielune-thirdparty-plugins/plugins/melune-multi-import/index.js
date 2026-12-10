@@ -1,10 +1,9 @@
-// melune-multi-import v1.0.3 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
-// 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 酷我音乐 / 波点音乐 / 咪咕音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
-// v1.0.3：凭证智能解析（整串 Cookie / 裸值 / 带 Cookie: 前缀均可，自动识别平台并拆分字段）+ 手机免电脑登录引导
+// melune-multi-import v1.1.0 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
+// v1.1.0：移除酷我/波点/咪咕；手机号按平台独立保存互不互通；QQ 图形验证码放大；短信 60 秒倒计时；Cookie 一键登录拉取歌单
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
-//   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com /
-//   nplserver.kuwo.cn / h5app.kuwo.cn / app.c.nf.migu.cn
+//   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com
 // 登录凭证仅保存在本插件隔离沙箱 ext.data 内，绝不上传第三方。
 
 const STORAGE_PREFS_KEY = 'prefs.v1';
@@ -75,39 +74,6 @@ const PLATFORM_META = {
     phoneHint: '',
     linkPlaceholder: '粘贴酷狗歌单链接（www.kugou.com/songlist/gcid_… 或 /yy/special/single/….html）',
   },
-  kuwo: {
-    label: '酷我',
-    full: '酷我音乐',
-    mode: 'link',
-    tone: 'accent',
-    loginUrl: 'https://www.kuwo.cn/',
-    cookieFields: [],
-    cookieHint: '',
-    phoneHint: '',
-    linkPlaceholder: '粘贴酷我歌单链接（kuwo.cn/playlist_detail/…）或纯数字歌单 ID',
-  },
-  bodian: {
-    label: '波点',
-    full: '波点音乐',
-    mode: 'link',
-    tone: 'rose',
-    loginUrl: 'https://h5app.kuwo.cn/m/bodian/',
-    cookieFields: [],
-    cookieHint: '',
-    phoneHint: '',
-    linkPlaceholder: '粘贴波点音乐分享歌单链接（h5app.kuwo.cn/m/bodian/collection.html?playlistId=…）或歌单 ID',
-  },
-  migu: {
-    label: '咪咕',
-    full: '咪咕音乐',
-    mode: 'link',
-    tone: 'emerald',
-    loginUrl: 'https://music.migu.cn/',
-    cookieFields: [],
-    cookieHint: '',
-    phoneHint: '',
-    linkPlaceholder: '粘贴咪咕歌单链接（music.migu.cn/…playlist…id=…）或纯数字歌单 ID',
-  },
   universal: {
     label: '通用',
     full: '通用歌单导入',
@@ -120,7 +86,7 @@ const PLATFORM_META = {
     linkPlaceholder: '粘贴任意平台歌单链接 / 纯数字 ID，例如 music.163.com/playlist?id=…、y.qq.com/n/ryqq/playlist/…、kugou.com/songlist/…',
   },
 };
-const PLATFORM_ORDER = ['netease', 'qq', 'qishui', 'kugou', 'kuwo', 'bodian', 'migu', 'universal'];
+const PLATFORM_ORDER = ['netease', 'qq', 'qishui', 'kugou', 'universal'];
 
 // 各平台在插件内「真实可用」的登录通道。methods 只写实测能走通的，reason 写清不能走的原因。
 const LOGIN_CAPS = {
@@ -128,9 +94,6 @@ const LOGIN_CAPS = {
   qq: { methods: ['phone', 'qr'], reason: '' },
   kugou: { methods: [], reason: '酷狗不需要在插件里再登录一次：弥音里已登录的酷狗账号，插件可以直接读歌单并按哈希无损直拷；没登录的话去弥音里登录酷狗即可。' },
   qishui: { methods: ['phone', 'qr', 'cookie'], reason: '汽水音乐用抖音账号登录。手机上不方便自己扫自己的码，所以默认走「手机号 + 短信验证码」，也可以切换成扫码或 Cookie。' },
-  kuwo: { methods: [], reason: '酷我登录接口有两道门：web 接口要 reqId + secret 签名，H5 接口要它自家页面下发的 CSRF 令牌（第三方会话永远拿不到，实测一律返回 The request is illegal / CSRF Token Not Found）。所以酷我不做直登，粘歌单链接或 ID 一样能整单导入。' },
-  bodian: { methods: [], reason: '波点音乐用酷我账号体系，登录与风控和酷我完全一样，没有独立登录接口。它的分享链接里带 playlistId，粘链接就能整单导入。' },
-  migu: { methods: [], reason: '咪咕账号密码登录的加密链路能走通（RSA 公钥 + 加密口令，实测返回「帐号或密码错误」说明请求合法），但咪咕没有任何对外可用的「账号歌单」接口（v3 全路由 301 回首页、MIGUM 路由全部「路由请求不支持」），登录了也拿不到歌单。所以咪咕走歌单链接 / ID 导入。' },
   universal: { methods: [], reason: '通用导入不需要登录：粘链接、粘歌单 ID、或者贴「歌名 - 歌手」清单都能认。' },
 };
 
@@ -433,38 +396,6 @@ function extractLunaTrack(entity) {
     title,
     artist,
     durationSec: msToSec(track.duration || track.duration_ms),
-  };
-}
-
-function extractMiguTrack(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const title = String(raw.songName || raw.name || '').trim();
-  if (!title) return null;
-  const names = [];
-  const pushName = (n) => {
-    const s = String(n || '').trim();
-    if (s && !names.includes(s)) names.push(s);
-  };
-  for (const s of Array.isArray(raw.singers) ? raw.singers : []) pushName(s && s.name);
-  for (const s of Array.isArray(raw.singerList) ? raw.singerList : []) pushName(s && s.name);
-  if (!names.length && raw.singer) String(raw.singer).split('|').forEach(pushName);
-  return {
-    id: String(raw.contentId || raw.songId || raw.id || ''),
-    title,
-    artist: names.join(' / '),
-    durationSec: msToSec(raw.duration || raw.length),
-  };
-}
-
-function extractKuwoTrack(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const title = String(raw.name || raw.song_name || '').trim();
-  if (!title) return null;
-  return {
-    id: String(raw.id || ''),
-    title,
-    artist: String(raw.artist || raw.artist_name || '').trim(),
-    durationSec: msToSec(raw.duration),
   };
 }
 
@@ -1935,7 +1866,7 @@ function mliQrBadge(status) {
           {
             type: 'notice',
             tone: 'info',
-            text: '插件内登录只做实测能跑通的通道：网易云（手机号 / 密码 / 验证码 / 扫码）、QQ 音乐（手机号 + 密码 / 扫码）、汽水音乐（手机号 + 短信验证码 / 抖音扫码）、酷狗（直接读弥音里已登录的账号）。酷我、波点受平台 CSRF 令牌 + 请求签名双重限制，咪咕没有账号歌单接口，这三家硬做会变成「点了没反应」，所以统一用「通用导入」粘链接 / ID，一样整单迁移。',
+            text: '插件内登录只做实测能跑通的通道：网易云（手机号 / 密码 / 验证码 / 扫码）、QQ 音乐（手机号 + 密码 / 扫码）、汽水音乐（手机号 + 短信验证码 / 抖音扫码 / Cookie）、酷狗（直接读弥音里已登录的账号）。各平台手机号分别独立保存，互不互通；其余未登录的歌单，用「通用导入」粘链接 / ID 或贴文本清单即可整单迁移。',
           },
         ],
       };
@@ -1954,13 +1885,14 @@ function mliQrBadge(status) {
           type: 'notice',
           tone: 'warning',
           text: mliCanNativeLogin()
-            ? `${caps.reason || meta.full + '暂未开放插件内直接登录。'} 这里用 Cookie 方式：点「复制登录网址」，在手机浏览器登录后复制整串 Cookie 粘贴，插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`
-            : `当前弥音版本未开放插件直连登录。${caps.reason || ''} 仍可用 Cookie 方式：点「复制登录网址」，在手机浏览器登录后复制整串 Cookie 粘贴，插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`,
+            ? `${caps.reason || meta.full + '暂未开放插件内直接登录。'} Cookie 一键登录：点「打开登录网址」登录 → 回插件复制整串 Cookie 粘贴 → 插件自动识别凭证，点「登录并拉取歌单」即可（自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}）。`
+            : `当前弥音版本未开放插件直连登录。${caps.reason || ''} Cookie 一键登录：点「打开登录网址」登录 → 回插件复制整串 Cookie 粘贴 → 插件自动识别凭证，点「登录并拉取歌单」即可（自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}）。`,
         });
         blocks.push({
           type: 'button-row',
           buttons: [
-            { id: 'copyLoginUrl', label: `复制 ${meta.full} 登录网址`, action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
+            { id: 'openLoginApp', label: '打开登录网址', action: 'openLoginApp', variant: 'secondary', allowWhileBusy: true },
+            { id: 'copyLoginUrl', label: '复制登录网址', action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
           ],
         });
         blocks.push({
@@ -2027,32 +1959,42 @@ function mliQrBadge(status) {
           if (qqCaptchaImage) {
             blocks.push({
               type: 'media-grid',
-              columns: 2,
+              columns: 1,
               items: [{
                 id: 'qq-cap',
-                title: '图形验证码',
-                subtitle: '腾讯要求人机校验',
+                title: '图形验证码（已放大，看清后再输入）',
+                subtitle: '腾讯要求人机校验；看不清点下方「换一张」',
                 coverUrl: qqCaptchaImage,
                 action: 'noopQr',
               }],
             });
             blocks.push({
+              type: 'button-row',
+              buttons: [
+                { id: 'refreshQqCaptcha', label: '换一张验证码', action: 'refreshQqCaptcha', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
+              ],
+            });
+            blocks.push({
               type: 'text-input',
               id: 'qqCaptcha',
               label: '验证码',
-              placeholder: '照右图输入',
+              placeholder: '照上图输入',
               value: '',
               action: 'setQqCaptcha',
               submitLabel: loginBusy ? '登录中…' : '继续登录',
             });
           }
         } else {
+        const coolRemain = Math.max(0, Math.ceil((smsCooldownUntil - Date.now()) / 1000));
         blocks.push({
           type: 'button-row',
           buttons: [
-            { id: 'sendSms', label: '发送短信验证码', action: 'sendSmsCode', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
+            { id: 'sendSms', label: coolRemain > 0 ? `重发验证码（${coolRemain}s）` : '发送短信验证码', action: 'sendSmsCode', variant: 'secondary', allowWhileBusy: true, loading: loginBusy, disabled: coolRemain > 0 },
           ],
         });
+        if (coolRemain > 0) {
+          blocks.push({ type: 'notice', tone: 'info', text: `验证码 60 秒内有效，已进入 ${coolRemain} 秒倒计时，结束后可重发。` });
+        }
         blocks.push({
           type: 'text-input',
           id: 'loginCaptcha',
@@ -2067,12 +2009,12 @@ function mliQrBadge(status) {
         if (qrSession && qrSession.qrImage) {
           blocks.push({
             type: 'media-grid',
-            columns: 2,
+            columns: 1,
             items: [
               {
                 id: 'qr-card',
                 title: qrSession.status === 'success' ? '登录成功' : '扫码登录',
-                subtitle: qrSession.tip || '',
+                subtitle: qrSession.tip || '长按二维码可识别，或点下方按钮在对应 App 中打开后扫码',
                 badge: mliQrBadge(qrSession.status),
                 coverUrl: qrSession.qrImage,
                 action: 'noopQr',
@@ -2082,6 +2024,7 @@ function mliQrBadge(status) {
           blocks.push({
             type: 'button-row',
             buttons: [
+              { id: 'openLoginApp', label: '在对应 App 中打开', action: 'openLoginApp', variant: 'secondary', allowWhileBusy: true },
               { id: 'refreshQr', label: '换一张', action: 'refreshQr', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
             ],
           });
@@ -2097,12 +2040,13 @@ function mliQrBadge(status) {
         blocks.push({
           type: 'notice',
           tone: 'info',
-          text: `也可以复制整串 Cookie 粘贴：点「复制登录网址」→ 手机浏览器登录 → 复制整串 Cookie。插件会自动提取 ${meta.cookieFields.join(' / ') || '所需字段'}。`,
+          text: 'Cookie 一键登录：① 点「打开登录网址」在网页 / App 登录 → ② 回到插件复制整串 Cookie 粘贴到这里 → ③ 插件自动识别凭证，点「登录并拉取歌单」即可。自动提取 ' + (meta.cookieFields.join(' / ') || '所需字段') + '。',
         });
         blocks.push({
           type: 'button-row',
           buttons: [
-            { id: 'copyLoginUrl', label: `复制 ${meta.full} 登录网址`, action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
+            { id: 'openLoginApp', label: '打开登录网址', action: 'openLoginApp', variant: 'secondary', allowWhileBusy: true },
+            { id: 'copyLoginUrl', label: '复制登录网址', action: 'copyLoginUrl', variant: 'secondary', allowWhileBusy: true },
           ],
         });
         blocks.push({
@@ -2678,92 +2622,6 @@ function mliQrBadge(status) {
       return { name, songs, label: `酷狗音乐 · #${specialid}` };
     }
 
-    // ---------------- 酷我 ----------------
-    async function fetchKuwoPlaylist(pid, mySeq) {
-      const tracks = [];
-      let name = `酷我歌单 ${pid}`;
-      let total = 0;
-      for (let pn = 0; pn < 20; pn += 1) {
-        if (stopRequested || mySeq !== runSeq) break;
-        const json = await ctx.http.getJson(
-          `http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=${encodeURIComponent(pid)}&pn=${pn}&rn=100&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=1&newver=1`,
-          { 'User-Agent': DESKTOP_UA },
-          10000,
-        );
-        if (!json) throw new Error('未能读取该酷我歌单，请确认歌单 ID 正确且已公开');
-        if (pn === 0) {
-          name = String(json.title || name).trim();
-          total = Number(json.total || json.validtotal || 0);
-          if (total > MAX_IMPORT_TRACKS) truncatedFromTotal = total;
-        }
-        const list = Array.isArray(json.musiclist) ? json.musiclist : [];
-        if (!list.length) break;
-        for (const raw of list) {
-          const parsed = extractKuwoTrack(raw);
-          if (parsed) tracks.push(parsed);
-          if (tracks.length >= MAX_IMPORT_TRACKS) break;
-        }
-        fetchTotal = Math.min(MAX_IMPORT_TRACKS, Math.max(total, tracks.length));
-        fetchDone = tracks.length;
-        sourceLabel = `酷我音乐 · ${name}`;
-        ctx.ui.refreshPanel();
-        if (tracks.length >= MAX_IMPORT_TRACKS || list.length < 100) break;
-        if (total && tracks.length >= total) break;
-      }
-      if (!tracks.length) throw new Error('该酷我歌单为空或不可访问');
-      return { name, tracks, label: `酷我音乐 · ${name}` };
-    }
-
-    // ---------------- 波点音乐（底层复用酷我歌单接口） ----------------
-    async function fetchBodianPlaylist(pid, mySeq) {
-      const fetched = await fetchKuwoPlaylist(pid, mySeq);
-      const cleanName = String(fetched.name || `波点歌单 ${pid}`).replace(/^酷我音乐\s*·\s*/, '').trim();
-      fetched.name = cleanName;
-      fetched.label = `波点音乐 · ${cleanName}`;
-      sourceLabel = fetched.label;
-      return fetched;
-    }
-
-    // ---------------- 咪咕 ----------------
-    async function fetchMiguPlaylist(pid, mySeq) {
-      const tracks = [];
-      const seen = new Set();
-      let total = 0;
-      for (let pageNo = 1; pageNo <= 40; pageNo += 1) {
-        if (stopRequested || mySeq !== runSeq) break;
-        const json = await ctx.http.getJson(
-          `https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=${pageNo}&pageSize=50&playlistId=${encodeURIComponent(pid)}`,
-          { 'User-Agent': IPHONE_UA, Referer: 'http://music.migu.cn/' },
-          10000,
-        );
-        if (!json || (json.code && json.code !== '000000')) {
-          throw new Error(`咪咕接口返回异常：${(json && json.info) || '请确认歌单 ID 正确'}`);
-        }
-        const data = (json && json.data) || {};
-        total = Number(data.totalCount || total);
-        const list = Array.isArray(data.songList) ? data.songList : [];
-        if (!list.length) break;
-        for (const raw of list) {
-          const parsed = extractMiguTrack(raw);
-          if (!parsed) continue;
-          const k = parsed.id || `${normalizeText(parsed.title)}::${normalizeText(parsed.artist)}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          tracks.push(parsed);
-          if (tracks.length >= MAX_IMPORT_TRACKS) break;
-        }
-        fetchTotal = Math.min(MAX_IMPORT_TRACKS, Math.max(total, tracks.length));
-        fetchDone = tracks.length;
-        sourceLabel = `咪咕音乐 · #${pid}`;
-        ctx.ui.refreshPanel();
-        if (tracks.length >= MAX_IMPORT_TRACKS || list.length < 50) break;
-        if (total && tracks.length >= total) break;
-      }
-      if (total > MAX_IMPORT_TRACKS) truncatedFromTotal = total;
-      if (!tracks.length) throw new Error('该咪咕歌单为空或不可访问');
-      return { name: `咪咕歌单 ${pid}`, tracks, label: `咪咕音乐 · #${pid}` };
-    }
-
     // ---------------- 链接解析 ----------------
     function parseLinkInput(raw, plat) {
       const text = String(raw || '').trim();
@@ -2781,21 +2639,6 @@ function mliQrBadge(status) {
         if (m) return { kind: 'qq', id: m[1] };
         if (/y\.qq\.com/i.test(text)) return { kind: 'qq-short', url: text };
         return null;
-      }
-      if (plat === 'kuwo') {
-        if (/^\d{5,15}$/.test(text)) return { kind: 'kuwo', id: text };
-        const m = /playlist_detail\/(\d{5,15})/i.exec(text) || /[?&]pid=(\d{5,15})/i.exec(text);
-        return m ? { kind: 'kuwo', id: m[1] } : null;
-      }
-      if (plat === 'bodian') {
-        if (/^\d{5,15}$/.test(text)) return { kind: 'bodian', id: text };
-        const m = /[?&]playlistId=(\d{5,15})/i.exec(text) || /bodian[^\d]{0,24}(\d{5,15})/i.exec(text);
-        return m ? { kind: 'bodian', id: m[1] } : null;
-      }
-      if (plat === 'migu') {
-        if (/^\d{5,15}$/.test(text)) return { kind: 'migu', id: text };
-        const m = /playlist[^\d]{0,20}(\d{5,15})/i.exec(text) || /[?&]id=(\d{5,15})/i.exec(text);
-        return m ? { kind: 'migu', id: m[1] } : null;
       }
       if (plat === 'kugou') {
         const gcid = /(gcid_[a-zA-Z0-9]+)/.exec(text);
@@ -3327,9 +3170,6 @@ function mliQrBadge(status) {
           if (!rid) throw new Error('QQ 短链解析失败，请直接复制完整歌单链接');
           return fetchQqPlaylist(rid, mySeq);
         }
-        if (parsed.kind === 'kuwo') return fetchKuwoPlaylist(parsed.id, mySeq);
-        if (parsed.kind === 'bodian') return fetchBodianPlaylist(parsed.id, mySeq);
-        if (parsed.kind === 'migu') return fetchMiguPlaylist(parsed.id, mySeq);
         throw new Error('不支持的链接类型');
       }, mySeq);
     }
@@ -3338,7 +3178,7 @@ function mliQrBadge(status) {
     function mliParseAnyLink(raw) {
       const text = String(raw || '').trim();
       if (!text) return null;
-      const order = ['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'migu'];
+      const order = ['netease', 'qq', 'kugou'];
       for (let i = 0; i < order.length; i += 1) {
         const hit = parseLinkInput(text, order[i]);
         if (hit) return hit;
@@ -3358,7 +3198,6 @@ function mliQrBadge(status) {
         const names = {
           netease: '网易云音乐', qq: 'QQ 音乐', 'netease-short': '网易云音乐', 'qq-short': 'QQ 音乐',
           kugou: '酷狗音乐', 'kugou-gcid': '酷狗音乐', 'kugou-special': '酷狗音乐',
-          kuwo: '酷我音乐', bodian: '波点音乐', migu: '咪咕音乐',
         };
         ctx.ui.toast(`识别为${names[hit.kind] || '公开歌单'}，开始读取…`);
         await runLinkImport(raw, hit);
@@ -3601,7 +3440,7 @@ function mliQrBadge(status) {
                   {
                     type: 'notice',
                     tone: 'info',
-                    text: '一个框全包：粘任意平台的歌单分享链接或纯数字歌单 ID（网易云 / QQ / 酷狗 / 酷我 / 波点 / 咪咕），插件自动认出平台并整单取数；认不出链接时，按「歌名 - 歌手」逐行当文本清单智能匹配。',
+                    text: '一个框全包：粘任意平台的歌单分享链接或纯数字歌单 ID（网易云 / QQ / 酷狗 / 汽水），插件自动认出平台并整单取数；认不出链接时，按「歌名 - 歌手」逐行当文本清单智能匹配。',
                   },
                   {
                     type: 'text-input',
@@ -3690,7 +3529,7 @@ function mliQrBadge(status) {
                   {
                     type: 'notice',
                     tone: 'info',
-                    text: '所有请求由本机直连各平台官方域名（music.163.com / y.qq.com / api.qishui.com / kugou.com / kuwo.cn / h5app.kuwo.cn / migu.cn），无中转服务器。Cookie 仅保存在本插件隔离存储内，可随时退出登录清除。',
+                    text: '所有请求由本机直连各平台官方域名（music.163.com / y.qq.com / api.qishui.com / kugou.com），无中转服务器。Cookie 仅保存在本插件隔离存储内，可随时退出登录清除。',
                   },
                 ],
               },
@@ -3983,6 +3822,11 @@ function mliQrBadge(status) {
           cookieInput = '';
           linkInput = '';
           loginTip = '';
+          // 手机号按平台独立保存：切到哪个平台只填它自己的号码，不互通
+          loginPhone = (accounts[pid] && accounts[pid].phone) || '';
+          loginPassword = '';
+          loginCaptcha = '';
+          smsCooldownUntil = 0;
           mliStopQrPoll();
           qrSession = null;
           qqCaptchaImage = '';
@@ -4017,6 +3861,10 @@ function mliQrBadge(status) {
         }
         if (action === 'setLoginPhone') {
           loginPhone = String((payload && payload.value) || '').replace(/\D/g, '').slice(0, 11);
+          // 保存到当前平台名下，其它平台不读取这个号码
+          if (!accounts[platform]) accounts[platform] = {};
+          accounts[platform].phone = loginPhone;
+          await saveAccounts();
           loginTip = '';
           ctx.ui.refreshPanel();
           return;
@@ -4028,6 +3876,12 @@ function mliQrBadge(status) {
         }
         if (action === 'setQqCaptcha') {
           qqCaptchaAnswer = String((payload && payload.value) || '').replace(/\s/g, '');
+          await mliQqPhoneLogin();
+          return;
+        }
+        if (action === 'refreshQqCaptcha') {
+          qqCaptchaImage = '';
+          qqCaptchaAnswer = '';
           await mliQqPhoneLogin();
           return;
         }
@@ -4056,6 +3910,25 @@ function mliQrBadge(status) {
           }
           await ctx.ui.copy(url);
           ctx.ui.toast(`已复制登录网址：${url}（到浏览器粘贴打开即可）`, 3600);
+          return;
+        }
+        if (action === 'openLoginApp') {
+          const url = (PLATFORM_META[platform] && PLATFORM_META[platform].loginUrl) || '';
+          if (!url) {
+            ctx.ui.toast('该平台没有可跳转的登录地址');
+            return;
+          }
+          if (typeof ctx.ui.openUrl === 'function') {
+            try {
+              await ctx.ui.openUrl(url);
+              ctx.ui.toast('已在浏览器 / 对应 App 中打开，登录后回到插件粘贴凭证即可');
+              return;
+            } catch (err) {
+              // 回退到复制链接
+            }
+          }
+          await ctx.ui.copy(url);
+          ctx.ui.toast(`已复制登录网址：${url}，打开后登录再回插件粘贴凭证`, 3600);
           return;
         }
         if (action === 'logoutPlatform') {
@@ -4295,7 +4168,7 @@ function mliQrBadge(status) {
       },
     });
 
-    ctx.log('info', '全源导入插件已就绪：网易云 / QQ / 汽水 / 酷狗 / 酷我 / 波点 / 咪咕 / 通用(任意链接·ID·文本)');
+    ctx.log('info', '全源导入插件已就绪：网易云 / QQ / 汽水 / 酷狗 / 通用(任意链接·ID·文本)');
   },
 
   teardown() {

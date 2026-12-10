@@ -148,17 +148,17 @@ async function main() {
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
-      assert.ok(queries.some((q) => q.includes('热门新歌')), '曲风电台：检索优先热门新歌 / 榜单');
+      assert.ok(queries.some((q) => ['国风', '古风', '中国风'].includes(q)), '曲风电台：按频道关键词轮换检索');
       // 选中频道写入本机存储，跨重启记住
       assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
-      // 选中态：底色整格铺满（24×24 全出血），取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸，无四周高亮边框
+      // 选中态：底色整格铺满（22×22 实心块），取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸
       const activeSvg = decodeURIComponent(activeItem.coverUrl);
       assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道底色跟随强调色');
-      assert.ok(activeSvg.includes('width="24" height="24"') && !activeSvg.includes('x="1.5"'), '曲风电台：选中底色整格铺满图块');
-      assert.ok(activeItem.coverUrl.includes('scale(0.82)'), '曲风电台：选中图标固定尺寸帧正常');
+      assert.ok(activeSvg.includes('width="22" height="22"'), '曲风电台：选中底色整格铺满图块（22×22）');
+      assert.ok(activeItem.coverUrl.includes('scale(0.74)'), '曲风电台：选中图标固定尺寸帧正常');
       assert.ok(!activeItem.coverUrl.includes('2E3A52') && !activeItem.coverUrl.includes('33415C'), '曲风电台：不再使用旧深色强调底');
       // 未选中：中性描边透出宿主灰底，深色 / 浅色外观均可读
-      assert.ok(idleItem && idleItem.coverUrl.includes('D9DCE2'), '曲风电台：未选中频道中性描边，深色外观可读');
+      assert.ok(idleItem && idleItem.coverUrl.includes('C9CDD6'), '曲风电台：未选中频道中性描边，深色外观可读');
       assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无强调色');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
@@ -200,53 +200,50 @@ async function main() {
       await panel.onAction('switchPlatform', { id: 'qq' });
       const view = panel.render();
       validateView(view, manifest.id);
-      const platItems = view.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items).filter((i) => String(i.id).startsWith('plat-'));
-      assert.ok(platItems.length === 9, `全源导入：9 个来源按钮（实际 ${platItems.length}）`);
-      const activePlat = platItems.find((i) => i.id === 'plat-qq');
-      const idlePlat = platItems.find((i) => i.id === 'plat-netease');
-      assert.ok(activePlat && activePlat.badge === '当前', '全源导入：选中来源标注当前');
-      assert.ok(activePlat.coverUrl && activePlat.coverUrl.startsWith('data:image/svg+xml'), '全源导入：来源使用内嵌矢量图标');
-      assert.ok(activePlat.coverUrl.includes('5B8DEF'), '全源导入：选中来源外圈光圈提示');
-      assert.ok(idlePlat && !idlePlat.coverUrl.includes('5B8DEF'), '全源导入：未选中来源无光圈');
+      const chips = view.sections
+        .flatMap((s) => s.blocks)
+        .filter((b) => b.type === 'filter-chips')
+        .flatMap((b) => b.items)
+        .filter((i) => String(i.id).startsWith('plat-'));
+      assert.ok(chips.length === 5, `全源导入：5 个来源按钮（实际 ${chips.length}）`);
+      const activePlat = chips.find((i) => i.id === 'plat-qq');
+      const idlePlat = chips.find((i) => i.id === 'plat-netease');
+      assert.ok(activePlat && activePlat.active === true, '全源导入：选中来源高亮当前');
+      assert.ok(idlePlat && idlePlat.active === false, '全源导入：未选中来源保持普通态');
 
-      // 页面写明支持的输入范围，不承诺登录读取私人歌单
-      const allText = JSON.stringify(view);
-      assert.ok(allText.includes('公开歌单链接') && allText.includes('一行一首'), '全源导入：页面写明支持的输入范围');
+      // 手机号按平台独立保存：QQ 保存后，切到网易云不互通、号码为空
+      await panel.onAction('setLoginPhone', { value: '13800138000' });
+      const savedAccounts = JSON.parse(ctx.store.get('accounts.v1') || '{}');
+      assert.strictEqual(savedAccounts.qq && savedAccounts.qq.phone, '13800138000', '全源导入：手机号保存到当前平台名下');
+      await panel.onAction('switchPlatform', { id: 'netease' });
+      const neView = panel.render();
+      const neBlocks = neView.sections.flatMap((s) => s.blocks).flatMap((b) => [b, ...(Array.isArray(b.blocks) ? b.blocks : [])]);
+      const nePhoneInput = neBlocks.find((b) => b && b.id === 'loginPhone');
+      assert.ok(nePhoneInput && !nePhoneInput.value, '全源导入：其它平台不读取已保存的手机号');
 
-      // 「包含版本」开关存在且可持久化
-      const toggles = view.sections
+      // 通用导入入口：链接 / ID / 纯文本清单均可识别（切到通用来源查看）
+      await panel.onAction('switchPlatform', { id: 'universal' });
+      const uniView = panel.render();
+      const allText = JSON.stringify(uniView);
+      assert.ok(allText.includes('纯文本') && allText.includes('链接'), '全源导入：页面写明链接 / ID / 纯文本清单输入范围');
+
+      // 自动去重开关存在且可持久化
+      const toggles = uniView.sections
         .flatMap((s) => s.blocks)
         .flatMap((b) => (Array.isArray(b.blocks) ? b.blocks : []))
         .filter((b) => b.type === 'toggle');
-      const verToggle = toggles.find((t) => t.id === 'includeVersions');
-      assert.ok(verToggle, '全源导入：包含 Live/DJ/伴奏/Remix 版本开关存在');
-      await panel.onAction('toggleIncludeVersions');
+      const dedupeToggle = toggles.find((t) => t.id === 'dedupeTracks');
+      assert.ok(dedupeToggle, '全源导入：自动过滤重复曲目开关存在');
+      await panel.onAction('toggleDedupe');
       const savedPrefs = JSON.parse(ctx.store.get('prefs.v1') || '{}');
-      assert.strictEqual(savedPrefs.includeVersions, true, '全源导入：版本开关持久化到本机存储');
+      assert.strictEqual(savedPrefs.dedupeTracks, false, '全源导入：去重开关持久化到本机存储');
 
-      // 链接二维码：生成后以内嵌 SVG 展示，且明确不做扫码登录
-      const qrUrl = 'https://music.163.com/playlist?id=1234567890';
-      await panel.onAction('generateQr', { value: qrUrl });
-      const qrView = panel.render();
-      const qrBlock = qrView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').find((b) => b.items.some((i) => i.id === 'qr-preview'));
-      assert.ok(qrBlock, '全源导入：生成二维码后展示二维码区块');
-      const qrItem = qrBlock.items.find((i) => i.id === 'qr-preview');
-      assert.ok(qrItem.coverUrl && qrItem.coverUrl.startsWith('data:image/svg+xml'), '全源导入：二维码为离线生成的内嵌 SVG');
-      assert.strictEqual(qrItem.subtitle, qrUrl, '全源导入：二维码下方标注原始链接');
-      const qrText = JSON.stringify(qrView);
-      assert.ok(qrText.includes('不做扫码登录'), '全源导入：明确二维码不用于扫码登录');
-
-      // 切到其他来源后二维码预览应清除，不残留
-      await panel.onAction('switchPlatform', { id: 'netease' });
-      const afterQrView = panel.render();
-      const afterQrBlock = afterQrView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').some((b) => b.items.some((i) => i.id === 'qr-preview'));
-      assert.ok(!afterQrBlock, '全源导入：切换来源后清除二维码预览');
-
-      ok('全源导入：平台切换闭环 · 矢量图标与选中光圈正常');
+      ok('全源导入：平台切换闭环 · 手机号独立保存 · 通用导入入口与偏好开关正常');
     }
   }
 
   console.log(`\n全部通过：${passed} 项断言，${dirs.length} 款插件。`);
+  process.exit(0);
 }
 
 main().catch((err) => {

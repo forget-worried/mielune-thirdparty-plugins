@@ -1,5 +1,7 @@
-// melune-genre-radio v1.0.0 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.0.1 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.0.1：当前 120 首播完自动再拉一轮 120 首，无缝衔接（队列结束自动补单，不打断下一首）。
 //
 // v1.0.0 重构要点（相对 0.0.13）：
 // 1) 播放状态改为「真实态」：onTrackChange 只做初判，另有 4s 低频校正（player.isPlaying + getCurrentTrack），
@@ -292,6 +294,7 @@ module.exports = defineMelunePlugin({
     let poolTip = '';
     let currentHashes = new Set();
     let nowPlayingLabel = '';
+    let refilling = false;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // genreId -> { at, items }
@@ -547,7 +550,43 @@ module.exports = defineMelunePlugin({
         if (g) toast(`已停止「${g.label}」，下次可以继续`);
       }
       currentHashes = new Set();
+      refilling = false;
       refresh();
+    }
+
+    // 队列播完：自动再拉一轮 120 首，无缝衔接（不打断正在播放的下一首）
+    async function refillRadio() {
+      if (refilling || !playingGenreId) return;
+      const genre = genreById(playingGenreId);
+      if (!genre) return;
+      refilling = true;
+      loadingGenre = genre.id;
+      poolTip = '';
+      refresh();
+      try {
+        const round = (rounds.get(genre.id) || 0) + 1;
+        rounds.set(genre.id, round);
+        void persistRounds();
+        const songs = await buildPool(genre, round);
+        if (!songs.length) {
+          poolTip = `「${genre.label}」这一轮没匹配到曲目，可手动点「换一批」重试。`;
+          return;
+        }
+        const queue = songs.slice(0, POOL_TARGET);
+        currentHashes = new Set(queue.map((s) => String(s.hash || s.id)));
+        await ctx.player.playTracks(queue, 0);
+        playingPaused = false;
+        savedGenreId = genre.id;
+        await persistGenre(genre.id);
+        await rememberPushed(queue);
+        nowPlayingLabel = `${queue[0].title}${queue[0].artist ? ' · ' + queue[0].artist : ''}`;
+      } catch (err) {
+        ctx.log('warn', `曲风自动补单失败：${(err && err.message) || err}`);
+      } finally {
+        refilling = false;
+        loadingGenre = '';
+        refresh();
+      }
     }
 
     // ---- 播放状态校正：不靠猜，pause / 队列结束 / 切外部曲目都会退态 ----
@@ -557,6 +596,7 @@ module.exports = defineMelunePlugin({
 
     if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
       ctx.player.onTrackChange((track) => {
+        if (!track) return; // 队列播完由 tick 自动补单，这里不退态
         const h = trackHashOf(track);
         if (h && currentHashes.has(h)) {
           if (playingGenreId) {
@@ -591,7 +631,12 @@ module.exports = defineMelunePlugin({
         }
         const h = trackHashOf(cur);
         if (!h || !currentHashes.has(h)) {
-          // 已经不是本频道的歌了（队列播完 / 被外部替换）
+          if (!cur) {
+            // 当前队列已播完：自动补下一轮 120 首，无缝衔接
+            if (!refilling) void refillRadio();
+            return;
+          }
+          // 被外部曲目替换：退态并保留上次频道记忆
           playingGenreId = '';
           playingPaused = false;
           nowPlayingLabel = '';
