@@ -211,10 +211,14 @@ async function main() {
       assert.ok(activePlat && activePlat.active === true, '全源导入：选中来源高亮当前');
       assert.ok(idlePlat && idlePlat.active === false, '全源导入：未选中来源保持普通态');
 
-      // 手机号按平台独立保存：QQ 保存后，切到网易云不互通、号码为空
+      // 手机号按平台独立保存：号码存草稿，不写入账号凭证；QQ 保存后，切到网易云不互通、号码为空
       await panel.onAction('setLoginPhone', { value: '13800138000' });
+      const savedDrafts = JSON.parse(ctx.store.get('loginDrafts.v1') || '{}');
+      assert.strictEqual(savedDrafts.qq && savedDrafts.qq.phone, '13800138000', '全源导入：手机号草稿保存到当前平台名下');
       const savedAccounts = JSON.parse(ctx.store.get('accounts.v1') || '{}');
-      assert.strictEqual(savedAccounts.qq && savedAccounts.qq.phone, '13800138000', '全源导入：手机号保存到当前平台名下');
+      assert.ok(!savedAccounts.qq || !savedAccounts.qq.cookie, '全源导入：仅保存手机号不算已登录账号');
+      const qqView = panel.render();
+      assert.ok(!JSON.stringify(qqView).includes('我的账号'), '全源导入：保存手机号后不进入已登录视图');
       await panel.onAction('switchPlatform', { id: 'netease' });
       const neView = panel.render();
       const neBlocks = neView.sections.flatMap((s) => s.blocks).flatMap((b) => [b, ...(Array.isArray(b.blocks) ? b.blocks : [])]);

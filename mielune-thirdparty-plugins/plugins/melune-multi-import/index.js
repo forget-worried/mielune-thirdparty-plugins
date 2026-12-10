@@ -1,6 +1,7 @@
-// melune-multi-import v1.1.0 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// melune-multi-import v1.1.1 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
 // 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
-// v1.1.0：移除酷我/波点/咪咕；手机号按平台独立保存互不互通；QQ 图形验证码放大；短信 60 秒倒计时；Cookie 一键登录拉取歌单
+// v1.1.1：修复扫码登录链路；QQ 登录补 pt_login_sig；网易云切 weapi 建码/校验；汽水二维码归一化放大；
+//         扫码卡片改为「保存二维码」；修复保存手机号被误判为已登录（号码草稿与有效凭证分离）；验证码框放大
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
 //   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com
@@ -10,6 +11,7 @@ const STORAGE_PREFS_KEY = 'prefs.v1';
 const STORAGE_ACCOUNTS_KEY = 'accounts.v1';
 const STORAGE_HISTORY_KEY = 'history.v1';
 const STORAGE_CHECKPOINT_KEY = 'checkpoint.v1';
+const STORAGE_DRAFTS_KEY = 'loginDrafts.v1';
 
 const MAX_IMPORT_TRACKS = 2000;
 const PREVIEW_PAGE_SIZE = 50;
@@ -716,6 +718,21 @@ function mliQrSvgDataUri(text, quietZone) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
+// 把小尺寸二维码 / 验证码位图包进可拉伸的 SVG 画布，面板里按全宽放大显示
+function mliEnlargeDataUri(src, size) {
+  if (!src || typeof src !== 'string') return '';
+  let uri = src;
+  if (!/^data:|^https?:\/\//.test(uri)) uri = 'data:image/png;base64,' + uri;
+  if (uri.startsWith('data:image/svg+xml')) return uri;
+  const s = size || 300;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${s} ${s}">` +
+    `<rect width="${s}" height="${s}" fill="#FFFFFF"/>` +
+    `<image href="${encodeURIComponent(uri)}" x="10" y="10" width="${s - 20}" height="${s - 20}" preserveAspectRatio="xMidYMid meet"/>` +
+    `</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
 // 供 teardown 释放二维码轮询定时器
 let mliActiveQrStop = null;
 
@@ -734,6 +751,8 @@ module.exports = defineMelunePlugin({
 
     let accounts = await ctx.storage.get(STORAGE_ACCOUNTS_KEY, {});
     if (!accounts || typeof accounts !== 'object') accounts = {};
+    let loginDrafts = await ctx.storage.get(STORAGE_DRAFTS_KEY, {});
+    if (!loginDrafts || typeof loginDrafts !== 'object') loginDrafts = {};
     let history = await ctx.storage.get(STORAGE_HISTORY_KEY, []);
     if (!Array.isArray(history)) history = [];
     let savedCheckpoint = await ctx.storage.get(STORAGE_CHECKPOINT_KEY, null);
@@ -809,6 +828,15 @@ module.exports = defineMelunePlugin({
 
     async function saveAccounts() {
       await ctx.storage.set(STORAGE_ACCOUNTS_KEY, accounts);
+    }
+
+    async function saveDrafts() {
+      await ctx.storage.set(STORAGE_DRAFTS_KEY, loginDrafts);
+    }
+
+    // 只有真实凭证（cookie / uid / uin）才算已登录；仅存的手机号草稿不计入
+    function mliHasCredential(acc) {
+      return Boolean(acc && (acc.cookie || acc.uid || acc.uin));
     }
 
     async function saveCheckpointSnapshot(checkedCount, items) {
@@ -939,15 +967,15 @@ module.exports = defineMelunePlugin({
     }
 
     async function mliNeteaseQrCreate() {
-      const res = await mliGetText('https://music.163.com/api/login/qrcode/unikey?type=1', NET_EASE_HDR);
-      const json = mliParseJson(res.body);
-      if (!json || json.code !== 200 || !json.unikey) {
+      const { json } = await neteaseWeapi('login/qrcode/unikey', { type: 1 });
+      const unikey = json && json.unikey;
+      if (!json || Number(json.code) !== 200 || !unikey) {
         throw new Error('二维码获取失败（可能触发风控），请稍后重试或改用手机号登录');
       }
-      const payloadUrl = 'https://music.163.com/login?codekey=' + json.unikey;
+      const payloadUrl = 'https://music.163.com/login?codekey=' + unikey;
       return {
         platform: 'netease',
-        key: json.unikey,
+        key: unikey,
         qrImage: mliQrSvgDataUri(payloadUrl, 2),
         status: 'waiting',
         tip: '用网易云音乐 App 扫一扫（也可以截图后用 App 扫一扫里的相册）',
@@ -955,12 +983,9 @@ module.exports = defineMelunePlugin({
     }
 
     async function mliNeteaseQrCheck(session) {
-      const res = await mliGetText(
-        'https://music.163.com/api/login/qrcode/client/login?key=' + encodeURIComponent(session.key) + '&type=1',
-        NET_EASE_HDR,
-      );
-      const json = mliParseJson(res.body) || {};
-      const code = Number(json.code);
+      const { json, res } = await neteaseWeapi('login/qrcode/client/login', { key: session.key, type: 1 });
+      const body = json || {};
+      const code = Number(body.code);
       if (code === 800) return { state: 'expired', tip: '二维码已过期，点「换一张」重新生成' };
       if (code === 801) return { state: 'waiting', tip: '等待手机扫码' };
       if (code === 802) return { state: 'scanned', tip: '已扫码，请在手机上点「确认登录」' };
@@ -975,6 +1000,23 @@ module.exports = defineMelunePlugin({
     }
 
     async function mliQqQrCreate() {
+      // 先向 xlogin 取 pt_login_sig：扫码轮询必须带上，否则手机确认后回调不识别会话
+      const xloginUrl =
+        'https://xui.ptlogin2.qq.com/cgi-bin/xlogin?which=Login&display=pc&response_type=code&client_id=100497308&redirect_uri=' +
+        encodeURIComponent('https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/') +
+        '&state=state&scope=all';
+      let ptLoginSig = '';
+      try {
+        const xRes = await mliHttp({
+          method: 'GET',
+          url: xloginUrl,
+          headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' },
+          readTimeoutMs: 12000,
+        });
+        ptLoginSig = mliResponseCookies(xRes).pt_login_sig || '';
+      } catch (err) {
+        ptLoginSig = '';
+      }
       const url =
         'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' +
         Math.random() +
@@ -995,7 +1037,8 @@ module.exports = defineMelunePlugin({
       return {
         platform: 'qq',
         qrsig: jar.qrsig,
-        qrImage: 'data:image/png;base64,' + res.body,
+        ptLoginSig,
+        qrImage: mliEnlargeDataUri('data:image/png;base64,' + res.body, 280),
         status: 'waiting',
         tip: '用手机 QQ 扫一扫（截图后也可在 QQ 扫一扫相册里选）',
       };
@@ -1003,6 +1046,7 @@ module.exports = defineMelunePlugin({
 
     async function mliQqQrCheck(session) {
       const token = mliHash33(session.qrsig);
+      const sig = session.ptLoginSig || '';
       const url =
         'https://ssl.ptlogin2.qq.com/ptqrlogin?u1=' +
         encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump') +
@@ -1010,11 +1054,14 @@ module.exports = defineMelunePlugin({
         token +
         '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=0-0-' +
         Date.now() +
-        '&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
+        '&js_ver=20102616&js_type=1&login_sig=' +
+        encodeURIComponent(sig) +
+        '&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1';
+      const cookieHeader = 'qrsig=' + session.qrsig + (sig ? '; pt_login_sig=' + sig : '');
       const res = await mliGetText(url, {
         'User-Agent': DESKTOP_UA,
         Referer: 'https://xui.ptlogin2.qq.com/',
-        Cookie: 'qrsig=' + session.qrsig,
+        Cookie: cookieHeader,
       });
       const m = String(res.body || '').match(/ptuiCB\('(\d+)','\d+','([^']*)','\d+','([^']*)'/);
       if (!m) return { state: 'waiting', tip: '等待手机扫码' };
@@ -1447,7 +1494,7 @@ module.exports = defineMelunePlugin({
               readTimeoutMs: 12000,
             });
             if (!imgRes.body) throw new Error('图形验证码获取失败，请改用扫码登录');
-            qqCaptchaImage = 'data:image/jpeg;base64,' + imgRes.body;
+            qqCaptchaImage = mliEnlargeDataUri('data:image/jpeg;base64,' + imgRes.body, 260);
             qqCaptchaKey = vcodeFromCheck;
             qqCaptchaCookie = cookieStr;
             qqCaptchaAnswer = '';
@@ -1718,10 +1765,14 @@ module.exports = defineMelunePlugin({
         throw new Error(data.description || '汽水二维码生成失败，请稍后重试');
       }
       const jar = mliResponseCookies(res);
+      // 二维码字段可能是 data URI、http 图片地址或裸 base64，统一归一化后放大
+      let qrImage = data.qrcode || '';
+      if (qrImage && !/^data:|^https?:\/\//.test(qrImage)) qrImage = 'data:image/png;base64,' + qrImage;
+      if (qrImage) qrImage = mliEnlargeDataUri(qrImage, 280);
       return {
         platform: 'qishui',
         key: data.token,
-        qrImage: data.qrcode || '',
+        qrImage,
         status: 'waiting',
         tip: '用抖音 App 扫一扫（已登录汽水/抖音的账号），扫完在手机上点确认',
         portrait,
@@ -2014,7 +2065,7 @@ function mliQrBadge(status) {
               {
                 id: 'qr-card',
                 title: qrSession.status === 'success' ? '登录成功' : '扫码登录',
-                subtitle: qrSession.tip || '长按二维码可识别，或点下方按钮在对应 App 中打开后扫码',
+                subtitle: qrSession.tip || '保存二维码后，到对应 App 的扫一扫里选择相册识别',
                 badge: mliQrBadge(qrSession.status),
                 coverUrl: qrSession.qrImage,
                 action: 'noopQr',
@@ -2024,7 +2075,7 @@ function mliQrBadge(status) {
           blocks.push({
             type: 'button-row',
             buttons: [
-              { id: 'openLoginApp', label: '在对应 App 中打开', action: 'openLoginApp', variant: 'secondary', allowWhileBusy: true },
+              { id: 'saveQr', label: '保存二维码', action: 'saveQr', variant: 'secondary', allowWhileBusy: true },
               { id: 'refreshQr', label: '换一张', action: 'refreshQr', variant: 'secondary', allowWhileBusy: true, loading: loginBusy },
             ],
           });
@@ -3311,7 +3362,7 @@ function mliQrBadge(status) {
             // 账号登录区
             if (meta.mode === 'account') {
               const acc = accounts[platform];
-              if (acc) {
+              if (mliHasCredential(acc)) {
                 sections.push({
                   title: '我的账号',
                   blocks: [
@@ -3822,8 +3873,8 @@ function mliQrBadge(status) {
           cookieInput = '';
           linkInput = '';
           loginTip = '';
-          // 手机号按平台独立保存：切到哪个平台只填它自己的号码，不互通
-          loginPhone = (accounts[pid] && accounts[pid].phone) || '';
+          // 手机号按平台独立保存：切到哪个平台只填它自己的号码，不互通（号码存草稿，不写入账号凭证）
+          loginPhone = (loginDrafts[pid] && loginDrafts[pid].phone) || '';
           loginPassword = '';
           loginCaptcha = '';
           smsCooldownUntil = 0;
@@ -3837,7 +3888,7 @@ function mliQrBadge(status) {
           const preferPhone = capsList.indexOf('phone') >= 0 && (pid === 'netease' || pid === 'qishui');
           loginMethod = preferPhone ? 'phone' : (capsList.indexOf('qr') >= 0 ? 'qr' : 'cookie');
           if (pid === 'kugou' && !hostPlaylists.length) void loadHostPlaylists();
-          if (PLATFORM_META[pid].mode === 'account' && accounts[pid] && !accountPlaylists.length) {
+          if (PLATFORM_META[pid].mode === 'account' && mliHasCredential(accounts[pid]) && !accountPlaylists.length) {
             void refreshAccountPlaylists();
           }
           ctx.ui.refreshPanel();
@@ -3861,10 +3912,9 @@ function mliQrBadge(status) {
         }
         if (action === 'setLoginPhone') {
           loginPhone = String((payload && payload.value) || '').replace(/\D/g, '').slice(0, 11);
-          // 保存到当前平台名下，其它平台不读取这个号码
-          if (!accounts[platform]) accounts[platform] = {};
-          accounts[platform].phone = loginPhone;
-          await saveAccounts();
+          // 号码只存到当前平台名下的草稿，其它平台不读取；未点「获取验证码 / 密码登录」前不算已登录
+          loginDrafts[platform] = { phone: loginPhone };
+          await saveDrafts();
           loginTip = '';
           ctx.ui.refreshPanel();
           return;
@@ -3902,6 +3952,35 @@ function mliQrBadge(status) {
           ctx.ui.refreshPanel();
           return;
         }
+        if (action === 'saveQr') {
+          const dataUri = (qrSession && qrSession.qrImage) || '';
+          if (!dataUri) {
+            ctx.ui.toast('二维码还没生成，请先点「生成登录二维码」');
+            return;
+          }
+          const saver = ctx.ui.saveImage || ctx.ui.savePhoto || ctx.ui.saveQRCode || ctx.ui.download || ctx.ui.share;
+          if (typeof saver === 'function') {
+            try {
+              await saver(dataUri);
+              ctx.ui.toast('二维码已保存，到对应 App 的扫一扫里选择相册识别');
+              return;
+            } catch (err) {
+              // 回退到打开 / 复制
+            }
+          }
+          if (typeof ctx.ui.openUrl === 'function') {
+            try {
+              await ctx.ui.openUrl(dataUri);
+              ctx.ui.toast('已打开二维码，长按保存后到对应 App 扫一扫选相册识别');
+              return;
+            } catch (err) {
+              // 回退到复制
+            }
+          }
+          await ctx.ui.copy(dataUri);
+          ctx.ui.toast('二维码已复制，粘贴保存后到对应 App 扫一扫识别');
+          return;
+        }
         if (action === 'copyLoginUrl') {
           const url = (PLATFORM_META[platform] && PLATFORM_META[platform].loginUrl) || '';
           if (!url) {
@@ -3933,10 +4012,12 @@ function mliQrBadge(status) {
         }
         if (action === 'logoutPlatform') {
           delete accounts[platform];
+          delete loginDrafts[platform];
           await saveAccounts();
+          await saveDrafts();
           accountPlaylists = [];
           accountError = '';
-          ctx.ui.toast('已退出并清除本机保存的 Cookie');
+          ctx.ui.toast('已退出并清除本机保存的 Cookie 与手机号草稿');
           ctx.ui.refreshPanel();
           return;
         }
