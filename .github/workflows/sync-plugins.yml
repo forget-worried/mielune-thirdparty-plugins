@@ -1,0 +1,31 @@
+name: sync-plugins
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download plugin package
+        run: |
+          curl -fL "https://aka.doubaocdn.com/s/KPgCU4qHIb" -o pkg.zip
+
+      - name: Extract into repo root
+        run: |
+          unzip -o pkg.zip
+          rm -f pkg.zip
+
+      - name: Commit synced files
+        run: |
+          git config user.name "忘忧"
+          git config user.email "forget-worried@users.noreply.github.com"
+          git add -A
+          git commit -m "sync: 全源导入 1.1.0 / 曲风电台 1.0.1 + 文档、注册表、脚本"
+          git push || echo "nothing to commit"
