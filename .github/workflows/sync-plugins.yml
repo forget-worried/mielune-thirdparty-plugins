@@ -1,0 +1,30 @@
+name: sync-plugins
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract package
+        run: |
+          mkdir -p _sync
+          curl -L --fail -o _sync/pkg.zip "https://aka.doubaocdn.com/s/Uh0qxng91E"
+          unzip -o _sync/pkg.zip -d .
+          rm -rf _sync
+      - name: Refresh bundle.zip from mirror
+        run: |
+          rm -f bundle.zip
+          cd _bundle
+          zip -r ../bundle.zip mielune-thirdparty-plugins
+      - name: Commit and push
+        run: |
+          git config user.name "forget-worried"
+          git config user.email "forget-worried@users.noreply.github.com"
+          git add -A
+          git commit -m "sync: 全源导入 v1.1.4（QQ 登录链路补全 + 汽水扫码参数对齐）" || echo "no changes"
+          git push
