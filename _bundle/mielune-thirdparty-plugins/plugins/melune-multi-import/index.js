@@ -1,7 +1,8 @@
-// melune-multi-import v1.1.2 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
+// melune-multi-import v1.1.3 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
 // 支持：网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗音乐 / 通用歌单导入(任意平台链接·ID·文本清单)
-// v1.1.2：回归修复——扫码二维码 / 图形验证码位图不再包进 SVG 画布，按直接 data URI 直出；
-//         裸 base64 缺前缀自动补全；回归断言锁定不再把位图嵌进 SVG 内嵌位图标签。
+// v1.1.3：QQ 宽幅验证码嵌进正方形 SVG 画布完整显示（不再被正方形图块横向裁掉字符）；
+//         汽水扫码对齐实测链路（is_frontier=true · 建码 Cookie 带回轮询 · 优先取下发二维码）；
+//         移除会打开失败页面的 data-URI 跳转回退；回归断言锁定正方形画布嵌图写法。
 // 匹配与写入引擎改编自 xhd2005/melune-plugins「歌单导入」(MIT License, Copyright Hayden Xue)
 // 合规声明：所有请求均由设备直连以下公开域名，不经任何中转服务器：
 //   music.163.com / c.y.qq.com / u.y.qq.com / api.qishui.com / www.kugou.com / mobilecdn.kugou.com
@@ -719,12 +720,30 @@ function mliQrSvgDataUri(text, quietZone) {
 }
 
 // 归一化图片地址：裸 base64 补 data URI 前缀；已是 data URI / http 地址则原样返回。
-// 注意：宿主面板不渲染「SVG 画布内嵌位图标签」，所以不要把位图再包进 SVG 画布。
 function mliNormalizeImageDataUri(src) {
   if (!src || typeof src !== 'string') return '';
   let uri = src;
   if (!/^data:|^https?:\/\//.test(uri)) uri = 'data:image/png;base64,' + uri;
   return uri;
+}
+
+// 把位图嵌进正方形 SVG 画布：宿主图块是固定正方形 object-cover，正方形 SVG 不会横向溢出被裁；
+// 宽幅验证码位图在画布内按 meet 完整保留，字符不再被左右切掉。注意：内嵌 data URI 只写原始串，
+// 不要再次 encodeURIComponent（双重编码会让 <image> 解不出图而空白）。
+function mliSquareEmbedSvg(dataUri) {
+  if (!dataUri || typeof dataUri !== 'string') return '';
+  let uri = dataUri;
+  if (!/^data:|^https?:\/\//.test(uri)) uri = 'data:image/png;base64,' + uri;
+  if (uri.startsWith('data:image/svg+xml')) return uri;
+  const s = 260;
+  const pad = 14;
+  const inner = s - pad * 2;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${s} ${s}" preserveAspectRatio="xMidYMid meet">` +
+    `<rect width="${s}" height="${s}" fill="#FFFFFF"/>` +
+    `<image href="${uri}" x="${pad}" y="${pad}" width="${inner}" height="${inner}" preserveAspectRatio="xMidYMid meet"/>` +
+    `</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 // 供 teardown 释放二维码轮询定时器
@@ -1488,7 +1507,7 @@ module.exports = defineMelunePlugin({
               readTimeoutMs: 12000,
             });
             if (!imgRes.body) throw new Error('图形验证码获取失败，请改用扫码登录');
-            qqCaptchaImage = mliNormalizeImageDataUri('data:image/jpeg;base64,' + imgRes.body);
+            qqCaptchaImage = mliSquareEmbedSvg(mliNormalizeImageDataUri('data:image/jpeg;base64,' + imgRes.body));
             qqCaptchaKey = vcodeFromCheck;
             qqCaptchaCookie = cookieStr;
             qqCaptchaAnswer = '';
@@ -1759,8 +1778,8 @@ module.exports = defineMelunePlugin({
         throw new Error(data.description || '汽水二维码生成失败，请稍后重试');
       }
       const jar = mliResponseCookies(res);
-      // 二维码字段可能是 data URI、http 图片地址或裸 base64，统一归一化后放大
-      let qrImage = data.qrcode || '';
+      // 二维码字段可能是 data URI、http 图片地址或裸 base64；缺 qrcode 时回退 qrcode_index_url
+      let qrImage = data.qrcode || data.qrcode_index_url || '';
       if (qrImage && !/^data:|^https?:\/\//.test(qrImage)) qrImage = 'data:image/png;base64,' + qrImage;
       if (qrImage) qrImage = mliNormalizeImageDataUri(qrImage);
       return {
@@ -1781,7 +1800,7 @@ module.exports = defineMelunePlugin({
       const device = session.device || (await mliQishuiDevice());
       const params = mliQishuiParams(device, trace);
       const body =
-        'need_logo=false&need_short_url=false&is_frontier=' + (session.isFrontier ? 'true' : 'false') +
+        'need_logo=false&need_short_url=false&is_frontier=true' +
         '&token=' + encodeURIComponent(session.key) +
         '&is_new_login=1&next=' + encodeURIComponent('https://api.qishui.com');
       const res = await mliHttp({
@@ -3959,18 +3978,10 @@ function mliQrBadge(status) {
               ctx.ui.toast('二维码已保存，到对应 App 的扫一扫里选择相册识别');
               return;
             } catch (err) {
-              // 回退到打开 / 复制
-            }
-          }
-          if (typeof ctx.ui.openUrl === 'function') {
-            try {
-              await ctx.ui.openUrl(dataUri);
-              ctx.ui.toast('已打开二维码，长按保存后到对应 App 扫一扫选相册识别');
-              return;
-            } catch (err) {
               // 回退到复制
             }
           }
+          // data URI 不能作为外部页面地址打开（会进 WebView 失败页），这里只复制不跳转
           await ctx.ui.copy(dataUri);
           ctx.ui.toast('二维码已复制，粘贴保存后到对应 App 扫一扫识别');
           return;

@@ -242,10 +242,14 @@ async function main() {
       const savedPrefs = JSON.parse(ctx.store.get('prefs.v1') || '{}');
       assert.strictEqual(savedPrefs.dedupeTracks, false, '全源导入：去重开关持久化到本机存储');
 
-      // 回归锁定：位图二维码 / 图形验证码必须是直接 data URI，不得再包进 SVG 画布
-      assert.ok(!code.includes('<image '), '全源导入：未把位图嵌进 SVG 内嵌位图标签（宿主不渲染）');
+      // 回归锁定：正方形 SVG 画布嵌图（v1.1.3）。旧 v1.1.1 的双重编码写法必须不再出现：
+      // <image href="${encodeURIComponent(uri)}" 会让内嵌 data URI 解不出图而空白。
+      assert.ok(!/href="\$\{encodeURIComponent\(uri\)\}"/.test(code), '全源导入：内嵌位图不得二次 encodeURIComponent（旧 v1.1.1 空白根因已锁定）');
       assert.ok(!/mliEnlargeDataUri/.test(code), '全源导入：旧的位图 SVG 放大 helper 已移除');
+      assert.ok(code.includes('mliSquareEmbedSvg'), '全源导入：正方形画布嵌图 helper 在位');
       assert.ok(code.includes('mliNormalizeImageDataUri'), '全源导入：图片地址归一化 helper 在位');
+      const imageTagCount = code.split('<image ').length - 1;
+      assert.ok(imageTagCount <= 1, '全源导入：<image> 仅存在于正方形画布嵌图 helper 内');
 
       ok('全源导入：平台切换闭环 · 手机号独立保存 · 通用导入入口与偏好开关正常');
     }
