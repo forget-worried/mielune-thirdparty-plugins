@@ -1,0 +1,33 @@
+name: sync-pkg-temp
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download sync package
+        run: |
+          curl -L --fail -o /tmp/sync.zip "https://aka.doubaocdn.com/s/VZb8iyYh1g"
+          mkdir -p /tmp/sync
+          unzip -o /tmp/sync.zip -d /tmp/sync
+      - name: Refresh live tree
+        run: |
+          rm -rf mielune-thirdparty-plugins
+          cp -r /tmp/sync/mielune-thirdparty-plugins mielune-thirdparty-plugins
+      - name: Refresh bundle mirror
+        run: |
+          rm -rf _bundle/mielune-thirdparty-plugins
+          mkdir -p _bundle
+          cp -r /tmp/sync/mielune-thirdparty-plugins _bundle/mielune-thirdparty-plugins
+      - name: Commit and push
+        run: |
+          git config user.name "忘忧"
+          git config user.email "noreply@example.com"
+          git add -A
+          git commit -m "sync: multi-import v1.1.5 (qishui session params, qq captcha two-stage)" || echo "no changes"
+          git push
