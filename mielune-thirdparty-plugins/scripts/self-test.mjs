@@ -68,9 +68,12 @@ function makeCtx() {
       onTrackChange: (h) => { trackHandler = h; },
     },
     media: {
-      checkPermission: async () => false,
-      requestPermission: async () => false,
-      scanLocalAudio: async () => ({ granted: false, tracks: [] }),
+      checkPermission: async () => true,
+      requestPermission: async () => true,
+      scanLocalAudio: async () => ({
+        granted: true,
+        tracks: [{ title: '国风-测试曲', artist: '测试歌手', album: '测试专辑', duration: 240 }],
+      }),
     },
     log: (lvl, msg) => logs.push([lvl, msg]),
     registerPanel: (p) => { panel = p; },
