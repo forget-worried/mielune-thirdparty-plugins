@@ -113,6 +113,17 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
+  // 电脑端可见性回归：宿主 isPluginDesktopCompatible 会把含 media.local（且无 media.download）、
+  // landscape.stage 的插件整份剔除；platforms 不含 desktop 同样会被隐藏。
+  const allPerms = [...(manifest.permissions || []), ...(manifest.hostPermissions || [])];
+  assert.ok(!allPerms.includes('media.local'), `${dir}: 不得声明 media.local（电脑端会整插件隐藏）`);
+  assert.ok(!allPerms.includes('landscape.stage'), `${dir}: 不得声明 landscape.stage`);
+  assert.ok(
+    !Array.isArray(manifest.platforms) || manifest.platforms.length === 0 || manifest.platforms.includes('desktop'),
+    `${dir}: platforms 必须包含 desktop`,
+  );
+  ok(`${dir} 电脑端兼容（不会被桌面扩展中心剔除）`);
+
   const { ctx, getPanel, played, toasts, trackHandler, queries, store } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);

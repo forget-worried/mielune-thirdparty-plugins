@@ -1,8 +1,10 @@
-// melune-genre-radio v1.1.0 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.1.1 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
 //
+// v1.1.1：移除 media.local 权限（电脑端宿主会把仅声明该权限的插件判为不兼容并整插件隐藏），
+//   熟悉模式改为纯检索层加权（最热页段 + 主词高权重），电脑端与手机端表现一致。
 // v1.1.0：新增三档听歌模式（默认 / 熟悉 / 新鲜），选择后频道与「换一批」的选曲倾向随之变化：
-//   默认＝热门流行与新歌均衡；熟悉＝优先本机已存与常听曲目；新鲜＝优先冷门新曲与陌生发现。
+//   默认＝热门流行与新歌均衡；熟悉＝热门熟知曲目为主、少放冷门；新鲜＝优先冷门新曲与陌生发现。
 //
 // v1.0.1：当前 120 首播完自动再拉一轮 120 首，无缝衔接（队列结束自动补单，不打断下一首）。
 //
@@ -130,7 +132,7 @@ const STORAGE_ROUND = 'round.v1';
 const STORAGE_RECENT = 'recent.v1';
 const STORAGE_MODE = 'mode.v1';
 
-// 三档听歌模式：默认均衡 / 熟悉优先本机已存与常听 / 新鲜优先冷门新曲与陌生发现
+// 三档听歌模式：默认均衡 / 熟悉热门熟知为主 / 新鲜优先冷门新曲与陌生发现
 const MODE_META = {
   default: {
     label: '默认',
@@ -139,13 +141,13 @@ const MODE_META = {
   },
   familiar: {
     label: '熟悉',
-    desc: '优先本机已存与常听曲目',
-    tip: '已切换熟悉模式：优先本机已存与常听曲目',
+    desc: '热门熟知曲目为主，少放冷门',
+    tip: '已切换熟悉模式：热门熟知曲目为主，少放冷门',
   },
   fresh: {
     label: '新鲜',
     desc: '优先冷门新曲与陌生发现',
-    tip: '已切换新鲜模式：优先冷门新曲与新发现',
+    tip: '已切换新鲜模式：优先冷门新曲与陌生发现',
   },
 };
 
@@ -324,7 +326,6 @@ module.exports = defineMelunePlugin({
     let recentHashes = new Set();
     let recentTexts = new Set(); // 标题|歌手 复合键：hash / id 缺失或同源换号时也能去重
     let listenMode = 'default'; // 默认 / 熟悉 / 新鲜
-    let localKeys = null; // 本机已存曲目标题|歌手 集合（会话内缓存；无媒体权限时为空集）
 
     function pushedTextKey(song) {
       return `${String(song.title || '').trim().toLowerCase()}|${String(song.artist || '').trim().toLowerCase()}`;
@@ -424,29 +425,6 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    // 本机已存曲目标题|歌手集合（只读，不修改 / 删除本地文件）；宿主无媒体桥接或未授权时返回空集
-    async function ensureLocalKeys() {
-      if (localKeys) return localKeys;
-      localKeys = new Set();
-      try {
-        if (!ctx.media || typeof ctx.media.scanLocalAudio !== 'function') return localKeys;
-        let granted = true;
-        if (typeof ctx.media.checkPermission === 'function') {
-          granted = await ctx.media.checkPermission().catch(() => false);
-        }
-        if (!granted) return localKeys; // 未授权不主动弹权限框，熟悉模式降级为常见命中
-        const res = await ctx.media.scanLocalAudio({ minDurationSec: 15, limit: 2000 });
-        const tracks = Array.isArray(res && res.tracks) ? res.tracks : [];
-        tracks.forEach((t) => {
-          const key = `${String(t.title || '').trim().toLowerCase()}|${String(t.artist || '').trim().toLowerCase()}`;
-          if (key !== '|') localKeys.add(key);
-        });
-      } catch (err) {
-        ctx.log('warn', `本机曲库扫描失败：${(err && err.message) || err}`);
-      }
-      return localKeys;
-    }
-
     // ---- 候选池 ----
     async function runLimited(tasks, limit) {
       const results = [];
@@ -512,6 +490,7 @@ module.exports = defineMelunePlugin({
         pageOffset = ((round + 1) % 3) * PAGES_PER_KW;
       } else if (mode === 'familiar') {
         altKw = kws[(round + 2) % kws.length];
+        pageOffset = 0; // 熟悉模式固定取最热页段（1-3 页），少碰深页冷门
       }
 
       const tasks = [];
@@ -551,36 +530,9 @@ module.exports = defineMelunePlugin({
       let fresh = buckets.map((b) => b.filter(isFresh));
       if (fresh.reduce((n, b) => n + b.length, 0) === 0) fresh = buckets;
 
-      const local = await ensureLocalKeys();
-      const isLocal = (s) => local.has(pushedTextKey(s));
-
-      // 新鲜模式：尽量排除本机已存曲目，优先陌生发现；若全被排空则保留原桶
-      if (mode === 'fresh' && local.size) {
-        const unfamiliar = fresh.map((b) => b.filter((s) => !isLocal(s)));
-        if (unfamiliar.reduce((n, b) => n + b.length, 0) > 0) fresh = unfamiliar;
-      }
-
-      // 熟悉模式：把本机已存 / 常听曲目单独抽出优先入队，其余分桶再轮流补
-      let localHits = [];
-      if (mode === 'familiar' && local.size) {
-        const rest = fresh.map(() => []);
-        fresh.forEach((b, bi) => {
-          b.forEach((s) => {
-            if (isLocal(s)) localHits.push(s);
-            else rest[bi].push(s);
-          });
-        });
-        fresh = rest;
-      }
-
-      // 各层加权：默认 新鲜2:主词3:备词2；熟悉 新鲜2:主词4:备词1；新鲜 新鲜3:主词1:备词3
-      const weights = mode === 'familiar' ? [2, 4, 1] : mode === 'fresh' ? [3, 1, 3] : [2, 3, 2];
+      // 各层加权：默认 新鲜2:主词3:备词2；熟悉 新鲜2:主词5:备词1（少放冷门）；新鲜 新鲜3:主词1:备词3
+      const weights = mode === 'familiar' ? [2, 5, 1] : mode === 'fresh' ? [3, 1, 3] : [2, 3, 2];
       const items = [];
-      if (mode === 'familiar') {
-        shuffle(localHits).forEach((s) => {
-          if (items.length < POOL_TARGET) items.push(s);
-        });
-      }
       let added = true;
       while (added && items.length < POOL_TARGET) {
         added = false;
@@ -935,7 +887,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: `听歌模式：默认＝热门流行与新歌均衡；熟悉＝优先本机已存与常听曲目（需本机音频读取权限，未授权时降级为常见命中）；新鲜＝优先冷门新曲与陌生发现，尽量避开本机已存与近期推过的歌。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。「换一批」会换关键词与页码，并把最近推过的歌排到后面；曲目全部来自本机酷狗曲库，实际可播数量取决于曲库命中与试听权限。`,
+              text: `听歌模式：默认＝热门流行与新歌均衡；熟悉＝热门熟知曲目为主、少放冷门（固定取最热页段）；新鲜＝优先冷门新曲与陌生发现（备关键词 + 深页段 + 每日推荐加权）。三档模式在两端的取曲策略完全一致，不再依赖任何本机媒体权限。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。「换一批」会换关键词与页码，并把最近推过的歌排到后面；曲目全部来自本机酷狗曲库，实际可播数量取决于曲库命中与试听权限。`,
             },
           ],
         });
