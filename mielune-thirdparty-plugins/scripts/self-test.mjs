@@ -217,6 +217,10 @@ async function main() {
     }
 
     if (manifest.id === 'melune-multi-import') {
+      // 桌面端入口锁定：显式双端平台 + 独立页面 + 资料库入口（与官方 QQ/汽水插件清单对齐）
+      assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '全源导入：声明安卓与桌面双端平台');
+      assert.strictEqual(manifest.presentation, 'page', '全源导入：独立页面呈现');
+      assert.strictEqual(manifest.entrySurface, 'library', '全源导入：资料库入口挂载');
       await panel.onAction('switchPlatform', { id: 'qq' });
       const view = panel.render();
       validateView(view, manifest.id);
