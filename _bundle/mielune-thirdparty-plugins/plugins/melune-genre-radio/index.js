@@ -1,5 +1,8 @@
-// melune-genre-radio v1.0.1 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.1.0 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.1.0：新增三档听歌模式（默认 / 熟悉 / 新鲜），选择后频道与「换一批」的选曲倾向随之变化：
+//   默认＝热门流行与新歌均衡；熟悉＝优先本机已存与常听曲目；新鲜＝优先冷门新曲与陌生发现。
 //
 // v1.0.1：当前 120 首播完自动再拉一轮 120 首，无缝衔接（队列结束自动补单，不打断下一首）。
 //
@@ -125,6 +128,26 @@ const GENRES = [
 const STORAGE_KEY = 'lastGenre';
 const STORAGE_ROUND = 'round.v1';
 const STORAGE_RECENT = 'recent.v1';
+const STORAGE_MODE = 'mode.v1';
+
+// 三档听歌模式：默认均衡 / 熟悉优先本机已存与常听 / 新鲜优先冷门新曲与陌生发现
+const MODE_META = {
+  default: {
+    label: '默认',
+    desc: '热门流行与新歌均衡搭配',
+    tip: '已切换默认模式：热门流行与新歌均衡搭配',
+  },
+  familiar: {
+    label: '熟悉',
+    desc: '优先本机已存与常听曲目',
+    tip: '已切换熟悉模式：优先本机已存与常听曲目',
+  },
+  fresh: {
+    label: '新鲜',
+    desc: '优先冷门新曲与陌生发现',
+    tip: '已切换新鲜模式：优先冷门新曲与新发现',
+  },
+};
 
 const POOL_TARGET = 120; // 一轮入队 120 首；播完自动再补 120 首，无限叠加
 const POOL_CACHE_MS = 10 * 60 * 1000;
@@ -297,9 +320,11 @@ module.exports = defineMelunePlugin({
     let refilling = false;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
-    const pools = new Map(); // genreId -> { at, items }
+    const pools = new Map(); // `genreId:mode` -> { at, items }
     let recentHashes = new Set();
     let recentTexts = new Set(); // 标题|歌手 复合键：hash / id 缺失或同源换号时也能去重
+    let listenMode = 'default'; // 默认 / 熟悉 / 新鲜
+    let localKeys = null; // 本机已存曲目标题|歌手 集合（会话内缓存；无媒体权限时为空集）
 
     function pushedTextKey(song) {
       return `${String(song.title || '').trim().toLowerCase()}|${String(song.artist || '').trim().toLowerCase()}`;
@@ -346,6 +371,12 @@ module.exports = defineMelunePlugin({
     } catch (err) {
       // 忽略
     }
+    try {
+      const savedMode = await ctx.storage.get(STORAGE_MODE, 'default');
+      if (MODE_META[String(savedMode)]) listenMode = String(savedMode);
+    } catch (err) {
+      // 忽略
+    }
 
     async function persistGenre(id) {
       try {
@@ -383,6 +414,37 @@ module.exports = defineMelunePlugin({
       } catch (err) {
         // 忽略
       }
+    }
+
+    async function persistMode() {
+      try {
+        await ctx.storage.set(STORAGE_MODE, listenMode);
+      } catch (err) {
+        ctx.log('warn', `记住听歌模式失败：${(err && err.message) || err}`);
+      }
+    }
+
+    // 本机已存曲目标题|歌手集合（只读，不修改 / 删除本地文件）；宿主无媒体桥接或未授权时返回空集
+    async function ensureLocalKeys() {
+      if (localKeys) return localKeys;
+      localKeys = new Set();
+      try {
+        if (!ctx.media || typeof ctx.media.scanLocalAudio !== 'function') return localKeys;
+        let granted = true;
+        if (typeof ctx.media.checkPermission === 'function') {
+          granted = await ctx.media.checkPermission().catch(() => false);
+        }
+        if (!granted) return localKeys; // 未授权不主动弹权限框，熟悉模式降级为常见命中
+        const res = await ctx.media.scanLocalAudio({ minDurationSec: 15, limit: 2000 });
+        const tracks = Array.isArray(res && res.tracks) ? res.tracks : [];
+        tracks.forEach((t) => {
+          const key = `${String(t.title || '').trim().toLowerCase()}|${String(t.artist || '').trim().toLowerCase()}`;
+          if (key !== '|') localKeys.add(key);
+        });
+      } catch (err) {
+        ctx.log('warn', `本机曲库扫描失败：${(err && err.message) || err}`);
+      }
+      return localKeys;
     }
 
     // ---- 候选池 ----
@@ -433,15 +495,24 @@ module.exports = defineMelunePlugin({
       return hits;
     }
 
-    async function buildPool(genre, round) {
-      const cached = pools.get(genre.id);
+    async function buildPool(genre, round, mode) {
+      const cacheKey = `${genre.id}:${mode}`;
+      const cached = pools.get(cacheKey);
       if (cached && Date.now() - cached.at < POOL_CACHE_MS && cached.items.length >= POOL_TARGET) {
         return cached.items;
       }
       const kws = genre.kw && genre.kw.length ? genre.kw : [genre.label];
-      const baseKw = kws[round % kws.length];
-      const altKw = kws[(round + 1) % kws.length];
-      const pageOffset = (round % 3) * PAGES_PER_KW; // 页段轮换：1-3 / 4-6 / 7-9
+      // 新鲜模式：备关键词与后页段优先，扩大陌生发现；熟悉模式：主词常见命中为主，备词取更远的一条
+      let baseKw = kws[round % kws.length];
+      let altKw = kws[(round + 1) % kws.length];
+      let pageOffset = (round % 3) * PAGES_PER_KW; // 页段轮换：1-3 / 4-6 / 7-9
+      if (mode === 'fresh') {
+        baseKw = kws[(round + 1) % kws.length];
+        altKw = kws[round % kws.length];
+        pageOffset = ((round + 1) % 3) * PAGES_PER_KW;
+      } else if (mode === 'familiar') {
+        altKw = kws[(round + 2) % kws.length];
+      }
 
       const tasks = [];
       tasks.push(() => fetchDailyHits(genre));
@@ -477,26 +548,53 @@ module.exports = defineMelunePlugin({
 
       // 永久去重：已推过的歌（hash/id 或标题+歌手）不再入池；仅当全部候选都被排空时才回退原始桶
       const isFresh = (s) => !recentHashes.has(String(s.hash || s.id)) && !recentTexts.has(pushedTextKey(s));
-      const fresh = buckets.map((b) => b.filter(isFresh));
-      const use = fresh.reduce((n, b) => n + b.length, 0) === 0 ? buckets : fresh;
+      let fresh = buckets.map((b) => b.filter(isFresh));
+      if (fresh.reduce((n, b) => n + b.length, 0) === 0) fresh = buckets;
 
-      // 加权轮流取：新鲜层 2 : 主关键词 3 : 备关键词 2
-      const weights = [2, 3, 2];
+      const local = await ensureLocalKeys();
+      const isLocal = (s) => local.has(pushedTextKey(s));
+
+      // 新鲜模式：尽量排除本机已存曲目，优先陌生发现；若全被排空则保留原桶
+      if (mode === 'fresh' && local.size) {
+        const unfamiliar = fresh.map((b) => b.filter((s) => !isLocal(s)));
+        if (unfamiliar.reduce((n, b) => n + b.length, 0) > 0) fresh = unfamiliar;
+      }
+
+      // 熟悉模式：把本机已存 / 常听曲目单独抽出优先入队，其余分桶再轮流补
+      let localHits = [];
+      if (mode === 'familiar' && local.size) {
+        const rest = fresh.map(() => []);
+        fresh.forEach((b, bi) => {
+          b.forEach((s) => {
+            if (isLocal(s)) localHits.push(s);
+            else rest[bi].push(s);
+          });
+        });
+        fresh = rest;
+      }
+
+      // 各层加权：默认 新鲜2:主词3:备词2；熟悉 新鲜2:主词4:备词1；新鲜 新鲜3:主词1:备词3
+      const weights = mode === 'familiar' ? [2, 4, 1] : mode === 'fresh' ? [3, 1, 3] : [2, 3, 2];
       const items = [];
+      if (mode === 'familiar') {
+        shuffle(localHits).forEach((s) => {
+          if (items.length < POOL_TARGET) items.push(s);
+        });
+      }
       let added = true;
       while (added && items.length < POOL_TARGET) {
         added = false;
-        for (let bi = 0; bi < use.length; bi += 1) {
+        for (let bi = 0; bi < fresh.length; bi += 1) {
           for (let n = 0; n < weights[bi]; n += 1) {
-            if (!use[bi].length) break;
-            items.push(use[bi].shift());
+            if (!fresh[bi].length) break;
+            items.push(fresh[bi].shift());
             added = true;
             if (items.length >= POOL_TARGET) break;
           }
           if (items.length >= POOL_TARGET) break;
         }
       }
-      pools.set(genre.id, { at: Date.now(), items });
+      pools.set(cacheKey, { at: Date.now(), items });
       return items;
     }
 
@@ -519,7 +617,7 @@ module.exports = defineMelunePlugin({
         const round = (rounds.get(genre.id) || 0) + 1;
         rounds.set(genre.id, round);
         void persistRounds();
-        const songs = await buildPool(genre, round);
+        const songs = await buildPool(genre, round, listenMode);
         if (!songs.length) {
           poolTip = `「${genre.label}」这一轮没匹配到曲目，再点一次会换关键词与页段重试。`;
           toast(poolTip, 3000);
@@ -582,7 +680,7 @@ module.exports = defineMelunePlugin({
         const round = (rounds.get(genre.id) || 0) + 1;
         rounds.set(genre.id, round);
         void persistRounds();
-        const songs = await buildPool(genre, round);
+        const songs = await buildPool(genre, round, listenMode);
         if (!songs.length) {
           poolTip = `「${genre.label}」这一轮没匹配到曲目，可手动点「换一批」重试。`;
           return;
@@ -721,6 +819,22 @@ module.exports = defineMelunePlugin({
         sections.push({
           blocks: [
             {
+              type: 'segmented',
+              id: 'listenMode',
+              value: listenMode,
+              action: 'switchMode',
+              options: [
+                { id: 'default', label: '默认模式' },
+                { id: 'familiar', label: '熟悉模式' },
+                { id: 'fresh', label: '新鲜模式' },
+              ],
+            },
+          ],
+        });
+
+        sections.push({
+          blocks: [
+            {
               type: 'search-bar',
               id: 'channelQuery',
               placeholder: '搜频道：助眠 / 粤语 / 健身 / 通勤…',
@@ -801,6 +915,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'kv-grid',
               items: [
+                { label: '听歌模式', value: `${MODE_META[listenMode].label} · ${MODE_META[listenMode].desc}` },
                 { label: '频道总数', value: `${GENRES.length} 个` },
                 { label: '本轮队列', value: `${POOL_TARGET} 首上限` },
                 { label: '播放状态', value: activeGenre ? (playingPaused ? '已暂停' : '播放中') : lastGenre ? '未播放（上次频道已记住）' : '未开始' },
@@ -820,7 +935,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。「换一批」会换关键词与页码，并把最近推过的歌排到后面；曲目全部来自本机酷狗曲库，实际可播数量取决于曲库命中与试听权限。',
+              text: `听歌模式：默认＝热门流行与新歌均衡；熟悉＝优先本机已存与常听曲目（需本机音频读取权限，未授权时降级为常见命中）；新鲜＝优先冷门新曲与陌生发现，尽量避开本机已存与近期推过的歌。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。「换一批」会换关键词与页码，并把最近推过的歌排到后面；曲目全部来自本机酷狗曲库，实际可播数量取决于曲库命中与试听权限。`,
             },
           ],
         });
@@ -829,6 +944,14 @@ module.exports = defineMelunePlugin({
       },
 
       async onAction(action, payload) {
+        if (action === 'switchMode') {
+          const next = String((payload && payload.value) || 'default');
+          listenMode = MODE_META[next] ? next : 'default';
+          await persistMode();
+          toast(MODE_META[listenMode].tip, 2200);
+          refresh();
+          return;
+        }
         if (action === 'playGenre' || action === 'replayGenre') {
           await playGenre(String((payload && payload.id) || ''));
           return;

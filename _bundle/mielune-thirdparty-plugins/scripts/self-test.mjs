@@ -67,6 +67,11 @@ function makeCtx() {
       playTracks: async (tracks) => played.push(tracks),
       onTrackChange: (h) => { trackHandler = h; },
     },
+    media: {
+      checkPermission: async () => false,
+      requestPermission: async () => false,
+      scanLocalAudio: async () => ({ granted: false, tracks: [] }),
+    },
     log: (lvl, msg) => logs.push([lvl, msg]),
     registerPanel: (p) => { panel = p; },
     store,
@@ -140,6 +145,18 @@ async function main() {
           .filter((b) => b.type === 'media-grid')
           .map((b) => b.items.map((i) => i.id));
       const orderBefore = orderOf(panel.render());
+
+      // 三档听歌模式：选择器存在、默认选中、可切换并持久化到本机存储
+      const findSeg = () => panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'listenMode');
+      const segBefore = findSeg();
+      assert.ok(segBefore && segBefore.options.length === 3, '曲风电台：默认/熟悉/新鲜三档模式选择器存在');
+      assert.deepStrictEqual(segBefore.options.map((o) => o.id), ['default', 'familiar', 'fresh'], '曲风电台：三档模式选项齐全');
+      assert.strictEqual(segBefore.value, 'default', '曲风电台：初始选中默认模式');
+      await panel.onAction('switchMode', { value: 'fresh' });
+      assert.strictEqual(JSON.parse(ctx.store.get('mode.v1')), 'fresh', '曲风电台：新鲜模式写入本机存储');
+      assert.strictEqual(findSeg().value, 'fresh', '曲风电台：切换后面板显示新鲜模式');
+      await panel.onAction('switchMode', { value: 'familiar' });
+      assert.strictEqual(findSeg().value, 'familiar', '曲风电台：切换到熟悉模式');
 
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');
