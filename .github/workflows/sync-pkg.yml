@@ -1,0 +1,37 @@
+name: sync-pkg
+run-name: sync-pkg v1.1.0
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download live source
+        run: |
+          mkdir -p /tmp/live
+          curl -fL --retry 3 "https://aka.doubaocdn.com/s/mAZBKFhxgo" -o /tmp/live/live.zip
+          unzip -q /tmp/live/live.zip -d /tmp/live
+          test -d /tmp/live/mielune-thirdparty-plugins
+      - name: Sync live + mirror, rebuild bundle.zip
+        run: |
+          set -e
+          rm -rf mielune-thirdparty-plugins
+          cp -r /tmp/live/mielune-thirdparty-plugins ./mielune-thirdparty-plugins
+          rm -rf _bundle/mielune-thirdparty-plugins
+          mkdir -p _bundle
+          cp -r /tmp/live/mielune-thirdparty-plugins _bundle/mielune-thirdparty-plugins
+          rm -f bundle.zip
+          zip -r -q bundle.zip mielune-thirdparty-plugins
+      - name: Commit
+        run: |
+          git config user.name "forget-worried"
+          git config user.email "forget-worried@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "nothing to commit" && exit 0
+          git commit -m "sync: 听歌识曲-PC v1.1.0 纯桌面定位与能力边界如实化"
+          git push
