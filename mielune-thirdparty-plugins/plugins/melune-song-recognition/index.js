@@ -1,6 +1,6 @@
-// melune-song-recognition v1.2.1 — 听歌识曲-PC (melune-ext/v1)
+// melune-song-recognition v1.2.2 — 听歌识曲-PC (melune-ext/v1)
 // 采集通道：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准直采。
-// Web 直采按用户所选来源逐级尝试：屏幕/标签页音频共享（getDisplayMedia 系统回环）→
+// Web 直采按用户所选来源逐级尝试：屏幕音频共享（getDisplayMedia，整屏优先并纳入系统音频回环）→
 // 立体声混音/回环输入设备 → 麦克风（getUserMedia + AudioContext），下采样 8kHz 单声道 16bit PCM，
 // 统一提交前端酷狗声纹匹配。附实时电平与静音诊断，两条通道都不可用时明确降级，不伪造采集结果。
 // 状态机改编自官方 melune-audio-match（MIT）。
@@ -158,9 +158,12 @@ module.exports = defineMelunePlugin({
     // ---- 三路 Web 采集源：屏幕音频回环 / 立体声混音回环输入 / 麦克风 ----
     async function openDisplayStream() {
       if (!hasDisplay) throw new Error('当前环境不支持屏幕/标签页音频共享');
+      // displaySurface: monitor —— 提示浏览器优先共享整个屏幕；systemAudio: include —— 请求纳入系统音频回环轨道。
+      // 注：浏览器原生选择器为系统强制弹出，网页沙箱无法去除；选择整屏并保留「分享系统音频」即可抓到桌面播放声。
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: { displaySurface: 'monitor' },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        systemAudio: 'include',
       });
       const audioTracks = stream.getAudioTracks();
       if (!audioTracks || !audioTracks.length) {
@@ -170,7 +173,7 @@ module.exports = defineMelunePlugin({
       }
       // 只保留音频轨，停止视频轨以降低占用
       stream.getVideoTracks().forEach((t) => t.stop());
-      const label = audioTracks[0].label || '屏幕/标签页';
+      const label = audioTracks[0].label || '屏幕';
       return { stream, label: `屏幕音频 · ${label}` };
     }
 
@@ -658,7 +661,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '本插件仅适配电脑端。采集来源：「自动选择」依次尝试屏幕/标签页音频共享、立体声混音回环输入与麦克风；「屏幕音频」通过 getDisplayMedia 共享当前窗口/标签页并勾选系统音频来捕捉播放声；「麦克风」仅收录环境外放声音。采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予对应权限，面板会明确提示暂不支持，不会伪造采集结果。',
+              text: '本插件仅适配电脑端。采集来源：「自动选择」依次尝试整屏音频共享、立体声混音回环输入与麦克风；「屏幕音频」通过 getDisplayMedia 优先共享整个屏幕并纳入系统音频回环来捕捉播放声（浏览器原生选择器为系统强制弹出，需在其中选择整屏并保留「分享系统音频」）；「麦克风」仅收录环境外放声音。采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予对应权限，面板会明确提示暂不支持，不会伪造采集结果。',
             },
           ],
         });
