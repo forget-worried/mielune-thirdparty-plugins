@@ -1,7 +1,9 @@
-// melune-song-recognition v1.2.0 — 听歌识曲-PC (melune-ext/v1)
-// 双通道采集：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准麦克风直采
-// （getUserMedia + AudioContext，下采样到 8kHz 单声道 16bit PCM），统一提交前端酷狗声纹匹配。
-// 两条通道都不可用时明确降级，不伪造采集结果。状态机改编自官方 melune-audio-match（MIT）。
+// melune-song-recognition v1.2.1 — 听歌识曲-PC (melune-ext/v1)
+// 采集通道：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准直采。
+// Web 直采按用户所选来源逐级尝试：屏幕/标签页音频共享（getDisplayMedia 系统回环）→
+// 立体声混音/回环输入设备 → 麦克风（getUserMedia + AudioContext），下采样 8kHz 单声道 16bit PCM，
+// 统一提交前端酷狗声纹匹配。附实时电平与静音诊断，两条通道都不可用时明确降级，不伪造采集结果。
+// 状态机改编自官方 melune-audio-match（MIT）。
 //
 // 状态：idle | listening | probing | matched | empty | error
 // 探测阈值：3.2s / 6.4s / 10.2s / 14.5s 分段采样提交声纹匹配，最长采集 16s。
@@ -31,12 +33,15 @@ module.exports = defineMelunePlugin({
       navigator &&
       navigator.mediaDevices &&
       typeof navigator.mediaDevices.getUserMedia === 'function';
+    const hasDisplay =
+      hasNav && typeof navigator.mediaDevices.getDisplayMedia === 'function';
     const AC =
       (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) ||
       (typeof AudioContext !== 'undefined' ? AudioContext : null);
     const webReady = Boolean(hasNav && AC && typeof btoa === 'function');
 
-    let prefs = { backgroundMode: true };
+    // audioSource: 'auto'（屏幕音频→回环输入→麦克风） | 'display'（仅屏幕/标签页音频） | 'mic'（仅麦克风）
+    let prefs = { backgroundMode: true, audioSource: 'auto' };
     let history = [];
     let phase = 'idle';
     let elapsedMs = 0;
@@ -58,16 +63,23 @@ module.exports = defineMelunePlugin({
     let webFloatTotal = 0;
     let webStartTs = 0;
     let webLevel = 0;
+    let webSourceLabel = '';
+    let mutedMs = 0; // 连续静音累计（毫秒）
 
     const savedPrefs = await ctx.storage.get(PREFS_KEY, null);
     if (savedPrefs && typeof savedPrefs === 'object') {
       prefs.backgroundMode = savedPrefs.backgroundMode !== false;
+      const src = String(savedPrefs.audioSource || 'auto');
+      prefs.audioSource = ['auto', 'display', 'mic'].includes(src) ? src : 'auto';
     }
     const savedHistory = await ctx.storage.get(HISTORY_KEY, []);
     if (Array.isArray(savedHistory)) history = savedHistory.slice(0, 30);
 
     function persistPrefs() {
-      void ctx.storage.set(PREFS_KEY, { backgroundMode: prefs.backgroundMode });
+      void ctx.storage.set(PREFS_KEY, {
+        backgroundMode: prefs.backgroundMode,
+        audioSource: prefs.audioSource,
+      });
     }
     function persistHistory() {
       void ctx.storage.set(HISTORY_KEY, history.slice(0, 30));
@@ -139,12 +151,87 @@ module.exports = defineMelunePlugin({
       webFloatChunks = [];
       webFloatTotal = 0;
       webLevel = 0;
+      mutedMs = 0;
+      webSourceLabel = '';
     }
-    async function webStartCapture() {
-      webStream = await navigator.mediaDevices.getUserMedia({
+
+    // ---- 三路 Web 采集源：屏幕音频回环 / 立体声混音回环输入 / 麦克风 ----
+    async function openDisplayStream() {
+      if (!hasDisplay) throw new Error('当前环境不支持屏幕/标签页音频共享');
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+      });
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks || !audioTracks.length) {
+        // 共享窗口/标签页时未勾选「共享系统音频」：清理轨道并抛出，便于上层回退
+        stream.getTracks().forEach((t) => t.stop());
+        throw new Error('共享时未勾选「共享系统音频」，未拿到音频轨道');
+      }
+      // 只保留音频轨，停止视频轨以降低占用
+      stream.getVideoTracks().forEach((t) => t.stop());
+      const label = audioTracks[0].label || '屏幕/标签页';
+      return { stream, label: `屏幕音频 · ${label}` };
+    }
+
+    async function openLoopbackStream() {
+      let devices = [];
+      try {
+        devices = await navigator.mediaDevices.enumerateDevices();
+      } catch {
+        devices = [];
+      }
+      const input = devices.filter((d) => d && d.kind === 'audioinput');
+      const loopback = input.find((d) =>
+        /混音|立体声|stereo\s*mix|loopback|what u hear|线路输入|line\s*in|回放|回环/i.test(d.label || ''),
+      );
+      if (!loopback) return null;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: loopback.deviceId ? { exact: loopback.deviceId } : undefined,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+        },
+        video: false,
+      });
+      return { stream, label: `回环输入 · ${loopback.label || '立体声混音'}` };
+    }
+
+    async function openMicStream() {
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
         video: false,
       });
+      const track = stream.getAudioTracks()[0];
+      return { stream, label: `麦克风 · ${track ? track.label : '默认麦克风'}` };
+    }
+
+    async function webStartCapture() {
+      let opened = null;
+      const src = prefs.audioSource;
+      if (src === 'mic') {
+        opened = await openMicStream();
+      } else if (src === 'display') {
+        opened = await openDisplayStream();
+      } else {
+        // auto：屏幕音频回环 → 回环输入设备 → 麦克风，逐级尝试
+        const attempts = [openDisplayStream, openLoopbackStream, openMicStream];
+        let lastErr = null;
+        for (const fn of attempts) {
+          try {
+            opened = await fn();
+            if (opened) break;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        if (!opened) throw lastErr || new Error('未取得可用音频输入');
+      }
+
+      webStream = opened.stream;
+      webSourceLabel = opened.label;
       webCtx = new AC();
       webSource = webCtx.createMediaStreamSource(webStream);
       webProcessor = webCtx.createScriptProcessor(4096, 1, 1);
@@ -162,7 +249,9 @@ module.exports = defineMelunePlugin({
       webSource.connect(webProcessor);
       webProcessor.connect(webCtx.destination);
       webStartTs = Date.now();
+      mutedMs = 0;
     }
+
     function webStopCapture() {
       try { webProcessor && webProcessor.disconnect(); } catch { /* noop */ }
       try { webSource && webSource.disconnect(); } catch { /* noop */ }
@@ -316,6 +405,11 @@ module.exports = defineMelunePlugin({
           );
         } else if (channel === 'web') {
           const snap = webSnapshot();
+          if (snap.level < 0.01) {
+            mutedMs += 320;
+          } else {
+            mutedMs = 0;
+          }
           const active = webFloatTotal > 0;
           handleProgressSample(
             seq,
@@ -338,7 +432,7 @@ module.exports = defineMelunePlugin({
       } else {
         channel = 'none';
         phase = 'error';
-        errorText = '当前环境未开放麦克风采集（原生桥接与浏览器录音均不可用），请在手机端使用听歌识曲，或升级主程序';
+        errorText = '当前环境未开放音频采集（原生桥接与浏览器录音/屏幕共享均不可用），请升级主程序后重试';
         ctx.ui.refreshPanel();
         return;
       }
@@ -371,7 +465,7 @@ module.exports = defineMelunePlugin({
               channel = 'web';
             } else {
               phase = 'error';
-              errorText = (startRes && startRes.error) || '电脑麦克风未被授权，或主程序未开放桌面麦克风采集桥接';
+              errorText = (startRes && startRes.error) || '电脑音频未被授权，或主程序未开放桌面采集桥接';
               ctx.ui.refreshPanel();
               return;
             }
@@ -386,7 +480,7 @@ module.exports = defineMelunePlugin({
             if (seq !== sessionSeq) return;
           } catch (err) {
             phase = 'error';
-            errorText = `麦克风授权失败：${(err && err.message) || '浏览器未授予录音权限'}`;
+            errorText = `音频采集启动失败：${(err && err.message) || '浏览器未授予录音/屏幕共享权限'}`;
             ctx.ui.refreshPanel();
             return;
           }
@@ -395,7 +489,7 @@ module.exports = defineMelunePlugin({
         startPollingLoop(seq);
       } catch (err) {
         phase = 'error';
-        errorText = (err && err.message) || '电脑麦克风启动失败：当前环境未开放麦克风采集';
+        errorText = (err && err.message) || '音频采集启动失败：当前环境未开放音频输入';
         ctx.ui.refreshPanel();
       }
     }
@@ -418,10 +512,15 @@ module.exports = defineMelunePlugin({
       render() {
         const isActive = phase === 'listening' || phase === 'probing';
         const secText = `${Math.max(0, elapsedMs / 1000).toFixed(1)}s`;
-        const channelLabel = channel === 'bridge' ? '原生桥接采集' : channel === 'web' ? '浏览器麦克风直采' : '';
+        const channelLabel =
+          channel === 'bridge'
+            ? '原生桥接采集'
+            : channel === 'web'
+              ? `浏览器采集 · ${webSourceLabel || '未选定来源'}`
+              : '';
         const heroTitle =
           phase === 'listening'
-            ? '正在聆听周围声音…'
+            ? '正在聆听播放中的歌曲…'
             : phase === 'probing'
               ? '正在匹配声纹特征…'
               : phase === 'matched'
@@ -439,8 +538,8 @@ module.exports = defineMelunePlugin({
               : phase === 'error'
                 ? errorText
                 : phase === 'empty'
-                  ? '请靠近音源或提高音量后再试一次'
-                  : '采集环境声纹，分段采样后提交酷狗声纹匹配，命中结果一键播放 / 收藏';
+                  ? '请确认音源正在播放、音量充足后再试一次'
+                  : '采集播放声纹，分段采样后提交酷狗声纹匹配，命中结果一键播放 / 收藏';
 
         const sections = [
           {
@@ -449,7 +548,7 @@ module.exports = defineMelunePlugin({
                 type: 'hero-banner',
                 title: heroTitle,
                 subtitle: heroSub,
-                badge: channelLabel || '桌面麦克风识曲',
+                badge: channelLabel || '桌面识曲',
                 tone: isActive ? 'accent' : phase === 'matched' ? 'emerald' : 'indigo',
                 primaryAction: isActive
                   ? { label: '停止识曲', action: 'stop_match', allowWhileBusy: true }
@@ -467,6 +566,15 @@ module.exports = defineMelunePlugin({
             total: 15,
             detail: `${secText} · 音量 ${Math.round(level * 100)}%`,
             tone: 'accent',
+          });
+        }
+
+        // 静音诊断：采集已超过 4s 且持续静音，提示音源/共享方式问题
+        if (isActive && elapsedMs > 4000 && mutedMs > 2000) {
+          sections[0].blocks.push({
+            type: 'notice',
+            tone: 'rose',
+            text: '当前采集到的声音很轻或为静音：识别电脑播放的歌曲时，请在共享弹窗勾选「共享系统音频」；若使用麦克风，请确认扬声器外放且麦克风未被静音。',
           });
         }
 
@@ -493,18 +601,32 @@ module.exports = defineMelunePlugin({
           });
         }
 
-        // 后台持续识曲开关（仅在采集通道可用时呈现）
-        const toggles = [
-          {
-            type: 'toggle',
-            id: 'bg_match_mode',
-            label: '后台持续识曲',
-            sub: '识曲期间切到其他软件也能持续采音并推送结果通知',
-            value: prefs.backgroundMode,
-            action: 'toggle_background',
-          },
-        ];
-        sections.push({ title: '识曲偏好', blocks: toggles });
+        // 采集来源选择 + 后台持续识曲开关
+        sections.push({
+          title: '识曲偏好',
+          blocks: [
+            {
+              type: 'segmented',
+              id: 'audioSource',
+              value: prefs.audioSource,
+              action: 'switch_source',
+              size: 'sm',
+              options: [
+                { id: 'auto', label: '自动选择' },
+                { id: 'display', label: '屏幕音频' },
+                { id: 'mic', label: '麦克风' },
+              ],
+            },
+            {
+              type: 'toggle',
+              id: 'bg_match_mode',
+              label: '后台持续识曲',
+              sub: '识曲期间切到其他软件也能持续采音并推送结果通知',
+              value: prefs.backgroundMode,
+              action: 'toggle_background',
+            },
+          ],
+        });
 
         if (history.length > 0) {
           sections.push({
@@ -536,12 +658,12 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '本插件仅适配电脑端。优先使用主程序原生麦克风桥接；桥接未开放时自动退回浏览器标准麦克风直采，采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予录音权限，面板会明确提示暂不支持，不会伪造采集结果。',
+              text: '本插件仅适配电脑端。采集来源：「自动选择」依次尝试屏幕/标签页音频共享、立体声混音回环输入与麦克风；「屏幕音频」通过 getDisplayMedia 共享当前窗口/标签页并勾选系统音频来捕捉播放声；「麦克风」仅收录环境外放声音。采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予对应权限，面板会明确提示暂不支持，不会伪造采集结果。',
             },
           ],
         });
 
-        return { subtitle: '麦克风环境声纹识别 · 结果一键播放收藏', sections };
+        return { subtitle: '播放声纹识别 · 结果一键播放收藏', sections };
       },
 
       async onAction(action, payload) {
@@ -553,6 +675,14 @@ module.exports = defineMelunePlugin({
         if (action === 'stop_match') {
           ctx.ui.haptic('light');
           await stopCapture(false);
+          return;
+        }
+        if (action === 'switch_source') {
+          const src = String((payload && payload.value) || (payload && payload.id) || 'auto');
+          prefs.audioSource = ['auto', 'display', 'mic'].includes(src) ? src : 'auto';
+          persistPrefs();
+          ctx.ui.haptic('selection');
+          ctx.ui.refreshPanel();
           return;
         }
         if (action === 'toggle_background') {
