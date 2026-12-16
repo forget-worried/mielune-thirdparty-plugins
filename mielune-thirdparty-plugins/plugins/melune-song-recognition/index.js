@@ -1,8 +1,11 @@
-// melune-song-recognition v1.2.2 — 听歌识曲-PC (melune-ext/v1)
+// melune-song-recognition v1.2.3 — 听歌识曲-PC (melune-ext/v1)
 // 采集通道：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准直采。
-// Web 直采按用户所选来源逐级尝试：屏幕音频共享（getDisplayMedia，整屏优先并纳入系统音频回环）→
-// 立体声混音/回环输入设备 → 麦克风（getUserMedia + AudioContext），下采样 8kHz 单声道 16bit PCM，
-// 统一提交前端酷狗声纹匹配。附实时电平与静音诊断，两条通道都不可用时明确降级，不伪造采集结果。
+// Web 直采按用户所选来源逐级尝试：立体声混音/回环输入设备（getUserMedia，免屏幕共享弹窗）→
+// 整屏音频共享（getDisplayMedia，displaySurface 整屏优先并纳入系统音频回环）→ 麦克风（getUserMedia + AudioContext），
+// 下采样 8kHz 单声道 16bit PCM，统一提交前端酷狗声纹匹配。
+// 注：getDisplayMedia 的来源选择器为浏览器/WebView2 系统强制弹出，网页插件沙箱无法隐藏、无法预选整屏或
+// 「共享系统音频」开关、也无法自动确认；需在弹窗内手动选择整屏并保留系统音频。附实时电平与静音诊断，
+// 两条通道都不可用时明确降级，不伪造采集结果。
 // 状态机改编自官方 melune-audio-match（MIT）。
 //
 // 状态：idle | listening | probing | matched | empty | error
@@ -40,7 +43,7 @@ module.exports = defineMelunePlugin({
       (typeof AudioContext !== 'undefined' ? AudioContext : null);
     const webReady = Boolean(hasNav && AC && typeof btoa === 'function');
 
-    // audioSource: 'auto'（屏幕音频→回环输入→麦克风） | 'display'（仅屏幕/标签页音频） | 'mic'（仅麦克风）
+    // audioSource: 'auto'（回环输入→整屏共享→麦克风） | 'display'（仅屏幕/标签页音频） | 'mic'（仅麦克风）
     let prefs = { backgroundMode: true, audioSource: 'auto' };
     let history = [];
     let phase = 'idle';
@@ -159,7 +162,11 @@ module.exports = defineMelunePlugin({
     async function openDisplayStream() {
       if (!hasDisplay) throw new Error('当前环境不支持屏幕/标签页音频共享');
       // displaySurface: monitor —— 提示浏览器优先共享整个屏幕；systemAudio: include —— 请求纳入系统音频回环轨道。
-      // 注：浏览器原生选择器为系统强制弹出，网页沙箱无法去除；选择整屏并保留「分享系统音频」即可抓到桌面播放声。
+      // 注：浏览器原生选择器为系统强制弹出，网页沙箱无法去除、无法预选整屏、也无法代勾「共享系统音频」开关；
+      // 弹出后请手动选择「整个屏幕」，并把底部「共享时包含系统音频」开关打开，再点「共享」。
+      if (ctx.ui && typeof ctx.ui.toast === 'function') {
+        ctx.ui.toast('请在共享弹窗打开「共享时包含系统音频」，再点共享');
+      }
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { displaySurface: 'monitor' },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
@@ -169,7 +176,7 @@ module.exports = defineMelunePlugin({
       if (!audioTracks || !audioTracks.length) {
         // 共享窗口/标签页时未勾选「共享系统音频」：清理轨道并抛出，便于上层回退
         stream.getTracks().forEach((t) => t.stop());
-        throw new Error('共享时未勾选「共享系统音频」，未拿到音频轨道');
+        throw new Error('共享时未打开「共享时包含系统音频」，未拿到音频轨道');
       }
       // 只保留音频轨，停止视频轨以降低占用
       stream.getVideoTracks().forEach((t) => t.stop());
@@ -219,8 +226,8 @@ module.exports = defineMelunePlugin({
       } else if (src === 'display') {
         opened = await openDisplayStream();
       } else {
-        // auto：屏幕音频回环 → 回环输入设备 → 麦克风，逐级尝试
-        const attempts = [openDisplayStream, openLoopbackStream, openMicStream];
+        // auto：回环输入设备（立体声混音/回环，免屏幕共享弹窗）→ 整屏音频共享（getDisplayMedia）→ 麦克风，逐级尝试
+        const attempts = [openLoopbackStream, openDisplayStream, openMicStream];
         let lastErr = null;
         for (const fn of attempts) {
           try {
@@ -577,7 +584,7 @@ module.exports = defineMelunePlugin({
           sections[0].blocks.push({
             type: 'notice',
             tone: 'rose',
-            text: '当前采集到的声音很轻或为静音：识别电脑播放的歌曲时，请在共享弹窗勾选「共享系统音频」；若使用麦克风，请确认扬声器外放且麦克风未被静音。',
+            text: '当前采集到的声音很轻或为静音：识别电脑播放的歌曲时，请在共享弹窗选择「整个屏幕」并打开「共享时包含系统音频」；若使用麦克风，请确认扬声器外放且麦克风未被静音。',
           });
         }
 
@@ -661,7 +668,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '本插件仅适配电脑端。采集来源：「自动选择」依次尝试整屏音频共享、立体声混音回环输入与麦克风；「屏幕音频」通过 getDisplayMedia 优先共享整个屏幕并纳入系统音频回环来捕捉播放声（浏览器原生选择器为系统强制弹出，需在其中选择整屏并保留「分享系统音频」）；「麦克风」仅收录环境外放声音。采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予对应权限，面板会明确提示暂不支持，不会伪造采集结果。',
+              text: '本插件仅适配电脑端。采集来源：「自动选择」依次尝试立体声混音回环输入（免屏幕共享弹窗）、整屏音频共享与麦克风；「屏幕音频」通过 getDisplayMedia 优先共享整个屏幕并纳入系统音频回环来捕捉播放声（浏览器/WebView2 原生选择器为系统强制弹出，插件无法隐藏或预选，需在弹窗内选择整屏并保留「共享时包含系统音频」）；「麦克风」仅收录环境外放声音。采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予对应权限，面板会明确提示暂不支持，不会伪造采集结果。',
             },
           ],
         });
