@@ -302,12 +302,16 @@ async function main() {
     if (manifest.id === 'melune-song-recognition') {
       // 纯桌面平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
       assert.strictEqual(manifest.name, '听歌识曲-PC', '听歌识曲：插件显示名为听歌识曲-PC');
-      assert.strictEqual(manifest.version, '1.1.0', '听歌识曲：版本号 1.1.0');
+      assert.strictEqual(manifest.version, '1.2.2', '听歌识曲：版本号 1.2.2');
       assert.deepStrictEqual(manifest.platforms, ['desktop'], '听歌识曲：仅声明桌面端平台');
       assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
       assert.ok(!(manifest.permissions || []).includes('media.local'), '听歌识曲：不依赖本机音频读取权限');
       assert.ok((manifest.permissions || []).includes('kugou.api'), '听歌识曲：复用 kugou.api 走宿主识曲链路');
+      // 整屏优先 + 系统音频回环：getDisplayMedia 约束含 displaySurface monitor 与 systemAudio include
+      assert.ok(code.includes('displaySurface: \'monitor\''), '听歌识曲：getDisplayMedia 整屏优先（displaySurface monitor）');
+      assert.ok(code.includes('systemAudio: \'include\''), '听歌识曲：getDisplayMedia 请求纳入系统音频回环');
+      assert.ok(code.includes('openDisplayStream') && code.includes('openLoopbackStream') && code.includes('openMicStream'), '听歌识曲：屏幕回环/回环输入/麦克风三路采集齐全');
 
       const hero = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
       assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'start_match', '听歌识曲：初始主操作为开始识曲');
