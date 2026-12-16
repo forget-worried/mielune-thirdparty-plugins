@@ -1,25 +1,31 @@
 name: repack-bundle
+
 on:
   push:
     branches: [main]
+
+permissions:
+  contents: write
+
 jobs:
   repack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pack bundle from _bundle
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Repack bundle.zip
         run: |
-          set -e
-          rm -f bundle.zip
-          cd _bundle/mielune-thirdparty-plugins
-          zip -r -q ../../bundle.zip .
-          cd ../..
-      - name: Commit bundle.zip
-        run: |
+          cd _bundle
+          rm -f ../bundle.zip
+          zip -r -q ../bundle.zip mielune-thirdparty-plugins
+          cd ..
           git config user.name "忘忧"
           git config user.email "116626888+forget-worried@users.noreply.github.com"
           git add bundle.zip
-          git commit -m "repack bundle.zip: 详细介绍同步三插件" || echo "no change"
+          if git diff --cached --quiet; then
+            echo "No bundle change, skip commit"
+            exit 0
+          fi
+          git commit -m "repack: bundle.zip 同步详细介绍三插件"
           git push
