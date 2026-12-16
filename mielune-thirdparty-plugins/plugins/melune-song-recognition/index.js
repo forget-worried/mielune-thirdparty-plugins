@@ -210,41 +210,57 @@ module.exports = defineMelunePlugin({
     async function startRecognition() {
       if (!apiReady) {
         phase = 'error';
-        errorText = '当前客户端版本暂不支持听歌识曲，请升级主程序';
+        errorText = isDesktop
+          ? '当前电脑版本未开放麦克风识曲桥接，请在手机端使用或升级主程序'
+          : '当前客户端版本暂不支持听歌识曲，请升级主程序';
         ctx.ui.refreshPanel();
         return;
       }
-      if (ctx.player && typeof ctx.player.isPlaying === 'function' && ctx.player.isPlaying()) {
-        await ctx.player.pause().catch(() => {});
-      }
-      await stopCapture(true);
-      const seq = ++sessionSeq;
-      firedThresholds.clear();
-      results = [];
-      errorText = '';
-      elapsedMs = 0;
-      level = 0;
-      phase = 'listening';
-      ctx.ui.refreshPanel();
+      try {
+        if (ctx.player && typeof ctx.player.isPlaying === 'function' && ctx.player.isPlaying()) {
+          await ctx.player.pause().catch(() => {});
+        }
+        await stopCapture(true);
+        const seq = ++sessionSeq;
+        firedThresholds.clear();
+        results = [];
+        errorText = '';
+        elapsedMs = 0;
+        level = 0;
+        phase = 'listening';
+        ctx.ui.refreshPanel();
 
-      const startRes = await matchApi.startCapture({
-        maxDurationMs: MAX_DURATION_MS,
-        background: prefs.backgroundMode,
-        floatingCapsule: false,
-      });
-      if (seq !== sessionSeq) return;
-      if (!startRes || !startRes.granted || startRes.started === false) {
+        const startRes = await matchApi.startCapture({
+          maxDurationMs: MAX_DURATION_MS,
+          background: prefs.backgroundMode,
+          floatingCapsule: false,
+        });
+        if (seq !== sessionSeq) return;
+        const granted = Boolean(startRes && (startRes.granted || startRes.started));
+        if (!granted) {
+          phase = 'error';
+          errorText =
+            (startRes && startRes.error) ||
+            (isDesktop
+              ? '当前电脑版本未开放麦克风采集，请在手机端使用或升级主程序'
+              : '需要麦克风权限才能进行听歌识曲');
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (prefs.backgroundMode && startRes.backgroundActive) {
+          ctx.ui.toast('已启动后台识曲，可切到其他软件播放音频');
+        }
+        startPollingLoop(seq);
+      } catch (err) {
+        // 兜底：任何启动阶段的异常都落到明确错误态，避免停留在“聆听中”假状态
         phase = 'error';
         errorText =
-          (startRes && startRes.error) ||
-          (isDesktop ? '桌面端暂未开放麦克风采集，或麦克风权限未授予' : '需要麦克风权限才能进行听歌识曲');
+          (err && err.message) ||
+          (isDesktop
+            ? '当前电脑版本未开放麦克风采集，请在手机端使用或升级主程序'
+            : '麦克风启动失败，请检查权限后重试');
         ctx.ui.refreshPanel();
-        return;
       }
-      if (prefs.backgroundMode && startRes.backgroundActive) {
-        ctx.ui.toast('已启动后台识曲，可切到其他软件播放音频');
-      }
-      startPollingLoop(seq);
     }
 
     // Android 悬浮球动作绑定（桌面端无悬浮窗概念，跳过）
@@ -302,7 +318,9 @@ module.exports = defineMelunePlugin({
                 : phase === 'empty'
                   ? '暂未匹配到歌曲'
                   : phase === 'error'
-                    ? '识曲未启动'
+                    ? isDesktop
+                      ? '电脑暂不支持识曲'
+                      : '识曲启动失败'
                     : '听歌识曲';
         const heroSub =
           phase === 'listening'

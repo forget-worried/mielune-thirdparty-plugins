@@ -76,8 +76,8 @@
     {
       "protocol": "melune-ext/v1",
       "id": "melune-song-recognition",
-      "name": "听歌识曲",
-      "version": "1.0.0",
+      "name": "听歌识曲-PC",
+      "version": "1.0.1",
       "author": "忘忧（识曲状态机改编自 xhd2005/melune-plugins，MIT）",
       "license": "MIT",
       "category": "audio",
@@ -92,7 +92,7 @@
       "tagline": "麦克风环境声纹识别 · 后台持续识曲 · 结果一键播放收藏",
       "description": "通过宿主麦克风采集周围环境声纹，分段采样后提交声纹匹配，命中歌曲可一键播放或收藏，结果与最近 30 条历史写入本机存储。Android 端支持后台持续识曲与常驻悬浮球；桌面端在宿主已开放麦克风采集桥接时，通过电脑麦克风识别环境声纹，桥接不可用时面板给出明确降级提示。采集与匹配均走宿主既有听曲链路，不经过第三方服务器。",
       "entry": "index.js",
-      "sha256": "f947e7e249968911ce310ea8a70609eb85cf596bc2b1efb74e05ffeb41b1d076",
+      "sha256": "ab59ed82ad1466213c509c22e43fa9c38258c296c478ced667976ab931a584e8",
       "minAppVersion": "2.7.2-beta.4",
       "permissions": [
         "storage",

@@ -301,6 +301,8 @@ async function main() {
 
     if (manifest.id === 'melune-song-recognition') {
       // 双端平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
+      assert.strictEqual(manifest.name, '听歌识曲-PC', '听歌识曲：插件显示名为听歌识曲-PC');
+      assert.strictEqual(manifest.version, '1.0.1', '听歌识曲：版本号 1.0.1');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '听歌识曲：声明安卓与桌面双端平台');
       assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
