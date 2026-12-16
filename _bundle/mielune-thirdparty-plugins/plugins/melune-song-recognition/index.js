@@ -1,10 +1,10 @@
-// melune-song-recognition v1.0.0 — 听歌识曲 (melune-ext/v1)
-// 状态机改编自官方 melune-audio-match（MIT），第三方定制：自定义 id 避开桌面内置黑名单，
-// 桌面端裁剪悬浮球 / 通知栏保活概念，保留后台采集、结果与历史；桥接不可用时面板明确降级提示。
+// melune-song-recognition v1.1.0 — 听歌识曲-PC (melune-ext/v1)
+// 纯桌面端插件（不挂载手机端入口）。状态机改编自官方 melune-audio-match（MIT），
+// 自定义 id 避开桌面内置黑名单；桌面端裁剪悬浮球 / 通知栏保活概念，保留后台采集、结果与历史。
 //
 // 能力依赖（宿主 ctx.audioMatch，权限挂在 kugou.api 下）：
 //   startCapture / getSnapshot / stopCapture / matchPcmBase64 / notifyResult / onCaptureTick
-//   （setOrbVisible / updateOrbState / onOrbAction / checkOverlayPermission 为 Android 悬浮球能力，桌面端不绑定）
+// 桌面端必须由宿主主程序提供桌面麦克风采集桥接；桥接未注册时面板给出明确降级提示，不伪造采集结果。
 //
 // 状态：idle | listening | probing | matched | empty | error
 // 探测阈值：3.2s / 6.4s / 10.2s / 14.5s 分段采样提交声纹匹配，最长采集 16s。
@@ -20,7 +20,7 @@ module.exports = defineMelunePlugin({
     const PROBE_THRESHOLDS_MS = [3200, 6400, 10200, 14500];
     const MAX_DURATION_MS = 16000;
 
-    const isDesktop = Boolean(ctx.env && ctx.env.isDesktop);
+    // 纯桌面端插件：宿主运行于电脑桌面环境，仅保留桌面麦克风采集链路。
     const matchApi = ctx.audioMatch || null;
     const apiReady = Boolean(matchApi && typeof matchApi.startCapture === 'function');
 
@@ -210,9 +210,7 @@ module.exports = defineMelunePlugin({
     async function startRecognition() {
       if (!apiReady) {
         phase = 'error';
-        errorText = isDesktop
-          ? '当前电脑版本未开放麦克风识曲桥接，请在手机端使用或升级主程序'
-          : '当前客户端版本暂不支持听歌识曲，请升级主程序';
+        errorText = '当前主程序未开放电脑麦克风识曲桥接，请升级主程序到提供桌面麦克风采集的版本';
         ctx.ui.refreshPanel();
         return;
       }
@@ -241,9 +239,7 @@ module.exports = defineMelunePlugin({
           phase = 'error';
           errorText =
             (startRes && startRes.error) ||
-            (isDesktop
-              ? '当前电脑版本未开放麦克风采集，请在手机端使用或升级主程序'
-              : '需要麦克风权限才能进行听歌识曲');
+            '电脑麦克风未被授权，或主程序未开放桌面麦克风采集桥接';
           ctx.ui.refreshPanel();
           return;
         }
@@ -256,38 +252,9 @@ module.exports = defineMelunePlugin({
         phase = 'error';
         errorText =
           (err && err.message) ||
-          (isDesktop
-            ? '当前电脑版本未开放麦克风采集，请在手机端使用或升级主程序'
-            : '麦克风启动失败，请检查权限后重试');
+          '电脑麦克风启动失败：主程序未开放桌面麦克风采集，请升级主程序';
         ctx.ui.refreshPanel();
       }
-    }
-
-    // Android 悬浮球动作绑定（桌面端无悬浮窗概念，跳过）
-    if (!isDesktop && matchApi && typeof matchApi.onOrbAction === 'function') {
-      await matchApi.onOrbAction(async (ev) => {
-        if (!ev || !ev.action) return;
-        if (ev.action === 'stop') {
-          await stopCapture(false, true);
-          return;
-        }
-        if (ev.action === 'play') {
-          const hit = results[0] || history[0];
-          if (hit && ctx.player && typeof ctx.player.playTracks === 'function') {
-            await ctx.player.playTracks([toSong(hit)], 0);
-            ctx.ui.toast(`正在播放：${hit.title}`);
-          }
-          return;
-        }
-        if (ev.action === 'favorite') {
-          const hit = results[0] || history[0];
-          if (hit && ctx.player && typeof ctx.player.favoriteTrack === 'function') {
-            await ctx.player.favoriteTrack(toSong(hit));
-          }
-          return;
-        }
-        if (ev.action === 'open_app') ctx.ui.refreshPanel();
-      });
     }
 
     if (matchApi && typeof matchApi.onCaptureTick === 'function') {
@@ -318,26 +285,18 @@ module.exports = defineMelunePlugin({
                 : phase === 'empty'
                   ? '暂未匹配到歌曲'
                   : phase === 'error'
-                    ? isDesktop
-                      ? '电脑暂不支持识曲'
-                      : '识曲启动失败'
+                    ? '电脑暂不支持识曲'
                     : '听歌识曲';
         const heroSub =
           phase === 'listening'
-            ? isDesktop
-              ? `正在通过电脑麦克风采集声音（${secText}）`
-              : prefs.backgroundMode
-                ? `后台识曲已就绪（${secText}），切到短视频或其他软件也能持续识别`
-                : `请将手机靠近音源（${secText}）`
+            ? `正在通过电脑麦克风采集声音（${secText}）`
             : phase === 'probing'
               ? `已采集 ${secText} 音频，正在检索曲库…`
               : phase === 'error'
                 ? errorText
                 : phase === 'empty'
                   ? '请靠近音源或提高音量后再试一次'
-                  : isDesktop
-                    ? '通过电脑麦克风一键采集环境声纹并匹配曲库（系统内录回采将在后续版本支持）'
-                    : '开始识曲后，将手机靠近音源；支持后台持续识曲与结果一键播放、收藏。';
+                  : '通过电脑麦克风一键采集环境声纹并匹配曲库（系统内录回采将在后续版本支持）';
 
         const sections = [
           {
@@ -346,7 +305,7 @@ module.exports = defineMelunePlugin({
                 type: 'hero-banner',
                 title: heroTitle,
                 subtitle: heroSub,
-                badge: isDesktop ? '桌面麦克风识曲' : prefs.backgroundMode ? '支持后台识曲' : '前台识曲',
+                badge: '桌面麦克风识曲',
                 tone: isActive ? 'accent' : phase === 'matched' ? 'emerald' : 'indigo',
                 primaryAction: isActive
                   ? { label: '停止识曲', action: 'stop_match', allowWhileBusy: true }
@@ -390,7 +349,7 @@ module.exports = defineMelunePlugin({
           });
         }
 
-        // 后台持续识曲开关：桌面 / 手机均保留（依赖宿主桌面采集桥接）
+        // 后台持续识曲开关（依赖宿主桌面采集桥接）
         const toggles = [
           {
             type: 'toggle',
@@ -401,16 +360,6 @@ module.exports = defineMelunePlugin({
             action: 'toggle_background',
           },
         ];
-        if (!isDesktop) {
-          toggles.push({
-            type: 'toggle',
-            id: 'persistent_orb',
-            label: '常驻识曲悬浮球',
-            sub: '待机时吸附屏边，单击即刻识曲，结果卡支持播放与收藏',
-            value: prefs.persistentOrb,
-            action: 'toggle_orb',
-          });
-        }
         sections.push({ title: '识曲偏好', blocks: toggles });
 
         if (history.length > 0) {
@@ -443,7 +392,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '识曲通过本机麦克风采集环境声音，分段采样后提交宿主既有听曲链路匹配，不经过第三方服务器。若桌面端提示未开放麦克风采集，需宿主版本提供桌面麦克风桥接后才可在 PC 上识曲；手机端可直接使用麦克风识曲。',
+              text: '本插件仅适配电脑端。识曲通过电脑麦克风采集环境声音，分段采样后提交宿主既有听曲链路匹配，不经过第三方服务器。电脑端需主程序提供桌面麦克风采集桥接；当前主程序未开放该桥接时，面板会明确提示暂不支持，不会伪造采集结果。',
             },
           ],
         });
@@ -464,13 +413,6 @@ module.exports = defineMelunePlugin({
         }
         if (action === 'toggle_background') {
           prefs.backgroundMode = !prefs.backgroundMode;
-          persistPrefs();
-          ctx.ui.haptic('selection');
-          ctx.ui.refreshPanel();
-          return;
-        }
-        if (action === 'toggle_orb') {
-          prefs.persistentOrb = !prefs.persistentOrb;
           persistPrefs();
           ctx.ui.haptic('selection');
           ctx.ui.refreshPanel();

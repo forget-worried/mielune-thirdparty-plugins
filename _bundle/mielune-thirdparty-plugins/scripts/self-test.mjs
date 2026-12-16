@@ -300,10 +300,10 @@ async function main() {
     }
 
     if (manifest.id === 'melune-song-recognition') {
-      // 双端平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
+      // 纯桌面平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
       assert.strictEqual(manifest.name, '听歌识曲-PC', '听歌识曲：插件显示名为听歌识曲-PC');
-      assert.strictEqual(manifest.version, '1.0.1', '听歌识曲：版本号 1.0.1');
-      assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '听歌识曲：声明安卓与桌面双端平台');
+      assert.strictEqual(manifest.version, '1.1.0', '听歌识曲：版本号 1.1.0');
+      assert.deepStrictEqual(manifest.platforms, ['desktop'], '听歌识曲：仅声明桌面端平台');
       assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
       assert.ok(!(manifest.permissions || []).includes('media.local'), '听歌识曲：不依赖本机音频读取权限');
@@ -312,11 +312,11 @@ async function main() {
       const hero = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
       assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'start_match', '听歌识曲：初始主操作为开始识曲');
 
-      // 桌面端不渲染常驻悬浮球开关；后台持续识曲开关存在且可持久化
+      // 纯桌面不渲染常驻悬浮球开关；后台持续识曲开关存在且可持久化
       const toggles = panel.render().sections
         .flatMap((s) => s.blocks)
         .filter((b) => b.type === 'toggle');
-      assert.ok(!toggles.some((t) => t.id === 'persistent_orb'), '听歌识曲：桌面端隐藏悬浮球开关');
+      assert.ok(!toggles.some((t) => t.id === 'persistent_orb'), '听歌识曲：不提供手机悬浮球开关');
       const bgToggle = toggles.find((t) => t.id === 'bg_match_mode');
       assert.ok(bgToggle, '听歌识曲：后台持续识曲开关存在');
       await panel.onAction('toggle_background');
@@ -329,7 +329,7 @@ async function main() {
       await panel.onAction('clear_history');
       assert.ok(JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]').length === 0, '听歌识曲：历史记录已清空');
 
-      ok('听歌识曲：双端入口 · 后台开关持久化 · 开始/停止/清空历史闭环');
+      ok('听歌识曲：纯桌面入口 · 后台开关持久化 · 开始/停止/清空历史闭环');
     }
   }
 
