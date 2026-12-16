@@ -1,10 +1,7 @@
-// melune-song-recognition v1.1.0 — 听歌识曲-PC (melune-ext/v1)
-// 纯桌面端插件（不挂载手机端入口）。状态机改编自官方 melune-audio-match（MIT），
-// 自定义 id 避开桌面内置黑名单；桌面端裁剪悬浮球 / 通知栏保活概念，保留后台采集、结果与历史。
-//
-// 能力依赖（宿主 ctx.audioMatch，权限挂在 kugou.api 下）：
-//   startCapture / getSnapshot / stopCapture / matchPcmBase64 / notifyResult / onCaptureTick
-// 桌面端必须由宿主主程序提供桌面麦克风采集桥接；桥接未注册时面板给出明确降级提示，不伪造采集结果。
+// melune-song-recognition v1.2.0 — 听歌识曲-PC (melune-ext/v1)
+// 双通道采集：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准麦克风直采
+// （getUserMedia + AudioContext，下采样到 8kHz 单声道 16bit PCM），统一提交前端酷狗声纹匹配。
+// 两条通道都不可用时明确降级，不伪造采集结果。状态机改编自官方 melune-audio-match（MIT）。
 //
 // 状态：idle | listening | probing | matched | empty | error
 // 探测阈值：3.2s / 6.4s / 10.2s / 14.5s 分段采样提交声纹匹配，最长采集 16s。
@@ -19,12 +16,27 @@ module.exports = defineMelunePlugin({
     const HISTORY_KEY = 'songRecognition.history.v1';
     const PROBE_THRESHOLDS_MS = [3200, 6400, 10200, 14500];
     const MAX_DURATION_MS = 16000;
+    const TARGET_SAMPLE_RATE = 8000;
 
-    // 纯桌面端插件：宿主运行于电脑桌面环境，仅保留桌面麦克风采集链路。
-    const matchApi = ctx.audioMatch || null;
-    const apiReady = Boolean(matchApi && typeof matchApi.startCapture === 'function');
+    // ---- 采集通道探测 ----
+    const bridge = ctx.audioMatch || null;
+    const bridgeReady = Boolean(bridge && typeof bridge.startCapture === 'function');
+    // 匹配环节走前端酷狗引擎（不依赖原生命令），只要桥接对象上挂了 matchPcmBase64 即可复用
+    const matchPcm =
+      bridge && typeof bridge.matchPcmBase64 === 'function' ? bridge.matchPcmBase64.bind(bridge) : null;
 
-    let prefs = { backgroundMode: true, persistentOrb: false };
+    // Web 直采能力探测（防御 Node 自测 / 无浏览器全局的运行环境）
+    const hasNav =
+      typeof navigator !== 'undefined' &&
+      navigator &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function';
+    const AC =
+      (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) ||
+      (typeof AudioContext !== 'undefined' ? AudioContext : null);
+    const webReady = Boolean(hasNav && AC && typeof btoa === 'function');
+
+    let prefs = { backgroundMode: true };
     let history = [];
     let phase = 'idle';
     let elapsedMs = 0;
@@ -35,22 +47,27 @@ module.exports = defineMelunePlugin({
     let pollTimer = null;
     let probingInFlight = false;
     const firedThresholds = new Set();
+    let channel = 'none'; // 'bridge' | 'web' | 'none'
+
+    // ---- Web 直采句柄与缓冲 ----
+    let webStream = null;
+    let webCtx = null;
+    let webProcessor = null;
+    let webSource = null;
+    let webFloatChunks = [];
+    let webFloatTotal = 0;
+    let webStartTs = 0;
+    let webLevel = 0;
 
     const savedPrefs = await ctx.storage.get(PREFS_KEY, null);
     if (savedPrefs && typeof savedPrefs === 'object') {
       prefs.backgroundMode = savedPrefs.backgroundMode !== false;
-      prefs.persistentOrb = Boolean(
-        savedPrefs.persistentOrb !== undefined ? savedPrefs.persistentOrb : savedPrefs.floatingCapsule,
-      );
     }
     const savedHistory = await ctx.storage.get(HISTORY_KEY, []);
     if (Array.isArray(savedHistory)) history = savedHistory.slice(0, 30);
 
     function persistPrefs() {
-      void ctx.storage.set(PREFS_KEY, {
-        backgroundMode: prefs.backgroundMode,
-        persistentOrb: prefs.persistentOrb,
-      });
+      void ctx.storage.set(PREFS_KEY, { backgroundMode: prefs.backgroundMode });
     }
     function persistHistory() {
       void ctx.storage.set(HISTORY_KEY, history.slice(0, 30));
@@ -90,6 +107,88 @@ module.exports = defineMelunePlugin({
       persistHistory();
     }
 
+    // ---- 音频格式转换：Float32 多声道混叠 → 下采样 8kHz → Int16 小端 PCM ----
+    function downsampleToPcm16(float32, srcRate, dstRate) {
+      const ratio = srcRate > 0 ? srcRate / dstRate : 1;
+      const outLen = Math.max(0, Math.floor(float32.length / ratio));
+      const pcm = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i += 1) {
+        const idx = Math.floor(i * ratio);
+        let s = float32[Math.min(idx, float32.length - 1)] || 0;
+        s = Math.max(-1, Math.min(1, s));
+        pcm[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+      }
+      return pcm;
+    }
+    function pcm16ToBase64(pcm) {
+      const bytes = new Uint8Array(pcm.length * 2);
+      for (let i = 0; i < pcm.length; i += 1) {
+        const v = pcm[i];
+        bytes[i * 2] = v & 0xff;
+        bytes[i * 2 + 1] = (v >> 8) & 0xff;
+      }
+      let bin = '';
+      const CHUNK = 0x8000;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(bin);
+    }
+
+    function webResetBuffer() {
+      webFloatChunks = [];
+      webFloatTotal = 0;
+      webLevel = 0;
+    }
+    async function webStartCapture() {
+      webStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        video: false,
+      });
+      webCtx = new AC();
+      webSource = webCtx.createMediaStreamSource(webStream);
+      webProcessor = webCtx.createScriptProcessor(4096, 1, 1);
+      webProcessor.onaudioprocess = (ev) => {
+        const data = ev.inputBuffer.getChannelData(0);
+        webFloatChunks.push(new Float32Array(data));
+        webFloatTotal += data.length;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 8) {
+          const v = data[i];
+          sum += v * v;
+        }
+        webLevel = Math.min(1, Math.sqrt(sum / Math.max(1, data.length / 8)));
+      };
+      webSource.connect(webProcessor);
+      webProcessor.connect(webCtx.destination);
+      webStartTs = Date.now();
+    }
+    function webStopCapture() {
+      try { webProcessor && webProcessor.disconnect(); } catch { /* noop */ }
+      try { webSource && webSource.disconnect(); } catch { /* noop */ }
+      try { webCtx && void webCtx.close(); } catch { /* noop */ }
+      if (webStream) {
+        webStream.getTracks().forEach((t) => t.stop());
+      }
+      webStream = null;
+      webCtx = null;
+      webProcessor = null;
+      webSource = null;
+      webResetBuffer();
+    }
+    function webSnapshot() {
+      if (!webFloatTotal) return { pcmBase64: '', bytesCount: 0, level: webLevel };
+      const merged = new Float32Array(webFloatTotal);
+      let off = 0;
+      for (const c of webFloatChunks) {
+        merged.set(c, off);
+        off += c.length;
+      }
+      const srcRate = webCtx && webCtx.sampleRate ? webCtx.sampleRate : TARGET_SAMPLE_RATE;
+      const pcm = downsampleToPcm16(merged, srcRate, TARGET_SAMPLE_RATE);
+      return { pcmBase64: pcm16ToBase64(pcm), bytesCount: pcm.length * 2, level: webLevel };
+    }
+
     function clearPoll() {
       if (pollTimer !== null) {
         clearInterval(pollTimer);
@@ -101,8 +200,10 @@ module.exports = defineMelunePlugin({
       sessionSeq += 1;
       clearPoll();
       probingInFlight = false;
-      if (!skipNativeStop && matchApi && typeof matchApi.stopCapture === 'function') {
-        await matchApi.stopCapture().catch(() => {});
+      if (channel === 'bridge' && !skipNativeStop && bridge && typeof bridge.stopCapture === 'function') {
+        await bridge.stopCapture().catch(() => {});
+      } else if (channel === 'web') {
+        webStopCapture();
       }
       if (!keepStatus) {
         phase = 'idle';
@@ -112,15 +213,13 @@ module.exports = defineMelunePlugin({
       ctx.ui.refreshPanel();
     }
 
-    async function runProbe(seq, isFinal) {
-      if (probingInFlight || seq !== sessionSeq || !matchApi) return;
+    async function submitMatch(seq, isFinal, pcmBase64, bytesCount) {
+      if (probingInFlight || seq !== sessionSeq || !matchPcm) return;
       probingInFlight = true;
       phase = 'probing';
       ctx.ui.refreshPanel();
       try {
-        const fullSnap = await matchApi.getSnapshot(true);
-        if (seq !== sessionSeq) return;
-        if (!fullSnap || !fullSnap.pcmBase64 || fullSnap.bytesCount < 8000) {
+        if (!pcmBase64 || bytesCount < 8000) {
           if (isFinal) {
             await stopCapture(true);
             phase = 'empty';
@@ -131,15 +230,15 @@ module.exports = defineMelunePlugin({
           }
           return;
         }
-        const hits = await matchApi.matchPcmBase64(fullSnap.pcmBase64);
+        const hits = await matchPcm(pcmBase64);
         if (seq !== sessionSeq) return;
         if (Array.isArray(hits) && hits.length > 0) {
           results = hits.slice(0, 5);
           phase = 'matched';
           recordHistory(hits[0]);
           ctx.ui.haptic('success');
-          if (prefs.backgroundMode && typeof matchApi.notifyResult === 'function') {
-            void matchApi.notifyResult(hits[0].title, hits[0].artist);
+          if (prefs.backgroundMode && bridge && typeof bridge.notifyResult === 'function') {
+            void bridge.notifyResult(hits[0].title, hits[0].artist);
           }
           await stopCapture(true);
           ctx.ui.toast(`识别成功：${hits[0].title}`);
@@ -169,7 +268,7 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    async function handleProgressSample(seq, durationMs, micLevel, active) {
+    function handleProgressSample(seq, durationMs, micLevel, active, pcmBase64, bytesCount) {
       if (seq !== sessionSeq) return;
       elapsedMs = Number(durationMs || 0);
       level = Number(micLevel || 0);
@@ -177,15 +276,15 @@ module.exports = defineMelunePlugin({
         if (elapsedMs >= threshold && !firedThresholds.has(threshold) && !probingInFlight) {
           firedThresholds.add(threshold);
           const isFinal = threshold === PROBE_THRESHOLDS_MS[PROBE_THRESHOLDS_MS.length - 1];
-          void runProbe(seq, isFinal);
+          void submitMatch(seq, isFinal, pcmBase64, bytesCount);
           return;
         }
       }
       if (!active && !probingInFlight && phase !== 'matched') {
         if (elapsedMs >= 2500) {
-          void runProbe(seq, true);
+          void submitMatch(seq, true, pcmBase64, bytesCount);
         } else {
-          await stopCapture(true, true);
+          stopCapture(true, true);
           phase = 'empty';
           ctx.ui.refreshPanel();
         }
@@ -201,19 +300,49 @@ module.exports = defineMelunePlugin({
           clearPoll();
           return;
         }
-        const snap = matchApi ? await matchApi.getSnapshot(false).catch(() => null) : null;
-        if (seq !== sessionSeq || !snap) return;
-        await handleProgressSample(seq, snap.durationMs, snap.level, snap.active);
+        if (channel === 'bridge') {
+          const snap = bridge ? await bridge.getSnapshot(false).catch(() => null) : null;
+          if (seq !== sessionSeq || !snap) return;
+          const full = bridge && typeof bridge.getSnapshot === 'function'
+            ? await bridge.getSnapshot(true).catch(() => null)
+            : null;
+          handleProgressSample(
+            seq,
+            snap.durationMs,
+            snap.level,
+            snap.active,
+            full ? full.pcmBase64 : '',
+            full ? full.bytesCount : 0,
+          );
+        } else if (channel === 'web') {
+          const snap = webSnapshot();
+          const active = webFloatTotal > 0;
+          handleProgressSample(
+            seq,
+            Date.now() - webStartTs,
+            snap.level,
+            active,
+            snap.pcmBase64,
+            snap.bytesCount,
+          );
+        }
       }, 320);
     }
 
     async function startRecognition() {
-      if (!apiReady) {
+      // 选择采集通道：原生桥接优先，其次 Web 直采，都不可用则降级
+      if (bridgeReady) {
+        channel = 'bridge';
+      } else if (webReady && matchPcm) {
+        channel = 'web';
+      } else {
+        channel = 'none';
         phase = 'error';
-        errorText = '当前主程序未开放电脑麦克风识曲桥接，请升级主程序到提供桌面麦克风采集的版本';
+        errorText = '当前环境未开放麦克风采集（原生桥接与浏览器录音均不可用），请在手机端使用听歌识曲，或升级主程序';
         ctx.ui.refreshPanel();
         return;
       }
+
       try {
         if (ctx.player && typeof ctx.player.isPlaying === 'function' && ctx.player.isPlaying()) {
           await ctx.player.pause().catch(() => {});
@@ -228,40 +357,54 @@ module.exports = defineMelunePlugin({
         phase = 'listening';
         ctx.ui.refreshPanel();
 
-        const startRes = await matchApi.startCapture({
-          maxDurationMs: MAX_DURATION_MS,
-          background: prefs.backgroundMode,
-          floatingCapsule: false,
-        });
-        if (seq !== sessionSeq) return;
-        const granted = Boolean(startRes && (startRes.granted || startRes.started));
-        if (!granted) {
-          phase = 'error';
-          errorText =
-            (startRes && startRes.error) ||
-            '电脑麦克风未被授权，或主程序未开放桌面麦克风采集桥接';
-          ctx.ui.refreshPanel();
-          return;
+        if (channel === 'bridge') {
+          const startRes = await bridge.startCapture({
+            maxDurationMs: MAX_DURATION_MS,
+            background: prefs.backgroundMode,
+            floatingCapsule: false,
+          });
+          if (seq !== sessionSeq) return;
+          const granted = Boolean(startRes && (startRes.granted || startRes.started));
+          if (!granted) {
+            // 原生桥接启动被拒：尝试退回 Web 直采
+            if (webReady && matchPcm) {
+              channel = 'web';
+            } else {
+              phase = 'error';
+              errorText = (startRes && startRes.error) || '电脑麦克风未被授权，或主程序未开放桌面麦克风采集桥接';
+              ctx.ui.refreshPanel();
+              return;
+            }
+          } else if (prefs.backgroundMode && startRes.backgroundActive) {
+            ctx.ui.toast('已启动后台识曲，可切到其他软件播放音频');
+          }
         }
-        if (prefs.backgroundMode && startRes.backgroundActive) {
-          ctx.ui.toast('已启动后台识曲，可切到其他软件播放音频');
+
+        if (channel === 'web') {
+          try {
+            await webStartCapture();
+            if (seq !== sessionSeq) return;
+          } catch (err) {
+            phase = 'error';
+            errorText = `麦克风授权失败：${(err && err.message) || '浏览器未授予录音权限'}`;
+            ctx.ui.refreshPanel();
+            return;
+          }
         }
+
         startPollingLoop(seq);
       } catch (err) {
-        // 兜底：任何启动阶段的异常都落到明确错误态，避免停留在“聆听中”假状态
         phase = 'error';
-        errorText =
-          (err && err.message) ||
-          '电脑麦克风启动失败：主程序未开放桌面麦克风采集，请升级主程序';
+        errorText = (err && err.message) || '电脑麦克风启动失败：当前环境未开放麦克风采集';
         ctx.ui.refreshPanel();
       }
     }
 
-    if (matchApi && typeof matchApi.onCaptureTick === 'function') {
-      await matchApi.onCaptureTick((ev) => {
+    if (bridge && typeof bridge.onCaptureTick === 'function') {
+      await bridge.onCaptureTick((ev) => {
         if (!ev) return;
         if (phase !== 'listening' && phase !== 'probing') return;
-        void handleProgressSample(sessionSeq, ev.durationMs, ev.level, ev.active);
+        void handleProgressSample(sessionSeq, ev.durationMs, ev.level, ev.active, '', 0);
       });
     }
 
@@ -275,6 +418,7 @@ module.exports = defineMelunePlugin({
       render() {
         const isActive = phase === 'listening' || phase === 'probing';
         const secText = `${Math.max(0, elapsedMs / 1000).toFixed(1)}s`;
+        const channelLabel = channel === 'bridge' ? '原生桥接采集' : channel === 'web' ? '浏览器麦克风直采' : '';
         const heroTitle =
           phase === 'listening'
             ? '正在聆听周围声音…'
@@ -289,14 +433,14 @@ module.exports = defineMelunePlugin({
                     : '听歌识曲';
         const heroSub =
           phase === 'listening'
-            ? `正在通过电脑麦克风采集声音（${secText}）`
+            ? `正在通过${channelLabel}采集声音（${secText}）`
             : phase === 'probing'
               ? `已采集 ${secText} 音频，正在检索曲库…`
               : phase === 'error'
                 ? errorText
                 : phase === 'empty'
                   ? '请靠近音源或提高音量后再试一次'
-                  : '通过电脑麦克风一键采集环境声纹并匹配曲库（系统内录回采将在后续版本支持）';
+                  : '采集环境声纹，分段采样后提交酷狗声纹匹配，命中结果一键播放 / 收藏';
 
         const sections = [
           {
@@ -305,7 +449,7 @@ module.exports = defineMelunePlugin({
                 type: 'hero-banner',
                 title: heroTitle,
                 subtitle: heroSub,
-                badge: '桌面麦克风识曲',
+                badge: channelLabel || '桌面麦克风识曲',
                 tone: isActive ? 'accent' : phase === 'matched' ? 'emerald' : 'indigo',
                 primaryAction: isActive
                   ? { label: '停止识曲', action: 'stop_match', allowWhileBusy: true }
@@ -349,7 +493,7 @@ module.exports = defineMelunePlugin({
           });
         }
 
-        // 后台持续识曲开关（依赖宿主桌面采集桥接）
+        // 后台持续识曲开关（仅在采集通道可用时呈现）
         const toggles = [
           {
             type: 'toggle',
@@ -392,7 +536,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: '本插件仅适配电脑端。识曲通过电脑麦克风采集环境声音，分段采样后提交宿主既有听曲链路匹配，不经过第三方服务器。电脑端需主程序提供桌面麦克风采集桥接；当前主程序未开放该桥接时，面板会明确提示暂不支持，不会伪造采集结果。',
+              text: '本插件仅适配电脑端。优先使用主程序原生麦克风桥接；桥接未开放时自动退回浏览器标准麦克风直采，采集后下采样为 8kHz 单声道 16bit PCM 提交酷狗声纹匹配。若当前 WebView 环境未授予录音权限，面板会明确提示暂不支持，不会伪造采集结果。',
             },
           ],
         });
