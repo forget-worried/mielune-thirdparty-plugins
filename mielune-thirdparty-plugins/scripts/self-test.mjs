@@ -302,12 +302,17 @@ async function main() {
     if (manifest.id === 'melune-song-recognition') {
       // 纯桌面平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
       assert.strictEqual(manifest.name, '听歌识曲-PC', '听歌识曲：插件显示名为听歌识曲-PC');
-      assert.strictEqual(manifest.version, '1.1.0', '听歌识曲：版本号 1.1.0');
+      assert.strictEqual(manifest.version, '1.2.0', '听歌识曲：版本号 1.2.0');
       assert.deepStrictEqual(manifest.platforms, ['desktop'], '听歌识曲：仅声明桌面端平台');
       assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
       assert.ok(!(manifest.permissions || []).includes('media.local'), '听歌识曲：不依赖本机音频读取权限');
       assert.ok((manifest.permissions || []).includes('kugou.api'), '听歌识曲：复用 kugou.api 走宿主识曲链路');
+
+      // 双通道兜底：原生桥接优先，浏览器直采作为回退；匹配复用前端酷狗引擎
+      assert.ok(code.includes('getUserMedia'), '听歌识曲：含浏览器麦克风直采兜底通道');
+      assert.ok(code.includes('downsampleToPcm16'), '听歌识曲：直采 PCM 下采样到 8kHz 16bit');
+      assert.ok(code.includes('matchPcmBase64'), '听歌识曲：统一复用前端酷狗声纹匹配');
 
       const hero = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
       assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'start_match', '听歌识曲：初始主操作为开始识曲');
@@ -329,7 +334,7 @@ async function main() {
       await panel.onAction('clear_history');
       assert.ok(JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]').length === 0, '听歌识曲：历史记录已清空');
 
-      ok('听歌识曲：纯桌面入口 · 后台开关持久化 · 开始/停止/清空历史闭环');
+      ok('听歌识曲：纯桌面入口 · 双通道采集兜底 · 后台开关持久化 · 开始/停止/清空历史闭环');
     }
   }
 
