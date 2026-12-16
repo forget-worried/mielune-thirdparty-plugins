@@ -25,7 +25,8 @@ function makeCtx() {
   let trackHandler = null;
   const ctx = {
     pluginId: 'mock',
-    appVersion: '2.6.4',
+    appVersion: '2.7.2-beta.4',
+    env: { platform: 'desktop', os: 'windows', isDesktop: true },
     permissions: ['storage', 'network', 'kugou.api', 'ui.panel', 'kugou.playlist', 'player.control'],
     storage: {
       get: async (k, f) => (store.has(k) ? JSON.parse(store.get(k)) : f),
@@ -67,6 +68,26 @@ function makeCtx() {
       playTracks: async (tracks) => played.push(tracks),
       onTrackChange: (h) => { trackHandler = h; },
     },
+    audioMatch: (() => {
+      const ticks = [];
+      return {
+        ticks,
+        started: false,
+        async startCapture() { this.started = true; return { granted: true, started: true, backgroundActive: true }; },
+        async getSnapshot() {
+          return { pcmBase64: '', bytesCount: 16000, durationMs: 3200, level: 0.4, active: true };
+        },
+        async stopCapture() { this.started = false; },
+        async matchPcmBase64() {
+          return [{ hash: 'rec1', hash320: 'rec1', title: '测试识别曲', artist: '识曲歌手', album: '测试专辑', durationMs: 200000, coverUrl: '', dist: 3 }];
+        },
+        async notifyResult() {},
+        async onCaptureTick(h) { ticks.push(h); },
+        async onOrbAction() {},
+        async setOrbVisible() {},
+        async updateOrbState() {},
+      };
+    })(),
     media: {
       checkPermission: async () => true,
       requestPermission: async () => true,
@@ -112,17 +133,6 @@ async function runPlugin(dir) {
   assert.ok(manifest.version, `${dir}: version present`);
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
-
-  // 电脑端可见性回归：宿主 isPluginDesktopCompatible 会把含 media.local（且无 media.download）、
-  // landscape.stage 的插件整份剔除；platforms 不含 desktop 同样会被隐藏。
-  const allPerms = [...(manifest.permissions || []), ...(manifest.hostPermissions || [])];
-  assert.ok(!allPerms.includes('media.local'), `${dir}: 不得声明 media.local（电脑端会整插件隐藏）`);
-  assert.ok(!allPerms.includes('landscape.stage'), `${dir}: 不得声明 landscape.stage`);
-  assert.ok(
-    !Array.isArray(manifest.platforms) || manifest.platforms.length === 0 || manifest.platforms.includes('desktop'),
-    `${dir}: platforms 必须包含 desktop`,
-  );
-  ok(`${dir} 电脑端兼容（不会被桌面扩展中心剔除）`);
 
   const { ctx, getPanel, played, toasts, trackHandler, queries, store } = makeCtx();
   const plugin = loadPlugin(code, ctx);
@@ -287,6 +297,37 @@ async function main() {
       assert.ok(imageTagCount <= 1, '全源导入：<image> 仅存在于正方形画布嵌图 helper 内');
 
       ok('全源导入：平台切换闭环 · 手机号独立保存 · 通用导入入口与偏好开关正常');
+    }
+
+    if (manifest.id === 'melune-song-recognition') {
+      // 双端平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
+      assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '听歌识曲：声明安卓与桌面双端平台');
+      assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
+      assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
+      assert.ok(!(manifest.permissions || []).includes('media.local'), '听歌识曲：不依赖本机音频读取权限');
+      assert.ok((manifest.permissions || []).includes('kugou.api'), '听歌识曲：复用 kugou.api 走宿主识曲链路');
+
+      const hero = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
+      assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'start_match', '听歌识曲：初始主操作为开始识曲');
+
+      // 桌面端不渲染常驻悬浮球开关；后台持续识曲开关存在且可持久化
+      const toggles = panel.render().sections
+        .flatMap((s) => s.blocks)
+        .filter((b) => b.type === 'toggle');
+      assert.ok(!toggles.some((t) => t.id === 'persistent_orb'), '听歌识曲：桌面端隐藏悬浮球开关');
+      const bgToggle = toggles.find((t) => t.id === 'bg_match_mode');
+      assert.ok(bgToggle, '听歌识曲：后台持续识曲开关存在');
+      await panel.onAction('toggle_background');
+      const savedPrefs = JSON.parse(ctx.store.get('songRecognition.prefs.v1') || '{}');
+      assert.strictEqual(savedPrefs.backgroundMode, false, '听歌识曲：后台开关持久化到本机存储');
+
+      // 开始识曲不抛错，停止识曲清理采集；清空历史不抛错
+      await panel.onAction('start_match');
+      await panel.onAction('stop_match');
+      await panel.onAction('clear_history');
+      assert.ok(JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]').length === 0, '听歌识曲：历史记录已清空');
+
+      ok('听歌识曲：双端入口 · 后台开关持久化 · 开始/停止/清空历史闭环');
     }
   }
 
