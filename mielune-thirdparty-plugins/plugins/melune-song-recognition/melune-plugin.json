@@ -2,7 +2,7 @@
   "protocol": "melune-ext/v1",
   "id": "melune-song-recognition",
   "name": "听歌识曲-PC",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "author": "忘忧（识曲状态机改编自 xhd2005/melune-plugins，MIT）",
   "license": "MIT",
   "category": "audio",
@@ -16,7 +16,7 @@
   "tagline": "三路采集 · 整屏音频回环优先 · 麦克风兜底 · 静音诊断",
   "description": "面向电脑端的听歌识曲插件：优先复用宿主原生采集桥接；桥接未注册时自动退回 Web 直采，按所选来源逐级尝试整屏音频共享（getDisplayMedia，displaySurface 整屏优先并纳入系统音频回环）、立体声混音回环输入与麦克风（getUserMedia + AudioContext，下采样 8kHz 单声道 16bit PCM），统一提交酷狗声纹匹配，命中歌曲可一键播放或收藏，结果与最近 30 条历史写入本机存储。仅适配桌面端；附实时电平与静音诊断，所有采集通道都不可用时面板给出明确降级提示，不伪造采集结果。",
   "entry": "index.js",
-  "sha256": "03e8c18a9c39824586e9623361b10b495a15de0e2d29fd73b2983bbe4dc66f6f",
+  "sha256": "90a7d077db6e3fecb441891ac63f075b2f794a1eaf936da0f606146a468f9461",
   "minAppVersion": "2.7.2-beta.4",
   "permissions": [
     "storage",
