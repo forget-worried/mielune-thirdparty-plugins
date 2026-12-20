@@ -991,6 +991,7 @@ module.exports = defineMelunePlugin({
     }
 
     // ---------- 自定义源（添加 / 探测 / 移除） ----------
+    // 并发探测一批候选注册表地址（每个地址自动展开镜像线路），首个返回合法注册表的结果获胜
     function probeCustomSource(bases) {
       return new Promise((resolve, reject) => {
         const pairs = [];
@@ -1102,6 +1103,7 @@ module.exports = defineMelunePlugin({
         .trim();
     }
 
+    // 把一段 Markdown 正文拆成逐条可读段落（去列表符号 / 粗体 / 反引号 / 链接语法）
     function bodyToParagraphs(body) {
       const out = [];
       for (const raw of String(body || '').replace(/\r\n?/g, '\n').split('\n')) {
@@ -1117,6 +1119,9 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
+    // 解析 Markdown 更新日志：
+    //  - 主格式：「## 日期 · 第 N 轮更新」下挂多个「### 名称 `插件ID` — v版本号（摘要）」；
+    //  - 兜底格式（单插件 CHANGELOG）：整份文件按「## v版本号」分节。
     function parseChangelogDoc(text) {
       const entries = [];
       const rounds = [];
@@ -1205,10 +1210,11 @@ module.exports = defineMelunePlugin({
       if (typeof text !== 'string') return false;
       const t = text.trim();
       if (t.length < 20) return false;
-      if (/^\{/.test(t) || /^\[/.test(t)) return false;
+      if (/^\{/.test(t) || /^\[/.test(t)) return false; // JSON 不算更新日志
       return /(^|\n)#{2,3}\s+\S/.test(t);
     }
 
+    // 依据注册表地址推导候选更新日志地址（同目录常见文件名 + 仓库根目录 + 单插件日志位置）
     function changelogUrlCandidates(entry, pluginId) {
       const out = [];
       const add = (u, scope) => {
@@ -1258,6 +1264,7 @@ module.exports = defineMelunePlugin({
       throw new Error('无响应或返回空内容');
     }
 
+    // 全部候选地址（含镜像线路）并发竞速，首个返回「可用更新日志」的地址获胜
     function fetchChangelogDoc(entry, pluginId) {
       return new Promise((resolve, reject) => {
         const cands = changelogUrlCandidates(entry, pluginId);
@@ -1293,6 +1300,7 @@ module.exports = defineMelunePlugin({
       });
     }
 
+    // 读取某个已装插件的更新日志（带 10 分钟内存缓存）
     async function loadChangelogFor(pluginId) {
       const id = String(pluginId || '');
       const entry = remoteMap[id];
@@ -1349,6 +1357,7 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    // 打开 / 刷新某个已装插件的更新日志详情页
     async function openChangelog(pluginId, force) {
       const id = String(pluginId || '');
       if (!id) return;
@@ -1448,6 +1457,7 @@ module.exports = defineMelunePlugin({
         kv.push({ label: '日志条目', value: `${entries.length} 个版本` });
         blocks.push({ type: 'kv-grid', columns: 2, items: kv });
         const remoteVersion = remote ? String(remote.version || '') : '';
+        // 排序：版本号倒序（新到旧）；版本号高于源端当前最新版的异常旧档（如历史回退过的版本号）沉底，避免误导
         const sortedEntries = entries
           .map((en, i) => ({ en, i }))
           .sort((a, b) => {
@@ -1528,6 +1538,7 @@ module.exports = defineMelunePlugin({
       const unknown = cls.unknown;
       const sections = [];
 
+      // 1) 顶部主卡片
       const stats = [{ label: '源条目', value: String(sourceCount) }];
       if (canList) {
         stats.unshift(
@@ -1554,6 +1565,7 @@ module.exports = defineMelunePlugin({
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
 
+      // 2) 自动检查 + 通道状态
       const kvItems = [
         { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
         { label: '上次巡检', value: fmtTime(lastCheckedAt) },
@@ -1587,6 +1599,7 @@ module.exports = defineMelunePlugin({
         ],
       });
 
+      // 3) 自定义源（添加 / 列表 / 移除）
       const customBlocks = [
         {
           type: 'text-input',
@@ -1622,6 +1635,7 @@ module.exports = defineMelunePlugin({
       }
       sections.push({ title: '自定义源', blocks: customBlocks });
 
+      // 4) 未接入宿主的提示
       if (!canList) {
         sections.push({
           blocks: [
@@ -1635,6 +1649,7 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 5) 源不可达提示
       if (sourceErrors.length > 0) {
         const totalSources = allSources().length;
         const allDown = sourceErrors.length >= totalSources;
@@ -1652,6 +1667,7 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 5) 可更新插件
       if (canList && updatable.length > 0) {
         const blocks = [
           {
@@ -1701,6 +1717,7 @@ module.exports = defineMelunePlugin({
         sections.push({ title: '可更新插件', blocks });
       }
 
+      // 6) 已是最新
       if (canList && latest.length > 0) {
         sections.push({
           title: '已是最新',
@@ -1719,6 +1736,7 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 7) 已装插件更新日志（本机全部已装插件，可点开查看该插件的更新日志）
       if (canList && installed.length > 0) {
         const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
         sections.push({
@@ -1751,6 +1769,7 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 8) 源端可安装（本机未装）
       if (missing.length > 0) {
         const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
         sections.push({
@@ -1776,6 +1795,7 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 8) 未在源端找到记录
       if (canList && unknown.length > 0) {
         sections.push({
           title: '未在源端找到记录',
