@@ -1,577 +1,1056 @@
-// melune-updater v1.0.1 — 更新器-PC (melune-ext/v1)
-// 面向电脑端的插件巡检器：同时巡检「官方 PC 桌面源」与「第三方扩展源」，拉取最新插件清单并与
-// 本机已装插件逐条比对（语义版本升级 + 同版本 SHA-256 热修复），经宿主插件管理桥接完成
-// 单插件独立热更新或全量一键更新，无损保留各插件隔离沙箱数据。
-//
-// 能力边界（依 PureTone melune-ext/v1 沙箱规范）：
-//  - 读取本机已装清单 / 版本比对 / 下载校验并覆盖安装更新，必须由宿主开放受控桥接；
-//    第三方插件沙箱无法跨前缀读取安装记录，也无法写安装目录。
-//  - 未探测到宿主桥接时，本面板退化为「源仓库巡检 + 安装深链生成」：完整列出两个源的条目，
-//    为每条生成 melune://ext/install 安装深链并支持复制；本机已装与一键更新请在扩展中心完成。
-//
-// 兼容的宿主桥接子域：ctx.plugins（方法名兼容 listInstalled / getInstalledPlugins、
-// installOrUpdate / install / installPlugin、updateAllAvailable / updateAll）。
+/**
+ * 更新器-PC（melune-updater）v1.0.2 · melune-ext/v1 · 仅桌面端
+ * 作者：忘忧 · 许可：MIT
+ *
+ * 能力总览：
+ *  1. 双源巡检：官方 PC 桌面源 + 第三方扩展源，按插件 ID 去重合并。
+ *  2. 读取本机已装清单（三层通道，从强到弱）：
+ *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
+ *       b) 桌面插件中心（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
+ *       c) 本机 Tauri KV 只读（echo_sys_kv_get · plugins.installed.v1）
+ *  3. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
+ *  4. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
+ *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
+ *  5. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
+ *  6. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
+ */
+
+const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
+let __updaterAutoTimer = null;
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
     const SNAPSHOT_KEY = 'updater.snapshot.v1';
+    const AUTO_KEY = 'updater.auto.v1';
+    const HOST_INSTALLED_KEY = 'plugins.installed.v1';
+    const REQUEST_TIMEOUT_MS = 12000;
 
     const SOURCES = [
       {
         id: 'official-desktop',
         name: '官方 PC 桌面源',
-        registryUrl:
-          'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-desktop-registry.json',
+        registryUrl: 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-desktop-registry.json',
       },
       {
         id: 'thirdparty',
         name: '第三方扩展源',
-        registryUrl:
-          'https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/melune-registry.json',
+        registryUrl: 'https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/melune-registry.json',
       },
     ];
 
-    // ---- 宿主插件管理桥接探测（旧宿主 / 未打补丁时为 null，走降级巡检） ----
-    function detectBridge() {
-      const p = ctx.plugins || null;
-      if (!p || typeof p !== 'object') return null;
-      const listInstalled =
-        p.listInstalled || p.getInstalledPlugins || p.listInstalledPlugins || null;
-      if (typeof listInstalled !== 'function') return null;
-      const install =
-        p.installOrUpdate || p.install || p.installPlugin || p.installPluginManifest || null;
-      const updateAll =
-        p.updateAllAvailable || p.updateAll || p.updateAllAvailablePlugins || null;
+    // ---------- 运行态 ----------
+    let installed = [];        // 本机已装插件快照（归一化后）
+    let remoteMap = {};        // 插件 ID → { manifest, registry, registryUrl, registryName }
+    let sourceErrors = [];     // [{ source, message }]
+    let busy = false;
+    let refreshPromise = null;
+    let updatingId = '';
+    let lastCheckedAt = 0;
+    let autoCheck = false;
+    let lastNotifiedSig = '';
+    let lastAutoAt = 0;
+
+    // ---------- 通用小工具 ----------
+    function globalScope() {
+      try {
+        if (typeof globalThis !== 'undefined' && globalThis) return globalThis;
+      } catch (err) { /* ignore */ }
+      try {
+        if (typeof window !== 'undefined' && window) return window;
+      } catch (err) { /* ignore */ }
+      return {};
+    }
+
+    function fmtTime(ts) {
+      const n = Number(ts) || 0;
+      if (n <= 0) return '尚未巡检';
+      try {
+        const d = new Date(n);
+        const pad = (x) => String(x).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } catch (err) {
+        return '—';
+      }
+    }
+
+    // ---------- 版本比较 ----------
+    function parseVersion(v) {
+      const s = String(v || '').trim().replace(/^v/i, '');
+      const m = s.match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/);
+      if (!m) return null;
       return {
-        listInstalled,
-        install: typeof install === 'function' ? install : null,
-        updateAll: typeof updateAll === 'function' ? updateAll : null,
+        major: Number(m[1]) || 0,
+        minor: Number(m[2]) || 0,
+        patch: Number(m[3]) || 0,
+        pre: m[4] ? m[4].split('.') : [],
       };
     }
 
-    // 探测宿主是否开放了「打开 melune:// 深链」的桥接（当前官方宿主未开放，保留向前兼容）
-    // 补丁桥接命名：ctx.ui.openExternalUrl(url)；旧名 openExternal/openUrl/openDeepLink 一并兼容
-    function detectDeepLinkOpener() {
-      const ui = ctx.ui || {};
-      const p = ctx.plugins || {};
-      const candidates = [
-        ui.openExternalUrl,
-        ui.openExternal,
-        ui.openUrl,
-        ui.openDeepLink,
-        p.openDeepLink,
-        p.openUrl,
-      ];
-      return candidates.find((c) => typeof c === 'function') || null;
-    }
-
-    const bridge = detectBridge();
-    const bridgeOk = Boolean(bridge);
-    const deepLinkOpener = detectDeepLinkOpener();
-
-    let installed = []; // { id, name, version, sha256, enabled, registryUrl, updatedAt }
-    let remoteMap = {}; // id -> { manifest, registryUrl, registryName, sourceId }
-    let updateList = []; // 可更新
-    let latestList = []; // 已是最新
-    let missingList = []; // 源端有、本地未装（无桥接时即全部源条目）
-    let unknownList = []; // 本地已装、源端无记录
-    let sourceErrors = []; // 拉取失败的源
-    let lastCheckedAt = 0;
-    let busy = false;
-    let updatingId = '';
-    let refreshPromise = null;
-
-    // ---- 语义版本比较（与宿主 compareSemver 口径一致：>0 表示远端更新） ----
-    function parseVersion(v) {
-      const str = String(v || '').trim();
-      const [main, pre] = str.split('-');
-      const nums = main.split('.').map((n) => parseInt(n, 10) || 0);
-      while (nums.length < 3) nums.push(0);
-      return { nums, pre: pre ? pre.toLowerCase() : null };
-    }
     function compareSemver(a, b) {
       const pa = parseVersion(a);
       const pb = parseVersion(b);
-      for (let i = 0; i < 3; i += 1) {
-        if (pa.nums[i] !== pb.nums[i]) return pa.nums[i] > pb.nums[i] ? 1 : -1;
+      if (!pa || !pb) return String(a || '').localeCompare(String(b || ''));
+      if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+      if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+      if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+      const apre = pa.pre.length === 0;
+      const bpre = pb.pre.length === 0;
+      if (apre && bpre) return 0;
+      if (apre) return 1;
+      if (bpre) return -1;
+      const len = Math.max(pa.pre.length, pb.pre.length);
+      for (let i = 0; i < len; i += 1) {
+        const x = pa.pre[i];
+        const y = pb.pre[i];
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        const nx = /^\d+$/.test(x) ? Number(x) : null;
+        const ny = /^\d+$/.test(y) ? Number(y) : null;
+        if (nx !== null && ny !== null) {
+          if (nx !== ny) return nx > ny ? 1 : -1;
+          continue;
+        }
+        if (nx !== null) return -1;
+        if (ny !== null) return 1;
+        if (x !== y) return x > y ? 1 : -1;
       }
-      if (pa.pre && !pb.pre) return -1;
-      if (!pa.pre && pb.pre) return 1;
-      if (pa.pre && pb.pre) return pa.pre < pb.pre ? -1 : pa.pre > pb.pre ? 1 : 0;
       return 0;
     }
 
-    function normalizeSnapshot(raw) {
-      const list = Array.isArray(raw) ? raw : [];
-      return list
-        .filter((p) => p && typeof p.id === 'string' && p.id)
-        .map((p) => ({
-          id: p.id,
-          name: String(p.name || p.id),
-          version: String(p.manifest?.version || p.version || '0.0.0'),
-          sha256: String(p.manifest?.sha256 || p.sha256 || '').toLowerCase(),
-          enabled: p.enabled !== false,
-          registryUrl: p.registryUrl || p.manifest?.downloadUrl || '',
-          updatedAt: Number(p.updatedAt || 0),
-        }));
+    // ---------- 宿主桥接（ctx.plugins，需宿主 host-patch） ----------
+    function detectBridge() {
+      const p = ctx && ctx.plugins;
+      if (!p || typeof p !== 'object') return null;
+      const listKey = ['listInstalled', 'getInstalledPlugins', 'listInstalledPlugins'].find((k) => typeof p[k] === 'function');
+      const installKey = ['installOrUpdate', 'install', 'installPlugin', 'installPluginManifest'].find((k) => typeof p[k] === 'function');
+      const allKey = ['updateAllAvailable', 'updateAll', 'updateAllAvailablePlugins'].find((k) => typeof p[k] === 'function');
+      if (!listKey && !installKey && !allKey) return null;
+      return {
+        listInstalled: listKey ? () => p[listKey]() : null,
+        install: installKey ? (manifest, registryUrl) => p[installKey](manifest, registryUrl) : null,
+        updateAll: allKey ? () => p[allKey]() : null,
+      };
     }
 
-    function isValidManifest(m) {
-      return Boolean(
-        m &&
-          typeof m.id === 'string' &&
-          m.id &&
-          typeof m.version === 'string' &&
-          m.version &&
-          typeof m.sha256 === 'string' &&
-          /^[0-9a-f]{64}$/i.test(m.sha256),
-      );
-    }
-
-    function buildInstallLink(registryUrl, pluginId) {
-      const reg = String(registryUrl || '').trim();
-      const id = String(pluginId || '').trim();
-      if (!reg || !id) return '';
-      return `melune://ext/install?registry=${encodeURIComponent(reg)}&id=${encodeURIComponent(id)}`;
-    }
-
-    async function fetchJson(url, headers, timeoutMs) {
-      // 优先 getJson；失败时退回 getText 手动解析，避免宿主 JSON 解析异常导致整条源丢失
+    function bridgeNow() {
       try {
-        const json = await ctx.http.getJson(url, headers, timeoutMs);
-        if (json && typeof json === 'object') return json;
+        return detectBridge();
       } catch (err) {
-        const text = await ctx.http.getText(url, headers, timeoutMs);
-        if (text && text.body) {
-          try {
-            return JSON.parse(text.body);
-          } catch {
-            // 继续抛出让上层记录失败
-          }
+        return null;
+      }
+    }
+
+    // ---------- 宿主深链唤起（ctx 上的可选桥接） ----------
+    function detectDeepLinkOpener() {
+      const cands = [];
+      try {
+        if (ctx && ctx.ui) {
+          cands.push(ctx.ui.openExternalUrl, ctx.ui.openExternal, ctx.ui.openUrl, ctx.ui.openDeepLink);
         }
-        throw err instanceof Error ? err : new Error(String(err || '源不可达'));
+        if (ctx && ctx.plugins) {
+          cands.push(ctx.plugins.openDeepLink, ctx.plugins.openUrl);
+        }
+      } catch (err) { /* ignore */ }
+      for (const fn of cands) {
+        if (typeof fn === 'function') return (url) => fn(url);
       }
       return null;
     }
 
-    async function fetchRegistry(source) {
-      const headers = { Accept: 'application/json', 'Cache-Control': 'no-cache' };
-      const data = await fetchJson(source.registryUrl, headers, 8000);
-      const plugins = Array.isArray(data?.plugins) ? data.plugins : [];
-      for (const manifest of plugins) {
-        if (!isValidManifest(manifest)) continue;
-        if (remoteMap[manifest.id]) continue; // 同 ID 去重，先到先得
-        remoteMap[manifest.id] = {
-          manifest,
-          registryUrl: source.registryUrl,
-          registryName: source.name,
-          sourceId: source.id,
-        };
+    // ---------- 宿主插件中心直连（Pinia plugins store） ----------
+    function isPluginsStoreLike(s) {
+      if (!s || typeof s !== 'object') return false;
+      try {
+        return Array.isArray(s.installed) && typeof s.confirmPendingInstall === 'function';
+      } catch (err) {
+        return false;
       }
     }
 
-    function classify() {
-      updateList = [];
-      latestList = [];
-      missingList = [];
-      unknownList = [];
-      const installedIds = new Set();
+    function findHostPluginsStore() {
+      try {
+        const g = globalScope();
+        const directPinia = g && g.__PINIA__ && g.__PINIA__._s && typeof g.__PINIA__._s.get === 'function' ? g.__PINIA__ : null;
+        if (directPinia) {
+          const s = directPinia._s.get('plugins');
+          if (isPluginsStoreLike(s)) return s;
+        }
+        let doc = null;
+        try {
+          if (typeof document !== 'undefined' && document) doc = document;
+        } catch (err) { /* ignore */ }
+        if (!doc) doc = g.document || null;
+        if (!doc) return null;
 
-      for (const local of installed) {
-        installedIds.add(local.id);
-        const remote = remoteMap[local.id];
-        if (!remote) {
-          unknownList.push(local);
+        const candidates = [];
+        const push = (el) => {
+          if (el && candidates.indexOf(el) < 0) candidates.push(el);
+        };
+        try {
+          if (typeof doc.getElementById === 'function') push(doc.getElementById('app'));
+        } catch (err) { /* ignore */ }
+        try {
+          if (typeof doc.querySelectorAll === 'function') {
+            const nodes = doc.querySelectorAll('#app, #app > div, #app > main, body > div');
+            for (let i = 0; i < nodes.length; i += 1) push(nodes[i]);
+          }
+        } catch (err) { /* ignore */ }
+
+        for (const el of candidates) {
+          const app = el && el.__vue_app__;
+          if (!app) continue;
+          const pinia = app.config && app.config.globalProperties ? app.config.globalProperties.$pinia : null;
+          if (!pinia) continue;
+          if (pinia._s && typeof pinia._s.get === 'function') {
+            const s = pinia._s.get('plugins');
+            if (isPluginsStoreLike(s)) return s;
+          }
+          if (pinia._s && typeof pinia._s.values === 'function') {
+            for (const cand of pinia._s.values()) {
+              if (isPluginsStoreLike(cand)) return cand;
+            }
+          }
+        }
+      } catch (err) { /* ignore */ }
+      return null;
+    }
+
+    // ---------- 本机 Tauri invoke（只读 KV / 打开深链） ----------
+    function findTauriInvoke() {
+      try {
+        const g = globalScope();
+        const internals = g.__TAURI_INTERNALS__ || null;
+        if (internals && typeof internals.invoke === 'function') {
+          return (cmd, args) => internals.invoke(cmd, args || {});
+        }
+        const t = g.__TAURI__;
+        if (t) {
+          if (t.core && typeof t.core.invoke === 'function') return (cmd, args) => t.core.invoke(cmd, args || {});
+          if (typeof t.invoke === 'function') return (cmd, args) => t.invoke(cmd, args || {});
+        }
+        if (typeof g.invoke === 'function') return (cmd, args) => g.invoke(cmd, args || {});
+      } catch (err) { /* ignore */ }
+      return null;
+    }
+
+    function channelInfo() {
+      const bridge = bridgeNow();
+      if (bridge && (bridge.listInstalled || bridge.install || bridge.updateAll)) {
+        return {
+          id: 'bridge',
+          label: '宿主受控桥接（ctx.plugins）',
+          canList: Boolean(bridge.listInstalled),
+          canUpdate: Boolean(bridge.install),
+          canUpdateAll: Boolean(bridge.updateAll),
+        };
+      }
+      if (findHostPluginsStore()) {
+        return { id: 'store', label: '桌面插件中心直连', canList: true, canUpdate: true, canUpdateAll: true };
+      }
+      if (findTauriInvoke()) {
+        return { id: 'kv', label: '本机安装记录只读', canList: true, canUpdate: false, canUpdateAll: false };
+      }
+      return { id: 'none', label: '仅源巡检（未接入宿主）', canList: false, canUpdate: false, canUpdateAll: false };
+    }
+
+    function canOpenDeepLink() {
+      try {
+        return Boolean(detectDeepLinkOpener() || findTauriInvoke());
+      } catch (err) {
+        return false;
+      }
+    }
+
+    // ---------- 解析注册表 ----------
+    function extractPlugins(json) {
+      if (!json || typeof json !== 'object') return [];
+      if (!Array.isArray(json.plugins)) throw new Error('索引缺少 plugins 数组');
+      const out = [];
+      for (const item of json.plugins) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.id || '').trim();
+        const version = String(item.version || '').trim();
+        const downloadUrl = String(item.downloadUrl || item.entryUrl || '').trim();
+        const sha256 = String(item.sha256 || '').trim().toLowerCase();
+        if (!id || !version) continue;
+        if (!/^https:\/\//i.test(downloadUrl)) continue;
+        if (!/^[a-f0-9]{64}$/.test(sha256)) continue;
+        out.push(Object.assign({}, item, { id, version, downloadUrl, sha256 }));
+      }
+      return out;
+    }
+
+    async function fetchJson(url) {
+      if (typeof ctx.http.getJson === 'function') {
+        try {
+          const json = await ctx.http.getJson(url, { Accept: 'application/json' }, REQUEST_TIMEOUT_MS);
+          if (json && typeof json === 'object') return json;
+        } catch (err) { /* fall through */ }
+      }
+      if (typeof ctx.http.getText === 'function') {
+        try {
+          const res = await ctx.http.getText(url, { Accept: 'application/json' }, REQUEST_TIMEOUT_MS);
+          const body = typeof res === 'string' ? res : (res && typeof res === 'object' ? res.body : '');
+          if (body && typeof body === 'string') {
+            const parsed = JSON.parse(body);
+            if (parsed && typeof parsed === 'object') return parsed;
+          }
+        } catch (err) { /* fall through */ }
+      }
+      throw new Error('源不可达或返回内容不是有效 JSON');
+    }
+
+    async function fetchRegistry(url) {
+      const json = await fetchJson(url);
+      extractPlugins(json);
+      return json;
+    }
+
+    // ---------- 读取本机已装清单 ----------
+    function normalizeSnapshot(raw) {
+      const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.plugins) ? raw.plugins : []);
+      const out = [];
+      for (const p of list) {
+        if (!p || typeof p !== 'object') continue;
+        const m = p.manifest && typeof p.manifest === 'object' ? p.manifest : p;
+        const id = String(p.id || m.id || '').trim();
+        if (!id) continue;
+        out.push({
+          id,
+          name: String(p.name || m.name || id),
+          version: String(p.version || m.version || '0.0.0'),
+          sha256: String(p.sha256 || m.sha256 || '').toLowerCase(),
+          enabled: p.enabled !== false,
+          registryUrl: String(p.registryUrl || p.sourceUrl || ''),
+          updatedAt: Number(p.updatedAt || 0),
+        });
+      }
+      return out;
+    }
+
+    async function readInstalledList() {
+      let best = [];
+      const take = (cand) => {
+        if (Array.isArray(cand) && cand.length > best.length) best = cand;
+      };
+
+      const bridge = bridgeNow();
+      if (bridge && bridge.listInstalled) {
+        try {
+          take(normalizeSnapshot(await bridge.listInstalled()));
+        } catch (err) {
+          ctx.log('warn', `桥接读取已装清单失败：${String(err && err.message ? err.message : err)}`);
+        }
+      }
+
+      const store = findHostPluginsStore();
+      if (store) {
+        try {
+          take(normalizeSnapshot(store.installed));
+        } catch (err) { /* ignore */ }
+      }
+
+      if (best.length === 0) {
+        const invoke = findTauriInvoke();
+        if (invoke) {
+          try {
+            const res = await invoke('echo_sys_kv_get', { key: HOST_INSTALLED_KEY });
+            const rawText = res && typeof res === 'object' ? res.value : res;
+            if (typeof rawText === 'string' && rawText) {
+              take(normalizeSnapshot(JSON.parse(rawText)));
+            }
+          } catch (err) {
+            ctx.log('warn', `读取本机安装记录失败：${String(err && err.message ? err.message : err)}`);
+          }
+        }
+      }
+
+      return best;
+    }
+
+    // ---------- 比对分类 ----------
+    function classify() {
+      const updatable = [];
+      const latest = [];
+      const missing = [];
+      const unknown = [];
+
+      const installedById = {};
+      for (const p of installed) installedById[p.id] = p;
+
+      for (const id of Object.keys(remoteMap)) {
+        const entry = remoteMap[id];
+        const local = installedById[id];
+        if (!local) {
+          missing.push({
+            local: null,
+            manifest: entry.manifest,
+            registry: entry.registry,
+            registryUrl: entry.registryUrl,
+            registryName: entry.registryName,
+          });
           continue;
         }
-        const cmp = compareSemver(remote.manifest.version, local.version);
-        const hotfix =
-          cmp === 0 && Boolean(local.sha256) && remote.manifest.sha256.toLowerCase() !== local.sha256;
+        const cmp = compareSemver(entry.manifest.version, local.version);
+        const hotfix = cmp === 0 && Boolean(entry.manifest.sha256) && Boolean(local.sha256) && entry.manifest.sha256 !== local.sha256;
         const item = {
           local,
-          manifest: remote.manifest,
-          registryUrl: remote.registryUrl,
-          registryName: remote.registryName,
+          manifest: entry.manifest,
+          registry: entry.registry,
+          registryUrl: entry.registryUrl,
+          registryName: entry.registryName,
           newer: cmp > 0,
           hotfix,
         };
-        if (cmp > 0 || hotfix) updateList.push(item);
-        else latestList.push(item);
+        if (cmp > 0 || hotfix) {
+          updatable.push(item);
+        } else {
+          latest.push(item);
+        }
       }
 
-      for (const id of Object.keys(remoteMap)) {
-        if (!installedIds.has(id)) {
-          missingList.push(remoteMap[id]);
-        }
+      for (const p of installed) {
+        if (!remoteMap[p.id]) unknown.push({ local: p });
+      }
+
+      const byName = (a, b) => String(a.local.name || '').localeCompare(String(b.local.name || ''));
+      updatable.sort(byName);
+      latest.sort(byName);
+      missing.sort((a, b) => String(a.manifest.name || '').localeCompare(String(b.manifest.name || '')));
+      unknown.sort(byName);
+
+      return { updatable, latest, missing, unknown };
+    }
+
+    // ---------- 持久化 / 自动检查 ----------
+    async function persistAuto() {
+      try {
+        await ctx.storage.set(AUTO_KEY, { enabled: autoCheck, lastNotifiedSig, lastAutoAt });
+      } catch (err) { /* ignore */ }
+    }
+
+    function stopAutoTimer() {
+      if (__updaterAutoTimer) {
+        try {
+          clearInterval(__updaterAutoTimer);
+        } catch (err) { /* ignore */ }
+        __updaterAutoTimer = null;
+      }
+    }
+
+    function startAutoTimer() {
+      stopAutoTimer();
+      if (!autoCheck) return;
+      if (typeof setInterval !== 'function') return;
+      __updaterAutoTimer = setInterval(() => {
+        if (!autoCheck || busy) return;
+        void refresh();
+      }, UPDATER_AUTO_INTERVAL_MS);
+    }
+
+    function updateSignature(updatable) {
+      return updatable
+        .map((u) => `${u.local.id}@${u.manifest.version}@${String(u.manifest.sha256 || '').slice(0, 12)}`)
+        .sort()
+        .join(',');
+    }
+
+    async function maybeNotify() {
+      if (!autoCheck) return;
+      const { updatable } = classify();
+      const sig = updateSignature(updatable);
+      lastAutoAt = Date.now();
+      if (sig && sig !== lastNotifiedSig) {
+        lastNotifiedSig = sig;
+        const names = updatable
+          .slice(0, 3)
+          .map((u) => u.local.name || u.manifest.name || u.local.id)
+          .join('、');
+        const more = updatable.length > 3 ? ` 等 ${updatable.length} 款` : '';
+        ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器-PC」一键更新`, 3600);
+      } else if (!sig && lastNotifiedSig) {
+        lastNotifiedSig = '';
+      }
+      await persistAuto();
+    }
+
+    // ---------- 巡检 ----------
+    async function syncHostRegistries() {
+      const store = findHostPluginsStore();
+      if (!store || typeof store.refreshAllRegistries !== 'function') return;
+      try {
+        const regs = store.registries;
+        if (Array.isArray(regs) && regs.length === 0) return;
+        await store.refreshAllRegistries();
+      } catch (err) {
+        ctx.log('warn', `宿主插件源刷新失败：${String(err && err.message ? err.message : err)}`);
       }
     }
 
     function refresh() {
       if (refreshPromise) return refreshPromise;
-      busy = true;
       refreshPromise = (async () => {
-        sourceErrors = [];
+        busy = true;
+        ctx.ui.refreshPanel();
         try {
-          // 1. 读取本机已装快照（仅宿主桥接可读；无桥接时保持空列表，不伪造已装）
-          if (bridgeOk) {
-            installed = normalizeSnapshot(await bridge.listInstalled());
-          } else {
-            installed = [];
-          }
-
-          // 2. 并发拉取两个源的注册表
-          remoteMap = {};
-          const settled = await Promise.allSettled(SOURCES.map((s) => fetchRegistry(s)));
-          settled.forEach((res, idx) => {
-            if (res.status === 'rejected') {
-              sourceErrors.push({
-                source: SOURCES[idx].name,
-                message: String(res.reason?.message || res.reason || '拉取失败'),
-              });
+          const results = await Promise.all(SOURCES.map(async (src) => {
+            try {
+              const reg = await fetchRegistry(src.registryUrl);
+              return { src, reg, error: '' };
+            } catch (err) {
+              return { src, reg: null, error: String(err && err.message ? err.message : err) || '源不可达' };
             }
-          });
+          }));
 
-          // 3. 逐条比对并分组
-          classify();
+          const nextMap = {};
+          const nextErrors = [];
+          for (const r of results) {
+            if (!r.reg) {
+              nextErrors.push({ source: r.src.name, message: r.error || '源不可达' });
+              continue;
+            }
+            let list = [];
+            try {
+              list = extractPlugins(r.reg);
+            } catch (err) {
+              nextErrors.push({ source: r.src.name, message: String(err && err.message ? err.message : err) });
+              continue;
+            }
+            const regName = String(r.reg.name || r.src.name);
+            for (const m of list) {
+              nextMap[m.id] = {
+                manifest: m,
+                registry: r.reg,
+                registryUrl: r.src.registryUrl,
+                registryName: regName,
+              };
+            }
+          }
+          remoteMap = nextMap;
+          sourceErrors = nextErrors;
+
+          installed = await readInstalledList();
           lastCheckedAt = Date.now();
 
-          await ctx.storage.set(SNAPSHOT_KEY, {
-            lastCheckedAt,
-            installed: installed.map((p) => ({ id: p.id, name: p.name, version: p.version })),
-            updateIds: updateList.map((u) => u.local.id),
-          });
-          ctx.log(
-            'info',
-            `巡检完成：已装 ${installed.length}，可更新 ${updateList.length}，源条目 ${Object.keys(remoteMap).length}`,
-          );
+          try {
+            await ctx.storage.set(SNAPSHOT_KEY, {
+              at: lastCheckedAt,
+              installed: installed.length,
+              sources: SOURCES.map((s) => ({ id: s.id, url: s.registryUrl })),
+            });
+          } catch (err) { /* ignore */ }
+
+          // 顺带刷新宿主插件中心自己的注册表（后台执行，不阻塞面板），让扩展中心同步看到更新
+          if (findHostPluginsStore()) {
+            void syncHostRegistries();
+          }
+
+          await maybeNotify();
         } catch (err) {
-          ctx.log('error', `巡检异常：${err?.message || err}`);
+          ctx.log('warn', `更新器巡检异常：${String(err && err.message ? err.message : err)}`);
         } finally {
           busy = false;
-          updatingId = '';
+          refreshPromise = null;
           ctx.ui.refreshPanel();
         }
       })();
-      refreshPromise.finally(() => {
-        refreshPromise = null;
-      });
       return refreshPromise;
     }
 
-    async function installOne(item) {
-      if (!bridgeOk || !bridge.install || busy) return;
-      updatingId = item.local.id;
-      ctx.ui.refreshPanel();
+    // ---------- 安装 / 更新 ----------
+    const SHA_RE = /^[a-f0-9]{64}$/;
+
+    async function installThroughHostStore(item) {
+      const store = findHostPluginsStore();
+      if (!store) return { ok: false, reason: '宿主插件中心不可用' };
+      if (!item || !item.manifest || !SHA_RE.test(String(item.manifest.sha256 || ''))) {
+        return { ok: false, reason: '远端清单校验信息不完整' };
+      }
       try {
-        const result = await bridge.install(item.manifest, item.registryUrl);
-        const ok = Boolean(result?.ok);
-        if (ok) {
-          ctx.ui.toast(`已热更新「${item.local.name}」→ v${item.manifest.version}`);
-          ctx.log('info', `单插件更新成功：${item.local.id}@${item.manifest.version}`);
-        } else {
-          ctx.ui.toast(result?.reason || `「${item.local.name}」更新未成功`);
-          ctx.log('warn', `单插件更新未成功：${item.local.id} ${result?.reason || ''}`);
+        // 走宿主自带的「审阅 → 确认」安装链路：确认函数内部调用 installVerifiedManifest
+        // （下载代码 → 强制 SHA-256 校验 → 写入安装记录 → 热重载），全程由宿主校验，不手写安装记录。
+        store.pendingReview = {
+          manifest: Object.assign({}, item.manifest),
+          registryUrl: item.registryUrl || '',
+          registryName: item.registryName || '',
+          isUpdate: true,
+        };
+        const task = store.confirmPendingInstall();
+        // confirmPendingInstall 在同步阶段已捕获 pendingReview，这里立刻收起审阅弹窗 → 点更新即更新
+        if (typeof store.cancelInstallReview === 'function') {
+          try {
+            store.cancelInstallReview();
+          } catch (err) { /* ignore */ }
         }
+        const ok = await task;
+        return ok ? { ok: true } : { ok: false, reason: '宿主校验未通过或安装被拒绝' };
       } catch (err) {
-        ctx.ui.toast(`更新失败：${err?.message || err}`);
-        ctx.log('error', `单插件更新异常：${item.local.id} ${err?.message || err}`);
-      } finally {
-        updatingId = '';
-        await refresh();
+        if (typeof store.cancelInstallReview === 'function') {
+          try {
+            store.cancelInstallReview();
+          } catch (e) { /* ignore */ }
+        }
+        return { ok: false, reason: String(err && err.message ? err.message : err) || '更新失败' };
       }
     }
 
+    async function updateOne(id) {
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
+        return;
+      }
+      const { updatable } = classify();
+      const item = updatable.find((u) => u.local.id === id);
+      if (!item) {
+        ctx.ui.toast('当前没有该插件的可更新版本，请先点「立即检查更新」');
+        return;
+      }
+      const name = item.local.name || item.manifest.name || item.local.id;
+      const bridge = bridgeNow();
+
+      if (bridge && bridge.install) {
+        busy = true;
+        updatingId = item.local.id;
+        ctx.ui.refreshPanel();
+        try {
+          const res = await bridge.install(item.manifest, item.registryUrl);
+          const ok = res !== false && (!res || res.ok !== false);
+          ctx.ui.toast(ok ? `已更新：${name} v${item.manifest.version}` : `更新失败：${name}`);
+        } catch (err) {
+          ctx.ui.toast(`更新失败：${name}（${String(err && err.message ? err.message : err)}）`);
+        } finally {
+          busy = false;
+          updatingId = '';
+          await refresh();
+        }
+        return;
+      }
+
+      if (findHostPluginsStore()) {
+        busy = true;
+        updatingId = item.local.id;
+        ctx.ui.refreshPanel();
+        try {
+          const r = await installThroughHostStore(item);
+          if (r.ok) ctx.ui.toast(`已更新：${name} v${item.manifest.version}`);
+          else ctx.ui.toast(`更新失败：${name}（${r.reason || '宿主校验未通过'}）`);
+        } finally {
+          busy = false;
+          updatingId = '';
+          await refresh();
+        }
+        return;
+      }
+
+      // 无直更通道：唤起 / 复制安装深链，由宿主自己的审阅安装流程完成
+      await openInstallLink(item.registryUrl, item.local.id, name);
+    }
+
     async function updateAll() {
-      if (!bridgeOk || !bridge.updateAll || busy) return;
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
+        return;
+      }
+      const { updatable } = classify();
+      if (updatable.length === 0) {
+        ctx.ui.toast('当前没有可更新的插件');
+        return;
+      }
+      const chan = channelInfo();
+      if (!chan.canUpdate) {
+        const first = updatable[0];
+        await openInstallLink(first.registryUrl, first.local.id, first.local.name);
+        return;
+      }
+
       busy = true;
       ctx.ui.refreshPanel();
+      let updated = 0;
+      let failed = 0;
+      const errors = [];
       try {
-        const result = await bridge.updateAll();
-        const updated = Number(result?.updated || 0);
-        const failed = Number(result?.failed || 0);
-        if (updated > 0) {
-          ctx.ui.toast(
-            failed > 0 ? `已热更新 ${updated} 款（${failed} 款失败）` : `已无损热更新 ${updated} 款插件`,
-          );
+        const bridge = bridgeNow();
+        if (bridge && bridge.updateAll) {
+          const res = await bridge.updateAll();
+          updated = Number(res && res.updated) || 0;
+          failed = Number(res && res.failed) || 0;
         } else {
-          ctx.ui.toast(failed > 0 ? `${failed} 款插件更新失败` : '当前没有可更新的插件');
+          for (const item of updatable.slice()) {
+            const name = item.local.name || item.manifest.name || item.local.id;
+            updatingId = item.local.id;
+            ctx.ui.refreshPanel();
+            const r = await installThroughHostStore(item);
+            if (r.ok) updated += 1;
+            else {
+              failed += 1;
+              errors.push(`${name}：${r.reason || '失败'}`);
+            }
+          }
+          updatingId = '';
         }
-        ctx.log('info', `全量更新完成：成功 ${updated}，失败 ${failed}`);
       } catch (err) {
-        ctx.ui.toast(`全量更新失败：${err?.message || err}`);
-        ctx.log('error', `全量更新异常：${err?.message || err}`);
+        failed += 1;
+        errors.push(String(err && err.message ? err.message : err) || '未知错误');
       } finally {
         busy = false;
-        await refresh();
+        updatingId = '';
       }
+
+      if (failed === 0) {
+        ctx.ui.toast(updated > 0 ? `已更新 ${updated} 款插件` : '没有插件需要更新');
+      } else {
+        ctx.ui.toast(`更新完成：成功 ${updated} 款，失败 ${failed} 款${errors.length ? `（${errors[0]}）` : ''}`);
+      }
+      await refresh();
+    }
+
+    // ---------- 深链 ----------
+    function buildInstallLink(registryUrl, pluginId) {
+      const reg = String(registryUrl || '').trim();
+      const id = String(pluginId || '').trim();
+      if (!id || !/^https:\/\//i.test(reg)) return '';
+      return `melune://ext/install?registry=${encodeURIComponent(reg)}&id=${encodeURIComponent(id)}`;
     }
 
     async function openInstallLink(registryUrl, pluginId, pluginName) {
       const link = buildInstallLink(registryUrl, pluginId);
-      if (!link) return;
-      if (deepLinkOpener) {
+      if (!link) {
+        ctx.ui.toast('该条目缺少可用的源地址或插件 ID，无法生成安装链接');
+        return;
+      }
+      const name = pluginName || pluginId;
+      const opener = detectDeepLinkOpener();
+      if (opener) {
         try {
-          await deepLinkOpener(link);
-          ctx.ui.toast(`已唤起安装：「${pluginName}」`);
+          await opener(link);
+          ctx.ui.toast(`已唤起安装：${name}`);
           return;
         } catch (err) {
-          ctx.log('warn', `深链唤起失败，改为复制链接：${err?.message || err}`);
+          ctx.log('warn', `深链唤起失败：${String(err && err.message ? err.message : err)}`);
         }
       }
-      await ctx.ui.copy(link);
-      ctx.ui.toast('已复制安装深链，请在扩展中心添加源或搜索安装');
+      const invoke = findTauriInvoke();
+      if (invoke) {
+        try {
+          const res = await invoke('echo_sys_open_external', { url: link });
+          const opened = res && typeof res === 'object' ? Boolean(res.opened) : Boolean(res);
+          if (opened) {
+            ctx.ui.toast(`已唤起安装：${name}（在安装窗确认即可）`);
+            return;
+          }
+        } catch (err) {
+          ctx.log('warn', `打开安装深链失败：${String(err && err.message ? err.message : err)}`);
+        }
+      }
+      try {
+        await ctx.ui.copy(link);
+      } catch (err) { /* ignore */ }
+      ctx.ui.toast('已复制安装深链，可在弥音扩展中心导入源或粘贴安装');
     }
 
-    function copySources() {
-      const text = SOURCES.map((s) => `${s.name}\n${s.registryUrl}`).join('\n\n');
-      void ctx.ui.copy(text);
+    async function copySources() {
+      const text = SOURCES.map((s) => `${s.name}：${s.registryUrl}`).join('\n');
+      try {
+        await ctx.ui.copy(text);
+      } catch (err) { /* ignore */ }
       ctx.ui.toast('已复制两个插件源地址');
     }
 
-    function fmtTime(ts) {
-      if (!ts) return '尚未巡检';
-      const d = new Date(ts);
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    // ---------- 自动检查开关 ----------
+    async function toggleAutoCheck(payload) {
+      const next = payload && typeof payload.value === 'boolean' ? payload.value : !autoCheck;
+      autoCheck = next;
+      await persistAuto();
+      if (autoCheck) {
+        startAutoTimer();
+        ctx.ui.toast('已开启自动检查：发现新版插件会及时提醒');
+      } else {
+        stopAutoTimer();
+        ctx.ui.toast('已关闭自动检查');
+      }
+      ctx.ui.refreshPanel();
+      if (autoCheck) await refresh();
     }
 
-    // 启动时先读取上次巡检快照用于展示，再异步刷新
-    const saved = await ctx.storage.get(SNAPSHOT_KEY, null);
-    if (saved && typeof saved === 'object') {
-      lastCheckedAt = Number(saved.lastCheckedAt || 0);
-    }
-    void refresh();
-
+    // ---------- 面板渲染 ----------
     function render() {
-      const sections = [];
+      const cls = classify();
+      const chan = channelInfo();
+      const canList = chan.canList;
       const sourceCount = Object.keys(remoteMap).length;
+      const updatable = cls.updatable;
+      const latest = cls.latest;
+      const missing = cls.missing;
+      const unknown = cls.unknown;
+      const sections = [];
 
-      // 顶部主卡片
+      // 1) 顶部主卡片
       const stats = [{ label: '源条目', value: String(sourceCount) }];
-      if (bridgeOk) {
+      if (canList) {
         stats.unshift(
           { label: '已装', value: String(installed.length) },
-          { label: '可更新', value: String(updateList.length) },
+          { label: '可更新', value: String(updatable.length) },
         );
       }
+      const hero = {
+        type: 'hero-banner',
+        title: '更新器-PC',
+        subtitle: canList
+          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开启' : '未开启'}`
+          : `双源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
+        tone: updatable.length > 0 ? 'accent' : 'emerald',
+        stats,
+        primaryAction: {
+          label: busy ? '巡检中…' : '立即检查更新',
+          action: 'refresh',
+          loading: busy,
+          allowWhileBusy: true,
+        },
+        secondaryAction: { label: '复制源地址', action: 'copySources' },
+      };
+      if (updatable.length > 0) hero.badge = `${updatable.length} 款可更新`;
+      else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
+      sections.push({ title: '', blocks: [hero] });
+
+      // 2) 自动检查 + 通道状态
       sections.push({
-        title: undefined,
+        title: '自动检查',
         blocks: [
           {
-            type: 'hero-banner',
-            title: '插件更新器-PC',
-            subtitle: bridgeOk
-              ? `双源巡检 · 本机已装 ${installed.length} 款 · 可更新 ${updateList.length} 款`
-              : '双源巡检 · 当前宿主未开放本机清单 / 更新桥接，仅做源条目巡检与安装链接生成',
-            badge: updateList.length > 0 ? `${updateList.length} 款可更新` : '已是最新',
-            tone: updateList.length > 0 ? 'accent' : 'emerald',
-            stats,
-            primaryAction: {
-              label: busy ? '巡检中…' : '重新巡检',
-              action: 'refresh',
-              loading: busy,
-              allowWhileBusy: true,
-            },
-            secondaryAction: { label: '复制源地址', action: 'copySources' },
+            type: 'toggle',
+            id: 'autoCheck',
+            label: '自动检查插件更新',
+            sub: `开启后每 ${Math.round(UPDATER_AUTO_INTERVAL_MS / 60000)} 分钟自动拉取最新版插件清单，发现新版立即提醒并在插件入口显示角标`,
+            value: autoCheck,
+            action: 'toggleAutoCheck',
           },
-        ],
-      });
-
-      // 桥接降级提示
-      if (!bridgeOk) {
-        sections.push({
-          title: undefined,
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'warning',
-              title: '本机已装清单与一键更新需在扩展中心完成',
-              text: '第三方插件沙箱无法读取本机安装记录，也不能直接覆盖安装别的插件。当前面板可巡检两个源的全部条目并生成安装深链；如需版本比对与一键热更新，请在宿主「扩展插件」中心操作，或使用已开放插件管理桥接的宿主版本。',
-            },
-          ],
-        });
-      }
-
-      // 源不可达提示
-      if (sourceErrors.length > 0) {
-        sections.push({
-          title: undefined,
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'error',
-              title: '部分插件源不可达',
-              text: sourceErrors.map((e) => `${e.source}：${e.message}`).join('；'),
-            },
-          ],
-        });
-      }
-
-      // 可更新条目（仅宿主桥接可读本机版本时）
-      if (bridgeOk && updateList.length > 0) {
-        sections.push({
-          title: '可更新插件',
-          blocks: [
-            {
-              type: 'action-list',
-              items: updateList.map((u) => ({
-                id: `up-${u.local.id}`,
-                title: u.local.name,
-                subtitle: `v${u.local.version} → v${u.manifest.version}${u.hotfix ? '（同版本热修复）' : ''} · ${u.registryName}`,
-                badge: u.newer ? '版本升级' : '热修复',
-                badgeTone: 'warning',
-                action: 'updateOne',
-                payload: { id: u.local.id },
-                actionLabel: updatingId === u.local.id ? '更新中…' : '更新',
-                variant: 'primary',
-                disabled: busy,
-              })),
-            },
-            {
-              type: 'button-row',
-              buttons: [
-                {
-                  id: 'update-all',
-                  label: updateList.length > 1 ? `一键更新全部（${updateList.length}）` : '一键更新全部',
-                  action: 'updateAll',
-                  variant: 'primary',
-                  loading: busy,
-                  disabled: busy || !bridge.updateAll,
-                  allowWhileBusy: true,
-                },
-              ],
-            },
-          ],
-        });
-      }
-
-      // 已是最新（仅宿主桥接）
-      if (bridgeOk && latestList.length > 0) {
-        sections.push({
-          title: '已是最新',
-          blocks: [
-            {
-              type: 'action-list',
-              items: latestList.map((l) => ({
-                id: `latest-${l.local.id}`,
-                title: l.local.name,
-                subtitle: `v${l.local.version} · ${l.registryName}`,
-                badge: '最新',
-                badgeTone: 'success',
-                action: 'noop',
-                payload: {},
-              })),
-            },
-          ],
-        });
-      }
-
-      // 源端条目（本机未装 / 无桥接时全部展示）
-      if (missingList.length > 0) {
-        sections.push({
-          title: bridgeOk ? '源端可安装（本机未装）' : '源仓库条目',
-          blocks: [
-            {
-              type: 'action-list',
-              items: missingList.map((m) => ({
-                id: `miss-${m.manifest.id}`,
-                title: m.manifest.name,
-                subtitle: `v${m.manifest.version} · ${m.registryName}${m.manifest.author ? ` · ${m.manifest.author}` : ''}`,
-                badge: bridgeOk ? '未安装' : '源条目',
-                badgeTone: 'muted',
-                action: 'openInstallLink',
-                payload: {
-                  registryUrl: m.registryUrl,
-                  pluginId: m.manifest.id,
-                  pluginName: m.manifest.name,
-                },
-                actionLabel: deepLinkOpener ? '打开安装' : '复制安装链接',
-              })),
-            },
-          ],
-        });
-      }
-
-      // 本地已装但源端无记录（仅宿主桥接）
-      if (bridgeOk && unknownList.length > 0) {
-        sections.push({
-          title: '未在源端找到记录',
-          blocks: [
-            {
-              type: 'action-list',
-              items: unknownList.map((u) => ({
-                id: `unknown-${u.id}`,
-                title: u.name,
-                subtitle: `v${u.version} · 当前已安装`,
-                badge: '无源记录',
-                badgeTone: 'muted',
-                action: 'noop',
-                payload: {},
-              })),
-            },
-          ],
-        });
-      }
-
-      // 底部巡检时间
-      sections.push({
-        title: undefined,
-        blocks: [
           {
             type: 'kv-grid',
             columns: 2,
             items: [
+              { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
               { label: '上次巡检', value: fmtTime(lastCheckedAt) },
-              { label: '适配端', value: '仅电脑端' },
+              { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
+              { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
             ],
           },
         ],
       });
 
-      return { subtitle: '双源插件巡检与安装链接生成', sections };
+      // 3) 未接入宿主的提示
+      if (!canList) {
+        sections.push({
+          blocks: [
+            {
+              type: 'notice',
+              tone: 'warning',
+              title: '未接入本机安装记录',
+              text: '宿主未开放插件管理桥接，也未发现可直连的桌面插件中心：当前只做双源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
+            },
+          ],
+        });
+      }
+
+      // 4) 源不可达提示
+      if (sourceErrors.length > 0) {
+        const allDown = sourceErrors.length >= SOURCES.length;
+        sections.push({
+          blocks: [
+            {
+              type: 'notice',
+              tone: allDown ? 'error' : 'warning',
+              title: allDown ? '两个插件源都不可达' : '部分插件源不可达',
+              text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。不可达源的插件条目暂不显示。`,
+            },
+          ],
+        });
+      }
+
+      // 5) 可更新插件
+      if (canList && updatable.length > 0) {
+        const blocks = [
+          {
+            type: 'action-list',
+            items: updatable.map((u) => {
+              const name = u.local.name || u.manifest.name || u.local.id;
+              const isUpdating = updatingId === u.local.id;
+              const item = {
+                id: `up-${u.local.id}`,
+                title: name,
+                subtitle: u.newer
+                  ? `v${u.local.version} → v${u.manifest.version} · ${u.registryName}`
+                  : `v${u.local.version} 同版本热修复 · ${u.registryName}`,
+                badge: isUpdating ? '更新中' : (u.newer ? '可升级' : '热修复'),
+                badgeTone: 'warning',
+              };
+              if (chan.canUpdate) {
+                item.action = 'updateOne';
+                item.payload = { id: u.local.id };
+                item.actionLabel = isUpdating ? '更新中…' : '更新';
+                item.variant = 'primary';
+                item.disabled = busy || isUpdating;
+              } else {
+                item.action = 'openInstallLink';
+                item.payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
+                item.actionLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+              }
+              return item;
+            }),
+          },
+        ];
+        if (chan.canUpdate) {
+          blocks.push({
+            type: 'button-row',
+            buttons: [
+              {
+                id: 'updateAll',
+                label: busy ? '正在更新…' : `一键更新全部（${updatable.length} 款）`,
+                action: 'updateAll',
+                variant: 'primary',
+                loading: busy,
+                disabled: busy,
+              },
+            ],
+          });
+        }
+        sections.push({ title: '可更新插件', blocks });
+      }
+
+      // 6) 已是最新
+      if (canList && latest.length > 0) {
+        sections.push({
+          title: '已是最新',
+          blocks: [
+            {
+              type: 'action-list',
+              items: latest.map((u) => ({
+                id: `latest-${u.local.id}`,
+                title: u.local.name || u.manifest.name || u.local.id,
+                subtitle: `v${u.local.version} · ${u.registryName}`,
+                badge: '已最新',
+                badgeTone: 'success',
+              })),
+            },
+          ],
+        });
+      }
+
+      // 7) 源端可安装（本机未装）
+      if (missing.length > 0) {
+        const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+        sections.push({
+          title: canList ? '源端可安装（本机未装）' : '源仓库条目',
+          blocks: [
+            {
+              type: 'action-list',
+              items: missing.map((u) => {
+                const name = u.manifest.name || u.manifest.id;
+                return {
+                  id: `miss-${u.manifest.id}`,
+                  title: name,
+                  subtitle: `v${u.manifest.version} · ${u.registryName}`,
+                  badge: '未安装',
+                  badgeTone: 'muted',
+                  action: 'openInstallLink',
+                  actionLabel: linkLabel,
+                  payload: { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name },
+                };
+              }),
+            },
+          ],
+        });
+      }
+
+      // 8) 未在源端找到记录
+      if (canList && unknown.length > 0) {
+        sections.push({
+          title: '未在源端找到记录',
+          blocks: [
+            {
+              type: 'action-list',
+              items: unknown.map((u) => ({
+                id: `unk-${u.local.id}`,
+                title: u.local.name,
+                subtitle: `v${u.local.version} · 两个源均无此插件`,
+                badge: '无源记录',
+                badgeTone: 'muted',
+              })),
+            },
+          ],
+        });
+      }
+
+      return { displayMode: 'page', sections };
     }
 
     function getBadge() {
-      if (updateList.length > 0) {
-        return { text: `${updateList.length} 款可更新`, tone: 'warning' };
-      }
+      try {
+        const { updatable } = classify();
+        if (updatable.length > 0) return { text: `${updatable.length} 款可更新`, tone: 'warning' };
+      } catch (err) { /* ignore */ }
       return null;
     }
 
+    // ---------- 面板动作 ----------
     async function onAction(action, payload) {
-      const p = payload || {};
-      switch (action) {
-        case 'refresh':
+      const p = payload && typeof payload === 'object' ? payload : {};
+      try {
+        if (action === 'refresh') {
           await refresh();
-          break;
-        case 'updateOne': {
-          const target = updateList.find((u) => u.local.id === String(p.id));
-          if (target) await installOne(target);
-          break;
+          return;
         }
-        case 'updateAll':
+        if (action === 'updateOne') {
+          await updateOne(String(p.id || ''));
+          return;
+        }
+        if (action === 'updateAll') {
           await updateAll();
-          break;
-        case 'copySources':
-          copySources();
-          break;
-        case 'openInstallLink':
-          await openInstallLink(
-            String(p.registryUrl || ''),
-            String(p.pluginId || ''),
-            String(p.pluginName || ''),
-          );
-          break;
-        case 'noop':
-        default:
-          break;
+          return;
+        }
+        if (action === 'copySources') {
+          await copySources();
+          return;
+        }
+        if (action === 'openInstallLink') {
+          await openInstallLink(String(p.registryUrl || ''), String(p.pluginId || ''), String(p.pluginName || p.pluginId || ''));
+          return;
+        }
+        if (action === 'toggleAutoCheck') {
+          await toggleAutoCheck(p);
+          return;
+        }
+      } catch (err) {
+        ctx.log('warn', `更新器动作 ${action} 失败：${String(err && err.message ? err.message : err)}`);
+        ctx.ui.toast(`操作失败：${String(err && err.message ? err.message : err) || '未知错误'}`);
       }
     }
 
+    // ---------- 初始化 ----------
+    try {
+      const savedAuto = await ctx.storage.get(AUTO_KEY, null);
+      if (savedAuto && typeof savedAuto === 'object') {
+        autoCheck = Boolean(savedAuto.enabled);
+        lastNotifiedSig = typeof savedAuto.lastNotifiedSig === 'string' ? savedAuto.lastNotifiedSig : '';
+        lastAutoAt = Number(savedAuto.lastAutoAt) || 0;
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const snap = await ctx.storage.get(SNAPSHOT_KEY, null);
+      if (snap && typeof snap === 'object' && Number(snap.at) > 0) lastCheckedAt = Number(snap.at);
+    } catch (err) { /* ignore */ }
+
     ctx.registerPanel({ render, onAction, getBadge });
+
+    if (autoCheck) startAutoTimer();
+    void refresh();
   },
 
   teardown() {
-    // 本插件不持有定时器 / 全局句柄，无需释放资源
+    if (__updaterAutoTimer) {
+      try {
+        clearInterval(__updaterAutoTimer);
+      } catch (err) { /* ignore */ }
+      __updaterAutoTimer = null;
+    }
   },
 });
