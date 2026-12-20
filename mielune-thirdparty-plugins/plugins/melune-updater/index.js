@@ -1,5 +1,5 @@
 /**
- * 更新器-PC（melune-updater）v1.0.4 · melune-ext/v1 · 仅桌面端
+ * 更新器-PC（melune-updater）v1.0.5 · melune-ext/v1 · 仅桌面端
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -16,12 +16,16 @@
  *  4. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
  *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
- *  6. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
- *  7. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
+ *  6. 查看已装插件更新日志：面板「已装插件更新日志」列出本机全部已装插件，点「查看日志」进入详情页，
+ *     从该插件所属插件源自动发现并解析更新日志（更新日志.md / CHANGELOG.md 等，兼容 GitHub Raw 镜像线路与
+ *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
+ *  7. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
+ *  8. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
  */
 
 const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
 const UPDATER_PER_TRY_TIMEOUT_MS = 9000;
+const CHANGELOG_TTL_MS = 10 * 60 * 1000;
 let __updaterAutoTimer = null;
 
 module.exports = defineMelunePlugin({
@@ -33,7 +37,9 @@ module.exports = defineMelunePlugin({
     const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
     const JSON_HEADERS = { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache' };
+    const TEXT_HEADERS = { Accept: 'text/plain, text/markdown, */*', 'Cache-Control': 'no-cache' };
     const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/'];
+    const CHANGELOG_FILE_NAMES = ['更新日志.md', 'CHANGELOG.md', 'changelog.md'];
 
     const SOURCES = [
       {
@@ -163,6 +169,8 @@ module.exports = defineMelunePlugin({
     let autoCheck = false;
     let lastNotifiedSig = '';
     let lastAutoAt = 0;
+    let changelogView = null;   // { id, loading, ok, entries, error, via } 当前打开的更新日志详情页
+    let changelogCache = {};    // { [registryUrl::pluginId]: { at, ok, entries, error, via, url } }
 
     // ---------- 通用小工具 ----------
     function globalScope() {
@@ -532,6 +540,9 @@ module.exports = defineMelunePlugin({
           enabled: p.enabled !== false,
           registryUrl: String(p.registryUrl || p.sourceUrl || ''),
           updatedAt: Number(p.updatedAt || 0),
+          tagline: String(p.tagline || m.tagline || ''),
+          description: String(p.description || m.description || ''),
+          author: String(p.author || m.author || ''),
         });
       }
       return out;
@@ -980,7 +991,6 @@ module.exports = defineMelunePlugin({
     }
 
     // ---------- 自定义源（添加 / 探测 / 移除） ----------
-    // 并发探测一批候选注册表地址（每个地址自动展开镜像线路），首个返回合法注册表的结果获胜
     function probeCustomSource(bases) {
       return new Promise((resolve, reject) => {
         const pairs = [];
@@ -1082,6 +1092,289 @@ module.exports = defineMelunePlugin({
       await refresh();
     }
 
+    // ---------- 已装插件更新日志（发现 / 解析 / 缓存） ----------
+    function cleanInlineMd(s) {
+      return String(s || '')
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .replace(/__(.+?)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+        .trim();
+    }
+
+    function bodyToParagraphs(body) {
+      const out = [];
+      for (const raw of String(body || '').replace(/\r\n?/g, '\n').split('\n')) {
+        if (!raw.trim()) continue;
+        if (/^\s*-{3,}\s*$/.test(raw)) continue;
+        if (/^\s*#/.test(raw)) continue;
+        const indent = (raw.match(/^\s*/) || [''])[0].length;
+        let line = raw.trim().replace(/^[-*+•]\s+/, '').replace(/^\d+[.)、]\s*/, '');
+        line = cleanInlineMd(line);
+        if (!line) continue;
+        out.push((indent >= 2 ? '· ' : '') + line);
+      }
+      return out;
+    }
+
+    function parseChangelogDoc(text) {
+      const entries = [];
+      const rounds = [];
+      const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+      let roundTitle = '';
+      let roundDate = '';
+      let curRound = null;
+      let cur = null;
+      const flushEntry = () => {
+        if (!cur) return;
+        const item = {
+          roundTitle: cur.roundTitle,
+          date: cur.date,
+          heading: cur.heading,
+          ids: cur.ids,
+          version: cur.version,
+          summary: cur.summary,
+          paragraphs: bodyToParagraphs(cur.lines.join('\n')),
+        };
+        if (item.version) entries.push(item);
+        cur = null;
+      };
+      const flushRound = () => {
+        if (!curRound) return;
+        rounds.push({
+          title: curRound.title,
+          date: curRound.date,
+          paragraphs: bodyToParagraphs(curRound.lines.join('\n')),
+        });
+        curRound = null;
+      };
+      for (const raw of lines) {
+        const line = raw.replace(/\s+$/, '');
+        if (/^##\s+/.test(line) && !/^###/.test(line)) {
+          flushEntry();
+          flushRound();
+          roundTitle = line.replace(/^##\s+/, '').trim();
+          const dm = roundTitle.match(/(\d{4}-\d{2}-\d{2})/);
+          roundDate = dm ? dm[1] : '';
+          curRound = { title: roundTitle, date: roundDate, lines: [] };
+          continue;
+        }
+        if (/^###\s+/.test(line)) {
+          flushEntry();
+          const heading = line.replace(/^###\s+/, '').trim();
+          const ids = [];
+          const re = /`([^`]+)`/g;
+          let m;
+          while ((m = re.exec(heading))) ids.push(String(m[1] || '').trim());
+          let vm = /(?:—|–|--|-)\s*v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)/.exec(heading);
+          if (!vm) vm = /\bv(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)/i.exec(heading);
+          const version = vm ? vm[1] : '';
+          let summary = vm ? heading.slice(vm.index + vm[0].length).trim() : heading;
+          summary = summary.replace(/^[（(]\s*/, '').replace(/\s*[）)]$/, '').trim();
+          cur = { roundTitle, date: roundDate, heading, ids, version, summary, lines: [] };
+          continue;
+        }
+        if (cur) cur.lines.push(raw);
+        else if (curRound) curRound.lines.push(raw);
+      }
+      flushEntry();
+      flushRound();
+      if (entries.length === 0) {
+        for (const r of rounds) {
+          let vm = /(?:—|–|--|-)\s*v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)/.exec(r.title);
+          if (!vm) vm = /\bv?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)/.exec(r.title);
+          if (!vm) continue;
+          const version = vm[1];
+          let summary = r.title.slice(vm.index + vm[0].length).replace(/[\s·\-—:|（(]+/g, ' ').trim();
+          summary = summary.replace(/^[（(]\s*/, '').replace(/\s*[）)]$/, '').trim();
+          entries.push({
+            roundTitle: r.title,
+            date: r.date,
+            heading: r.title,
+            ids: [],
+            version,
+            summary,
+            paragraphs: r.paragraphs,
+          });
+        }
+      }
+      return entries;
+    }
+
+    function isChangelogText(text) {
+      if (typeof text !== 'string') return false;
+      const t = text.trim();
+      if (t.length < 20) return false;
+      if (/^\{/.test(t) || /^\[/.test(t)) return false;
+      return /(^|\n)#{2,3}\s+\S/.test(t);
+    }
+
+    function changelogUrlCandidates(entry, pluginId) {
+      const out = [];
+      const add = (u, scope) => {
+        const s = String(u || '').trim();
+        if (!/^https:\/\//i.test(s)) return;
+        if (out.some((x) => x.url === s)) return;
+        out.push({ url: s, scope });
+      };
+      const manifest = (entry && entry.manifest) || {};
+      if (typeof manifest.changelogUrl === 'string' && /^https:\/\//i.test(manifest.changelogUrl.trim())) {
+        add(manifest.changelogUrl.trim(), 'repo');
+        return out;
+      }
+      const base = String((entry && entry.registryUrl) || '').trim();
+      const m = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i.exec(base);
+      if (!m) {
+        try {
+          const u = new URL(base);
+          const dir = u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1);
+          for (const n of CHANGELOG_FILE_NAMES) add(`${u.origin}${dir}${encodeURIComponent(n)}`, 'repo');
+        } catch (err) { /* ignore */ }
+        return out;
+      }
+      const owner = m[1];
+      const repo = m[2];
+      const branch = m[3].split('@')[0].split('?')[0];
+      const filePath = m[4];
+      const dir = filePath.indexOf('/') >= 0 ? filePath.slice(0, filePath.lastIndexOf('/') + 1) : '';
+      const root = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+      add(`${root}/${dir}plugins/${pluginId}/CHANGELOG.md`, 'plugin');
+      add(`${root}/${dir}changelogs/${pluginId}.md`, 'plugin');
+      for (const n of CHANGELOG_FILE_NAMES) add(`${root}/${dir}${encodeURIComponent(n)}`, 'repo');
+      if (dir) {
+        for (const n of CHANGELOG_FILE_NAMES) add(`${root}/${encodeURIComponent(n)}`, 'repo');
+      }
+      return out;
+    }
+
+    async function fetchTextOnce(url) {
+      if (typeof ctx.http.getText === 'function') {
+        const res = await ctx.http.getText(url, TEXT_HEADERS, UPDATER_PER_TRY_TIMEOUT_MS);
+        const body = typeof res === 'string'
+          ? res
+          : (res && typeof res === 'object' ? (typeof res.body === 'string' ? res.body : (typeof res.text === 'string' ? res.text : '')) : '');
+        if (body) return body;
+      }
+      throw new Error('无响应或返回空内容');
+    }
+
+    function fetchChangelogDoc(entry, pluginId) {
+      return new Promise((resolve, reject) => {
+        const cands = changelogUrlCandidates(entry, pluginId);
+        const pairs = [];
+        for (const c of cands) {
+          for (const tpl of mirrorTemplatesFor(c.url)) pairs.push({ url: c.url, scope: c.scope, tpl });
+        }
+        if (pairs.length === 0) {
+          reject(new Error('该插件源没有可探测的更新日志地址'));
+          return;
+        }
+        let pending = pairs.length;
+        let settled = false;
+        pairs.forEach((p) => {
+          fetchTextOnce(withCacheBust(p.tpl, true)).then((text) => {
+            if (settled) return;
+            if (!isChangelogText(text)) throw new Error('返回内容不是更新日志');
+            settled = true;
+            resolve({
+              url: p.url,
+              scope: p.scope,
+              via: labelOfEndpoint(p.tpl, p.url),
+              entries: parseChangelogDoc(text),
+            });
+          }).catch(() => {
+            pending -= 1;
+            if (!settled && pending === 0) {
+              settled = true;
+              reject(new Error('插件源未提供更新日志文件（已探测更新日志.md / CHANGELOG.md 等常见位置）'));
+            }
+          });
+        });
+      });
+    }
+
+    async function loadChangelogFor(pluginId) {
+      const id = String(pluginId || '');
+      const entry = remoteMap[id];
+      if (!entry) {
+        return { ok: false, entries: [], error: '未在插件源中找到该插件', via: '', url: '' };
+      }
+      const manifest = entry.manifest || {};
+      if (typeof manifest.changelog === 'string' && manifest.changelog.trim()) {
+        const body = manifest.changelog.trim();
+        return {
+          ok: true,
+          entries: [{
+            roundTitle: '',
+            date: '',
+            heading: `${manifest.name || id} v${manifest.version || ''}`,
+            ids: [id],
+            version: String(manifest.version || ''),
+            summary: String(manifest.tagline || ''),
+            paragraphs: bodyToParagraphs(body),
+          }],
+          error: '',
+          via: '清单内嵌',
+          url: '',
+        };
+      }
+      const key = `${entry.registryUrl}::${id}`;
+      const cached = changelogCache[key];
+      const ttl = cached && cached.ok ? CHANGELOG_TTL_MS : 60 * 1000;
+      if (cached && Date.now() - cached.at < ttl) return cached;
+      try {
+        const doc = await fetchChangelogDoc(entry, id);
+        const entries = doc.scope === 'plugin' ? doc.entries.slice() : doc.entries.filter((en) => en.ids.indexOf(id) >= 0);
+        const res = {
+          at: Date.now(),
+          ok: entries.length > 0,
+          entries,
+          error: entries.length > 0 ? '' : '更新日志文件中没有该插件的记录',
+          via: doc.via || '',
+          url: doc.url || '',
+        };
+        changelogCache[key] = res;
+        return res;
+      } catch (err) {
+        const res = {
+          at: Date.now(),
+          ok: false,
+          entries: [],
+          error: String(err && err.message ? err.message : err) || '获取更新日志失败',
+          via: '',
+          url: '',
+        };
+        changelogCache[key] = res;
+        return res;
+      }
+    }
+
+    async function openChangelog(pluginId, force) {
+      const id = String(pluginId || '');
+      if (!id) return;
+      if (force) {
+        const entry = remoteMap[id];
+        if (entry) delete changelogCache[`${entry.registryUrl}::${id}`];
+      }
+      changelogView = { id, loading: true, ok: false, entries: [], error: '', via: '', url: '' };
+      ctx.ui.refreshPanel();
+      const res = await loadChangelogFor(id);
+      if (!changelogView || changelogView.id !== id) {
+        ctx.ui.refreshPanel();
+        return;
+      }
+      changelogView = {
+        id,
+        loading: false,
+        ok: Boolean(res.ok),
+        entries: Array.isArray(res.entries) ? res.entries : [],
+        error: res.error || '',
+        via: res.via || '',
+        url: res.url || '',
+      };
+      ctx.ui.refreshPanel();
+    }
+
     // ---------- 自动检查开关 ----------
     async function toggleAutoCheck(payload) {
       const next = payload && typeof payload.value === 'boolean' ? payload.value : !autoCheck;
@@ -1099,8 +1392,133 @@ module.exports = defineMelunePlugin({
     }
 
     // ---------- 面板渲染 ----------
+    function renderChangelogView(cls) {
+      const v = changelogView;
+      if (!v) return null;
+      const id = v.id;
+      const local = installed.find((p) => p.id === id) || null;
+      const entry = remoteMap[id] || null;
+      const remote = entry ? entry.manifest : null;
+      const upItem = cls.updatable.find((u) => u.local.id === id) || null;
+      const name = (local && local.name) || (remote && remote.name) || id;
+      const subParts = [];
+      if (local) subParts.push(`已装 v${local.version}`);
+      if (remote) subParts.push(`源端 v${remote.version}`);
+      if (entry && entry.registryName) subParts.push(entry.registryName);
+      const header = {
+        type: 'compact-header',
+        title: `${name} · 更新日志`,
+        subtitle: subParts.join(' · ') || '更新日志',
+        tone: 'accent',
+        backAction: { label: '返回更新器', action: 'closeChangelog' },
+      };
+      if (remote) header.badge = upItem ? '可更新' : '已是最新';
+      const blocks = [header];
+      if (v.loading) {
+        blocks.push({
+          type: 'notice',
+          tone: 'info',
+          title: '正在读取更新日志…',
+          text: '正在从插件源获取该插件的更新日志，通常几秒内完成。',
+        });
+      } else if (!v.ok || !Array.isArray(v.entries) || v.entries.length === 0) {
+        blocks.push({
+          type: 'notice',
+          tone: 'warning',
+          title: '暂未找到该插件的更新日志',
+          text: `${v.error ? `原因：${v.error}。` : ''}该插件所属插件源未提供更新日志文件（通常为源仓库里的「更新日志.md」或「CHANGELOG.md」），可稍后点「重新获取更新日志」再试，或查看下方当前版本说明。`,
+        });
+        const kv = [];
+        if (local) kv.push({ label: '已装版本', value: `v${local.version}`, accent: true });
+        if (remote) kv.push({ label: '源端版本', value: `v${remote.version}`, accent: true });
+        if (entry) kv.push({ label: '插件来源', value: entry.registryName || '—' });
+        const author = (remote && remote.author) || (local && local.author) || '';
+        if (author) kv.push({ label: '作者', value: String(author) });
+        if (kv.length > 0) blocks.push({ type: 'kv-grid', columns: 2, items: kv });
+        const tagline = (remote && remote.tagline) || (local && local.tagline) || '';
+        const desc = (remote && remote.description) || (local && local.description) || '';
+        const intro = [tagline, desc].filter(Boolean).join('\n');
+        if (intro) blocks.push({ type: 'notice', title: '当前版本说明', text: intro });
+      } else {
+        const entries = v.entries;
+        const kv = [];
+        if (local) kv.push({ label: '已装版本', value: `v${local.version}`, accent: true });
+        if (remote) kv.push({ label: '源端版本', value: `v${remote.version}`, accent: Boolean(upItem) });
+        if (entry) kv.push({ label: '插件来源', value: entry.registryName || '—' });
+        kv.push({ label: '日志条目', value: `${entries.length} 个版本` });
+        blocks.push({ type: 'kv-grid', columns: 2, items: kv });
+        const remoteVersion = remote ? String(remote.version || '') : '';
+        const sortedEntries = entries
+          .map((en, i) => ({ en, i }))
+          .sort((a, b) => {
+            const ga = remoteVersion && compareSemver(a.en.version, remoteVersion) > 0 ? 1 : 0;
+            const gb = remoteVersion && compareSemver(b.en.version, remoteVersion) > 0 ? 1 : 0;
+            if (ga !== gb) return ga - gb;
+            const c = compareSemver(b.en.version, a.en.version);
+            if (c !== 0) return c;
+            return a.i - b.i;
+          })
+          .map((x) => x.en);
+        sortedEntries.forEach((en, idx) => {
+          const cmpLocal = local ? compareSemver(en.version, local.version) : 0;
+          const cmpRemote = remoteVersion ? compareSemver(en.version, remoteVersion) : 0;
+          const isCurrent = Boolean(local) && cmpLocal === 0;
+          const isLatest = Boolean(remoteVersion) && cmpRemote === 0;
+          const isNewer = Boolean(local) && cmpLocal > 0 && (!remoteVersion || cmpRemote <= 0);
+          const tag = isCurrent ? '当前已装' : (isNewer ? '可更新' : '');
+          const summary = [en.date, tag].filter(Boolean).join(' · ');
+          const subBlocks = [];
+          if (en.summary) subBlocks.push({ type: 'notice', tone: 'info', text: en.summary });
+          const paras = en.paragraphs || [];
+          const MAX_PARAS = 12;
+          for (const p of paras.slice(0, MAX_PARAS)) subBlocks.push({ type: 'notice', text: p });
+          if (paras.length > MAX_PARAS) {
+            subBlocks.push({ type: 'notice', text: `… 其余 ${paras.length - MAX_PARAS} 条要点已省略，可在插件源仓库查看完整更新日志。` });
+          }
+          if (subBlocks.length === 0) subBlocks.push({ type: 'notice', text: '该版本未记录详细说明。' });
+          const shortSum = en.summary && en.summary.length > 20 ? `${en.summary.slice(0, 20)}…` : (en.summary || '');
+          blocks.push({
+            type: 'collapsible',
+            id: `cl-${id}-${idx}`,
+            title: `v${en.version}${shortSum ? ` · ${shortSum}` : ''}`,
+            summary: summary || (idx === 0 ? '最新' : ''),
+            defaultOpen: isCurrent || isLatest || (!local && idx === 0),
+            blocks: subBlocks,
+          });
+        });
+      }
+      const buttons = [
+        {
+          id: 'reloadChangelog',
+          label: v.loading ? '读取中…' : '重新获取更新日志',
+          action: 'refreshChangelog',
+          payload: { id },
+          variant: 'secondary',
+          disabled: Boolean(v.loading),
+          loading: Boolean(v.loading),
+        },
+      ];
+      if (upItem && remote && channelInfo().canUpdate) {
+        buttons.unshift({
+          id: 'updateFromChangelog',
+          label: busy ? '更新中…' : `更新到 v${remote.version}`,
+          action: 'updateOne',
+          payload: { id },
+          variant: 'primary',
+          disabled: busy || Boolean(v.loading),
+          loading: busy,
+        });
+      }
+      blocks.push({ type: 'button-row', buttons });
+      return { displayMode: 'page', sections: [{ title: '', blocks }] };
+    }
+
     function render() {
       const cls = classify();
+      if (changelogView) {
+        const clView = renderChangelogView(cls);
+        if (clView) return clView;
+      }
       const chan = channelInfo();
       const canList = chan.canList;
       const sourceCount = Object.keys(remoteMap).length;
@@ -1110,7 +1528,6 @@ module.exports = defineMelunePlugin({
       const unknown = cls.unknown;
       const sections = [];
 
-      // 1) 顶部主卡片
       const stats = [{ label: '源条目', value: String(sourceCount) }];
       if (canList) {
         stats.unshift(
@@ -1137,7 +1554,6 @@ module.exports = defineMelunePlugin({
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
 
-      // 2) 自动检查 + 通道状态
       const kvItems = [
         { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
         { label: '上次巡检', value: fmtTime(lastCheckedAt) },
@@ -1171,7 +1587,6 @@ module.exports = defineMelunePlugin({
         ],
       });
 
-      // 3) 自定义源（添加 / 列表 / 移除）
       const customBlocks = [
         {
           type: 'text-input',
@@ -1207,7 +1622,6 @@ module.exports = defineMelunePlugin({
       }
       sections.push({ title: '自定义源', blocks: customBlocks });
 
-      // 4) 未接入宿主的提示
       if (!canList) {
         sections.push({
           blocks: [
@@ -1221,7 +1635,6 @@ module.exports = defineMelunePlugin({
         });
       }
 
-      // 5) 源不可达提示
       if (sourceErrors.length > 0) {
         const totalSources = allSources().length;
         const allDown = sourceErrors.length >= totalSources;
@@ -1239,7 +1652,6 @@ module.exports = defineMelunePlugin({
         });
       }
 
-      // 5) 可更新插件
       if (canList && updatable.length > 0) {
         const blocks = [
           {
@@ -1289,7 +1701,6 @@ module.exports = defineMelunePlugin({
         sections.push({ title: '可更新插件', blocks });
       }
 
-      // 6) 已是最新
       if (canList && latest.length > 0) {
         sections.push({
           title: '已是最新',
@@ -1308,7 +1719,38 @@ module.exports = defineMelunePlugin({
         });
       }
 
-      // 7) 源端可安装（本机未装）
+      if (canList && installed.length > 0) {
+        const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
+        sections.push({
+          title: '已装插件更新日志',
+          blocks: [
+            {
+              type: 'action-list',
+              items: installedSorted.map((p) => {
+                const entry = remoteMap[p.id];
+                const up = updatable.find((u) => u.local.id === p.id);
+                let subtitle = `已装 v${p.version}`;
+                if (entry) subtitle += ` · 源端 v${entry.manifest.version}${up ? ' · 可更新' : ' · 已是最新'}`;
+                else subtitle += ' · 未在插件源找到记录';
+                const item = {
+                  id: `log-${p.id}`,
+                  title: p.name || p.id,
+                  subtitle,
+                  action: 'viewChangelog',
+                  actionLabel: '查看日志',
+                  payload: { id: p.id },
+                };
+                if (up) {
+                  item.badge = '可更新';
+                  item.badgeTone = 'warning';
+                }
+                return item;
+              }),
+            },
+          ],
+        });
+      }
+
       if (missing.length > 0) {
         const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
         sections.push({
@@ -1334,7 +1776,6 @@ module.exports = defineMelunePlugin({
         });
       }
 
-      // 8) 未在源端找到记录
       if (canList && unknown.length > 0) {
         sections.push({
           title: '未在源端找到记录',
@@ -1394,6 +1835,19 @@ module.exports = defineMelunePlugin({
         }
         if (action === 'toggleAutoCheck') {
           await toggleAutoCheck(p);
+          return;
+        }
+        if (action === 'viewChangelog') {
+          await openChangelog(String(p.id || ''));
+          return;
+        }
+        if (action === 'refreshChangelog') {
+          await openChangelog(String(p.id || ''), true);
+          return;
+        }
+        if (action === 'closeChangelog') {
+          changelogView = null;
+          ctx.ui.refreshPanel();
           return;
         }
       } catch (err) {
