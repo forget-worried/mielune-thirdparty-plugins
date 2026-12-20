@@ -1,0 +1,21 @@
+name: sync-changelog-tmp
+on:
+  push:
+    paths:
+      - .github/workflows/sync-changelog-tmp.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and commit changelog
+        run: |
+          curl -fsSL --retry 3 --max-time 60 'https://aka.doubaocdn.com/s/GuupSeU14O' -o 'mielune-thirdparty-plugins/更新日志.md'
+          test "$(stat -c%s 'mielune-thirdparty-plugins/更新日志.md')" = "110661"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add 'mielune-thirdparty-plugins/更新日志.md'
+          git commit -m '听歌识曲-PC v1.2.6：更新更新日志' || echo 'no changes'
+          git push
