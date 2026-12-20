@@ -1,21 +1,23 @@
 /**
- * 更新器-PC（melune-updater）v1.0.3 · melune-ext/v1 · 仅桌面端
+ * 更新器-PC（melune-updater）v1.0.4 · melune-ext/v1 · 仅桌面端
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
- *  1. 双源巡检：官方 PC 桌面源 + 第三方扩展源，按插件 ID 去重合并。
+ *  1. 多源巡检：官方 PC 桌面源 + 第三方扩展源 + 用户自定义第三方源（数量不限，最多 20 个），按插件 ID 去重合并。
  *     每个源自动多线路容错（同一时刻并发竞速，先到先得）：
  *       上次成功线路 → ghfast 加速 → gh-proxy 加速 → GitHub Raw 直连（带时间戳防缓存）
  *       →（全部失败时兜底）jsDelivr CDN gcore / fastly / cdn
- *  2. 读取本机已装清单（三层通道，从强到弱）：
+ *  2. 自定义源：面板输入注册表 JSON 链接、GitHub 仓库地址或 blob 文件页地址即可添加；添加时立即探测并保存，
+ *     该源里的插件与内置源一样参与「是否更新」版本比对、一键更新与自动检查提醒，可随时移除。
+ *  3. 读取本机已装清单（三层通道，从强到弱）：
  *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
  *       b) 桌面插件中心（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
  *       c) 本机 Tauri KV 只读（echo_sys_kv_get · plugins.installed.v1）
- *  3. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
- *  4. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
+ *  4. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
+ *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
- *  5. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
- *  6. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
+ *  6. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
+ *  7. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
  */
 
 const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
@@ -27,6 +29,8 @@ module.exports = defineMelunePlugin({
     const SNAPSHOT_KEY = 'updater.snapshot.v1';
     const AUTO_KEY = 'updater.auto.v1';
     const ENDPOINTS_KEY = 'updater.endpoints.v1';
+    const CUSTOM_SOURCES_KEY = 'updater.sources.v1';
+    const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
     const JSON_HEADERS = { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache' };
     const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/'];
@@ -44,12 +48,114 @@ module.exports = defineMelunePlugin({
       },
     ];
 
+    // ---------- 自定义源工具 ----------
+    function hashText(str) {
+      const s = String(str || '');
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i += 1) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(36);
+    }
+
+    function customSourceId(url) {
+      return `custom-${hashText(url)}`;
+    }
+
+    function shortUrl(u) {
+      const s = String(u || '').replace(/^https?:\/\//i, '');
+      if (s.length <= 44) return s;
+      return `${s.slice(0, 22)}…${s.slice(-18)}`;
+    }
+
+    // 把用户粘贴的地址规范成「候选注册表 JSON 链接」列表：
+    //  - raw.githubusercontent.com 链接：原样使用
+    //  - github.com/<o>/<r>/blob/<分支>/<路径>：换成 raw 链接
+    //  - github.com/<o>/<r> 或 /tree/<分支>[/<目录>]：按常见索引文件名探测
+    //  - 其它 https 链接：原样使用（http 自动升级为 https）
+    function normalizeSourceInput(raw) {
+      let s = String(raw || '').trim().replace(/[\u200b-\u200d\ufeff]/g, '');
+      s = s.replace(/^[<「\"'\s]+/, '').replace(/[>」\"'\s]+$/, '');
+      if (!s) return [];
+      if (!/^https?:\/\//i.test(s)) {
+        if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:[/:?#]|$)/i.test(s)) s = `https://${s}`;
+        else return [];
+      }
+      let u;
+      try {
+        u = new URL(s);
+      } catch (err) {
+        return [];
+      }
+      if (u.protocol === 'http:') u.protocol = 'https:';
+      const host = u.hostname.toLowerCase();
+      const segs = u.pathname.split('/').filter(Boolean).map((x) => {
+        try { return decodeURIComponent(x); } catch (e) { return x; }
+      });
+      if (host === 'github.com' && segs.length >= 2) {
+        const owner = segs[0];
+        const repo = segs[1].replace(/\.git$/i, '');
+        const rawBase = `https://raw.githubusercontent.com/${owner}/${repo}`;
+        if (segs.length >= 5 && (segs[2] === 'blob' || segs[2] === 'raw')) {
+          return [`${rawBase}/${segs[3]}/${segs.slice(4).join('/')}`];
+        }
+        if (segs[2] === 'tree' && segs.length >= 4) {
+          const dir = segs.slice(4).join('/');
+          const prefix = dir ? `${rawBase}/${segs[3]}/${dir}` : `${rawBase}/${segs[3]}`;
+          return [`${prefix}/melune-registry.json`, `${prefix}/melune-desktop-registry.json`];
+        }
+        if (segs.length === 2) {
+          const out = [];
+          for (const branch of ['main', 'master']) {
+            for (const file of ['melune-registry.json', 'melune-desktop-registry.json']) {
+              out.push(`${rawBase}/${branch}/${file}`);
+            }
+          }
+          return out;
+        }
+        return [];
+      }
+      return [u.toString()];
+    }
+
+    // 单个 URL 的加速线路展开（raw 链接自动附 ghfast / gh-proxy 镜像）
+    function mirrorTemplatesFor(base) {
+      const out = [];
+      if (/^https:\/\/raw\.githubusercontent\.com\//i.test(base)) {
+        for (const prefix of MIRROR_PREFIXES) out.push(`${prefix}${base}`);
+      }
+      out.push(base);
+      return out;
+    }
+
+    // 全部生效源：内置 2 个 + 用户自定义源
+    function allSources() {
+      const out = SOURCES.slice();
+      for (const c of customSources) {
+        out.push({
+          id: c.id || customSourceId(c.url),
+          name: c.name || `自定义源 · ${shortUrl(c.url)}`,
+          registryUrl: c.url,
+          custom: true,
+        });
+      }
+      return out;
+    }
+
+    async function persistCustomSources() {
+      try {
+        await ctx.storage.set(CUSTOM_SOURCES_KEY, customSources);
+      } catch (err) { /* ignore */ }
+    }
+
     // ---------- 运行态 ----------
     let installed = [];        // 本机已装插件快照（归一化后）
     let remoteMap = {};        // 插件 ID → { manifest, registry, registryUrl, registryName }
     let sourceErrors = [];     // [{ source, message }]
     let sourceStatus = [];     // [{ source, ok, via, count }]
     let lastGoodEndpoints = {}; // { [sourceId]: 上次命中的线路模板 }
+    let customSources = [];    // [{ id, url, name, addedAt }] 用户自定义第三方源
     let busy = false;
     let refreshPromise = null;
     let updatingId = '';
@@ -596,7 +702,8 @@ module.exports = defineMelunePlugin({
         busy = true;
         ctx.ui.refreshPanel();
         try {
-          const results = await Promise.all(SOURCES.map(async (src) => {
+          const sourcesNow = allSources();
+          const results = await Promise.all(sourcesNow.map(async (src) => {
             try {
               const hit = await fetchRegistry(src);
               return { src, reg: hit.json, via: hit.label || '', cached: Boolean(hit.cached), template: hit.template || '', error: '' };
@@ -660,7 +767,7 @@ module.exports = defineMelunePlugin({
             await ctx.storage.set(SNAPSHOT_KEY, {
               at: lastCheckedAt,
               installed: installed.length,
-              sources: SOURCES.map((s) => ({ id: s.id, url: s.registryUrl })),
+              sources: sourcesNow.map((s) => ({ id: s.id, url: s.registryUrl })),
             });
           } catch (err) { /* ignore */ }
 
@@ -872,12 +979,107 @@ module.exports = defineMelunePlugin({
       ctx.ui.toast('已复制安装深链，可在弥音扩展中心导入源或粘贴安装');
     }
 
-    async function copySources() {
-      const text = SOURCES.map((s) => `${s.name}：${s.registryUrl}`).join('\n');
+    // ---------- 自定义源（添加 / 探测 / 移除） ----------
+    // 并发探测一批候选注册表地址（每个地址自动展开镜像线路），首个返回合法注册表的结果获胜
+    function probeCustomSource(bases) {
+      return new Promise((resolve, reject) => {
+        const pairs = [];
+        for (const b of bases) {
+          for (const tpl of mirrorTemplatesFor(b)) pairs.push({ base: b, tpl });
+        }
+        if (pairs.length === 0) {
+          reject(new Error('无可探测的候选地址'));
+          return;
+        }
+        let pending = pairs.length;
+        let settled = false;
+        pairs.forEach((pair) => {
+          fetchJsonOnce(withCacheBust(pair.tpl, true)).then((json) => {
+            if (settled) return;
+            if (!json || typeof json !== 'object' || !Array.isArray(json.plugins)) {
+              throw new Error('返回内容缺少 plugins 数组');
+            }
+            settled = true;
+            resolve({ url: pair.base, reg: json });
+          }).catch(() => {
+            pending -= 1;
+            if (!settled && pending === 0) {
+              settled = true;
+              reject(new Error('源不可达或返回内容不是有效的插件注册表 JSON（需含 plugins 数组）'));
+            }
+          });
+        });
+      });
+    }
+
+    async function addCustomSource(inputValue) {
+      const raw = String(inputValue || '').trim();
+      if (!raw) {
+        ctx.ui.toast('请先粘贴第三方插件源的注册表链接或 GitHub 仓库地址');
+        return;
+      }
+      const bases = normalizeSourceInput(raw);
+      if (bases.length === 0) {
+        ctx.ui.toast('地址无法识别：请粘贴 https:// 开头的 JSON 链接，或 github.com 仓库 / 文件页面地址');
+        return;
+      }
+      const current = allSources();
+      const dup = current.find((s) => s.registryUrl === raw || bases.indexOf(s.registryUrl) >= 0);
+      if (dup) {
+        ctx.ui.toast(`该源已在列表中：${dup.name}`);
+        return;
+      }
+      if (customSources.length >= MAX_CUSTOM_SOURCES) {
+        ctx.ui.toast(`自定义源最多 ${MAX_CUSTOM_SOURCES} 个，请先移除不用的源`);
+        return;
+      }
+      busy = true;
+      ctx.ui.refreshPanel();
+      let added = false;
       try {
-        await ctx.ui.copy(text);
-      } catch (err) { /* ignore */ }
-      ctx.ui.toast('已复制两个插件源地址');
+        const probe = await probeCustomSource(bases);
+        const url = probe.url;
+        const id = customSourceId(url);
+        const again = allSources().find((s) => s.id === id || s.registryUrl === url);
+        if (again) {
+          ctx.ui.toast(`该源已在列表中：${again.name}`);
+          return;
+        }
+        const list = extractPlugins(probe.reg);
+        const regName = String(probe.reg.name || '').trim();
+        customSources.push({
+          id,
+          url,
+          name: regName || `自定义源 · ${shortUrl(url)}`,
+          addedAt: Date.now(),
+        });
+        await persistCustomSources();
+        added = true;
+        ctx.ui.toast(`已添加自定义源：${regName || shortUrl(url)}（识别到 ${list.length} 条插件）`);
+      } catch (err) {
+        ctx.ui.toast(`添加自定义源失败：${String(err && err.message ? err.message : err) || '源不可达'}`);
+      } finally {
+        busy = false;
+        if (added) await refresh();
+        else ctx.ui.refreshPanel();
+      }
+    }
+
+    async function removeCustomSource(id) {
+      const key = String(id || '');
+      const idx = customSources.findIndex((c) => c.id === key);
+      if (idx < 0) {
+        ctx.ui.toast('未找到该自定义源');
+        return;
+      }
+      const removed = customSources.splice(idx, 1)[0];
+      await persistCustomSources();
+      if (removed && lastGoodEndpoints[removed.id]) {
+        delete lastGoodEndpoints[removed.id];
+        try { await ctx.storage.set(ENDPOINTS_KEY, lastGoodEndpoints); } catch (err) { /* ignore */ }
+      }
+      ctx.ui.toast(`已移除自定义源：${removed && (removed.name || shortUrl(removed.url))}`);
+      await refresh();
     }
 
     // ---------- 自动检查开关 ----------
@@ -921,7 +1123,7 @@ module.exports = defineMelunePlugin({
         title: '更新器-PC',
         subtitle: canList
           ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开启' : '未开启'}`
-          : `双源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
+          : `${allSources().length} 个插件源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
         tone: updatable.length > 0 ? 'accent' : 'emerald',
         stats,
         primaryAction: {
@@ -930,7 +1132,6 @@ module.exports = defineMelunePlugin({
           loading: busy,
           allowWhileBusy: true,
         },
-        secondaryAction: { label: '复制源地址', action: 'copySources' },
       };
       if (updatable.length > 0) hero.badge = `${updatable.length} 款可更新`;
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
@@ -970,7 +1171,43 @@ module.exports = defineMelunePlugin({
         ],
       });
 
-      // 3) 未接入宿主的提示
+      // 3) 自定义源（添加 / 列表 / 移除）
+      const customBlocks = [
+        {
+          type: 'text-input',
+          id: 'customSourceInput',
+          label: '添加第三方插件源',
+          placeholder: '粘贴注册表 JSON 链接，或 GitHub 仓库 / 文件页面地址',
+          value: '',
+          submitLabel: '添加源',
+          action: 'addSource',
+          hint: '支持 raw.githubusercontent.com 的索引 JSON 链接、github.com 仓库地址、blob 文件页与 tree 目录地址（需 melune-registry/v1 格式，含 plugins 数组）。添加时立即探测并保存，之后该源插件与内置源一起参与「是否更新」比对、一键更新和自动检查提醒。',
+          clearable: true,
+        },
+      ];
+      if (customSources.length > 0) {
+        customBlocks.push({
+          type: 'action-list',
+          items: customSources.map((c) => ({
+            id: `src-${c.id}`,
+            title: c.name || '自定义源',
+            subtitle: c.url,
+            badge: '自定义源',
+            badgeTone: 'accent',
+            secondaryAction: { label: '移除', action: 'removeSource', payload: { id: c.id } },
+          })),
+        });
+      } else {
+        customBlocks.push({
+          type: 'notice',
+          tone: 'info',
+          title: '还没有自定义源',
+          text: '可以把别人的第三方插件源加进来：粘贴对方的 melune-registry.json 链接（或 GitHub 仓库 / 文件页面地址）后点「添加源」，该源里的插件会被识别并参与更新比对，随时可点「移除」删掉。',
+        });
+      }
+      sections.push({ title: '自定义源', blocks: customBlocks });
+
+      // 4) 未接入宿主的提示
       if (!canList) {
         sections.push({
           blocks: [
@@ -978,21 +1215,24 @@ module.exports = defineMelunePlugin({
               type: 'notice',
               tone: 'warning',
               title: '未接入本机安装记录',
-              text: '宿主未开放插件管理桥接，也未发现可直连的桌面插件中心：当前只做双源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
+              text: '宿主未开放插件管理桥接，也未发现可直连的桌面插件中心：当前只做源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
             },
           ],
         });
       }
 
-      // 4) 源不可达提示
+      // 5) 源不可达提示
       if (sourceErrors.length > 0) {
-        const allDown = sourceErrors.length >= SOURCES.length;
+        const totalSources = allSources().length;
+        const allDown = sourceErrors.length >= totalSources;
         sections.push({
           blocks: [
             {
               type: 'notice',
               tone: allDown ? 'error' : 'warning',
-              title: allDown ? '两个插件源都不可达' : '部分插件源不可达',
+              title: allDown
+                ? (totalSources <= 2 ? '两个插件源都不可达' : `全部 ${totalSources} 个插件源都不可达`)
+                : '部分插件源不可达',
               text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。每个源已自动并发尝试 ghfast / gh-proxy 加速、GitHub Raw 直连及 jsDelivr 备用线路；不可达源的插件条目暂不显示，稍后点「立即检查更新」重试。`,
             },
           ],
@@ -1104,7 +1344,7 @@ module.exports = defineMelunePlugin({
               items: unknown.map((u) => ({
                 id: `unk-${u.local.id}`,
                 title: u.local.name,
-                subtitle: `v${u.local.version} · 两个源均无此插件`,
+                subtitle: `v${u.local.version} · 所有插件源均无此插件`,
                 badge: '无源记录',
                 badgeTone: 'muted',
               })),
@@ -1140,8 +1380,12 @@ module.exports = defineMelunePlugin({
           await updateAll();
           return;
         }
-        if (action === 'copySources') {
-          await copySources();
+        if (action === 'addSource') {
+          await addCustomSource(p.value);
+          return;
+        }
+        if (action === 'removeSource') {
+          await removeCustomSource(p.id);
           return;
         }
         if (action === 'openInstallLink') {
@@ -1172,10 +1416,29 @@ module.exports = defineMelunePlugin({
       if (snap && typeof snap === 'object' && Number(snap.at) > 0) lastCheckedAt = Number(snap.at);
     } catch (err) { /* ignore */ }
     try {
+      const savedCustom = await ctx.storage.get(CUSTOM_SOURCES_KEY, null);
+      if (Array.isArray(savedCustom)) {
+        const nextCustom = [];
+        for (const c of savedCustom) {
+          if (!c || typeof c !== 'object') continue;
+          const url = String(c.url || '').trim();
+          if (!/^https:\/\//i.test(url)) continue;
+          if (nextCustom.some((x) => x.url === url)) continue;
+          nextCustom.push({
+            id: typeof c.id === 'string' && c.id ? c.id : customSourceId(url),
+            url,
+            name: typeof c.name === 'string' && c.name.trim() ? c.name.trim() : `自定义源 · ${shortUrl(url)}`,
+            addedAt: Number(c.addedAt) || 0,
+          });
+        }
+        customSources = nextCustom.slice(0, MAX_CUSTOM_SOURCES);
+      }
+    } catch (err) { /* ignore */ }
+    try {
       const eps = await ctx.storage.get(ENDPOINTS_KEY, null);
       if (eps && typeof eps === 'object') {
         const next = {};
-        for (const s of SOURCES) {
+        for (const s of allSources()) {
           const v = eps[s.id];
           if (typeof v === 'string' && /^https:\/\//i.test(v)) next[s.id] = v;
         }
