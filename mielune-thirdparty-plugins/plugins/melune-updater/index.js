@@ -1,9 +1,12 @@
 /**
- * 更新器-PC（melune-updater）v1.0.2 · melune-ext/v1 · 仅桌面端
+ * 更新器-PC（melune-updater）v1.0.3 · melune-ext/v1 · 仅桌面端
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
  *  1. 双源巡检：官方 PC 桌面源 + 第三方扩展源，按插件 ID 去重合并。
+ *     每个源自动多线路容错（同一时刻并发竞速，先到先得）：
+ *       上次成功线路 → ghfast 加速 → gh-proxy 加速 → GitHub Raw 直连（带时间戳防缓存）
+ *       →（全部失败时兜底）jsDelivr CDN gcore / fastly / cdn
  *  2. 读取本机已装清单（三层通道，从强到弱）：
  *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
  *       b) 桌面插件中心（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
@@ -16,14 +19,17 @@
  */
 
 const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATER_PER_TRY_TIMEOUT_MS = 9000;
 let __updaterAutoTimer = null;
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
     const SNAPSHOT_KEY = 'updater.snapshot.v1';
     const AUTO_KEY = 'updater.auto.v1';
+    const ENDPOINTS_KEY = 'updater.endpoints.v1';
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
-    const REQUEST_TIMEOUT_MS = 12000;
+    const JSON_HEADERS = { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache' };
+    const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/'];
 
     const SOURCES = [
       {
@@ -42,6 +48,8 @@ module.exports = defineMelunePlugin({
     let installed = [];        // 本机已装插件快照（归一化后）
     let remoteMap = {};        // 插件 ID → { manifest, registry, registryUrl, registryName }
     let sourceErrors = [];     // [{ source, message }]
+    let sourceStatus = [];     // [{ source, ok, via, count }]
+    let lastGoodEndpoints = {}; // { [sourceId]: 上次命中的线路模板 }
     let busy = false;
     let refreshPromise = null;
     let updatingId = '';
@@ -280,16 +288,63 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
-    async function fetchJson(url) {
+    function withCacheBust(template, bust) {
+      if (!bust) return template;
+      const sep = template.indexOf('?') >= 0 ? '&' : '?';
+      return `${template}${sep}t=${Date.now()}`;
+    }
+
+    function labelOfEndpoint(template, sourceUrl) {
+      if (template === sourceUrl) return 'GitHub Raw 直连';
+      if (template.indexOf('https://ghfast.top/') === 0) return 'ghfast 加速';
+      if (template.indexOf('https://gh-proxy.com/') === 0) return 'gh-proxy 加速';
+      if (template.indexOf('gcore.jsdelivr.net') >= 0) return 'jsDelivr(gcore)';
+      if (template.indexOf('fastly.jsdelivr.net') >= 0) return 'jsDelivr(fastly)';
+      if (template.indexOf('cdn.jsdelivr.net') >= 0) return 'jsDelivr 主站';
+      if (template.indexOf('https://raw.githubusercontent.com/') === 0) return 'GitHub Raw 直连';
+      return '直连线路';
+    }
+
+    function buildEndpointCandidates(src) {
+      const base = src.registryUrl;
+      const m = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i.exec(base);
+      const fresh = [];
+      const cache = [];
+      const seen = new Set();
+      const add = (arr, tpl) => {
+        const t = String(tpl || '').trim();
+        if (!t || !/^https:\/\//i.test(t) || seen.has(t)) return;
+        seen.add(t);
+        arr.push(t);
+      };
+      const lastGood = lastGoodEndpoints[src.id];
+      if (typeof lastGood === 'string') add(fresh, lastGood);
+      if (m) {
+        for (const prefix of MIRROR_PREFIXES) add(fresh, `${prefix}${base}`);
+        add(fresh, base);
+        const owner = m[1];
+        const repo = m[2];
+        const branch = m[3].split('@')[0].split('?')[0];
+        const filePath = m[4];
+        add(cache, `https://gcore.jsdelivr.net/gh/${owner}/${repo}@${branch}/${filePath}`);
+        add(cache, `https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${filePath}`);
+        add(cache, `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${filePath}`);
+      } else {
+        add(fresh, base);
+      }
+      return { fresh, cache };
+    }
+
+    async function fetchJsonOnce(url) {
       if (typeof ctx.http.getJson === 'function') {
         try {
-          const json = await ctx.http.getJson(url, { Accept: 'application/json' }, REQUEST_TIMEOUT_MS);
+          const json = await ctx.http.getJson(url, JSON_HEADERS, UPDATER_PER_TRY_TIMEOUT_MS);
           if (json && typeof json === 'object') return json;
         } catch (err) { /* fall through */ }
       }
       if (typeof ctx.http.getText === 'function') {
         try {
-          const res = await ctx.http.getText(url, { Accept: 'application/json' }, REQUEST_TIMEOUT_MS);
+          const res = await ctx.http.getText(url, JSON_HEADERS, UPDATER_PER_TRY_TIMEOUT_MS);
           const body = typeof res === 'string' ? res : (res && typeof res === 'object' ? res.body : '');
           if (body && typeof body === 'string') {
             const parsed = JSON.parse(body);
@@ -297,13 +352,61 @@ module.exports = defineMelunePlugin({
           }
         } catch (err) { /* fall through */ }
       }
-      throw new Error('源不可达或返回内容不是有效 JSON');
+      throw new Error('无响应或返回内容不是有效 JSON');
     }
 
-    async function fetchRegistry(url) {
-      const json = await fetchJson(url);
-      extractPlugins(json);
-      return json;
+    // 同一层内的线路并发竞速，首个返回「合法注册表（含 plugins 数组）」的线路获胜
+    function raceJsonCandidates(templates, sourceUrl) {
+      return new Promise((resolve, reject) => {
+        const list = templates.slice();
+        if (list.length === 0) {
+          reject(new Error('无可用线路'));
+          return;
+        }
+        let pending = list.length;
+        let settled = false;
+        const failedLabels = [];
+        list.forEach((tpl) => {
+          const label = labelOfEndpoint(tpl, sourceUrl);
+          fetchJsonOnce(withCacheBust(tpl, true)).then((json) => {
+            if (settled) return;
+            if (!json || typeof json !== 'object' || !Array.isArray(json.plugins)) {
+              throw new Error('返回内容缺少 plugins 数组');
+            }
+            settled = true;
+            resolve({ json, template: tpl, label });
+          }).catch(() => {
+            failedLabels.push(label);
+            pending -= 1;
+            if (!settled && pending === 0) {
+              settled = true;
+              reject(new Error(`已尝试 ${failedLabels.length} 条线路均失败（${failedLabels.join('、')}）`));
+            }
+          });
+        });
+      });
+    }
+
+    async function fetchRegistry(src) {
+      const { fresh, cache } = buildEndpointCandidates(src);
+      let firstErr = null;
+      if (fresh.length > 0) {
+        try {
+          return await raceJsonCandidates(fresh, src.registryUrl);
+        } catch (err) {
+          firstErr = err;
+        }
+      }
+      if (cache.length > 0) {
+        try {
+          const hit = await raceJsonCandidates(cache, src.registryUrl);
+          hit.cached = true;
+          return hit;
+        } catch (err) {
+          if (!firstErr) firstErr = err;
+        }
+      }
+      throw firstErr || new Error('源不可达：无可用线路');
     }
 
     // ---------- 读取本机已装清单 ----------
@@ -495,18 +598,21 @@ module.exports = defineMelunePlugin({
         try {
           const results = await Promise.all(SOURCES.map(async (src) => {
             try {
-              const reg = await fetchRegistry(src.registryUrl);
-              return { src, reg, error: '' };
+              const hit = await fetchRegistry(src);
+              return { src, reg: hit.json, via: hit.label || '', cached: Boolean(hit.cached), template: hit.template || '', error: '' };
             } catch (err) {
-              return { src, reg: null, error: String(err && err.message ? err.message : err) || '源不可达' };
+              return { src, reg: null, via: '', cached: false, template: '', error: String(err && err.message ? err.message : err) || '源不可达' };
             }
           }));
 
           const nextMap = {};
           const nextErrors = [];
+          const nextStatus = [];
+          let endpointChanged = false;
           for (const r of results) {
             if (!r.reg) {
               nextErrors.push({ source: r.src.name, message: r.error || '源不可达' });
+              nextStatus.push({ source: r.src.name, ok: false, via: '', count: 0 });
               continue;
             }
             let list = [];
@@ -514,7 +620,19 @@ module.exports = defineMelunePlugin({
               list = extractPlugins(r.reg);
             } catch (err) {
               nextErrors.push({ source: r.src.name, message: String(err && err.message ? err.message : err) });
+              nextStatus.push({ source: r.src.name, ok: false, via: '', count: 0 });
               continue;
+            }
+            nextStatus.push({
+              source: r.src.name,
+              ok: true,
+              via: r.cached ? `${r.via}（CDN 缓存）` : r.via,
+              count: list.length,
+            });
+            // 记住可用线路（优先记住直连/加速线路，不记 CDN 兜底），下次优先走它
+            if (!r.cached && r.template && lastGoodEndpoints[r.src.id] !== r.template) {
+              lastGoodEndpoints[r.src.id] = r.template;
+              endpointChanged = true;
             }
             const regName = String(r.reg.name || r.src.name);
             for (const m of list) {
@@ -528,6 +646,12 @@ module.exports = defineMelunePlugin({
           }
           remoteMap = nextMap;
           sourceErrors = nextErrors;
+          sourceStatus = nextStatus;
+          if (endpointChanged) {
+            try {
+              await ctx.storage.set(ENDPOINTS_KEY, lastGoodEndpoints);
+            } catch (err) { /* ignore */ }
+          }
 
           installed = await readInstalledList();
           lastCheckedAt = Date.now();
@@ -813,6 +937,20 @@ module.exports = defineMelunePlugin({
       sections.push({ title: '', blocks: [hero] });
 
       // 2) 自动检查 + 通道状态
+      const kvItems = [
+        { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
+        { label: '上次巡检', value: fmtTime(lastCheckedAt) },
+        { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
+        { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
+      ];
+      for (const s of sourceStatus) {
+        kvItems.push({
+          label: s.source,
+          value: s.ok ? `${s.count} 条 · ${s.via || '直连'}` : '不可达',
+          accent: s.ok,
+          muted: !s.ok,
+        });
+      }
       sections.push({
         title: '自动检查',
         blocks: [
@@ -827,12 +965,7 @@ module.exports = defineMelunePlugin({
           {
             type: 'kv-grid',
             columns: 2,
-            items: [
-              { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
-              { label: '上次巡检', value: fmtTime(lastCheckedAt) },
-              { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
-              { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
-            ],
+            items: kvItems,
           },
         ],
       });
@@ -860,7 +993,7 @@ module.exports = defineMelunePlugin({
               type: 'notice',
               tone: allDown ? 'error' : 'warning',
               title: allDown ? '两个插件源都不可达' : '部分插件源不可达',
-              text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。不可达源的插件条目暂不显示。`,
+              text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。每个源已自动并发尝试 ghfast / gh-proxy 加速、GitHub Raw 直连及 jsDelivr 备用线路；不可达源的插件条目暂不显示，稍后点「立即检查更新」重试。`,
             },
           ],
         });
@@ -1037,6 +1170,17 @@ module.exports = defineMelunePlugin({
     try {
       const snap = await ctx.storage.get(SNAPSHOT_KEY, null);
       if (snap && typeof snap === 'object' && Number(snap.at) > 0) lastCheckedAt = Number(snap.at);
+    } catch (err) { /* ignore */ }
+    try {
+      const eps = await ctx.storage.get(ENDPOINTS_KEY, null);
+      if (eps && typeof eps === 'object') {
+        const next = {};
+        for (const s of SOURCES) {
+          const v = eps[s.id];
+          if (typeof v === 'string' && /^https:\/\//i.test(v)) next[s.id] = v;
+        }
+        lastGoodEndpoints = next;
+      }
     } catch (err) { /* ignore */ }
 
     ctx.registerPanel({ render, onAction, getBadge });
