@@ -1,5 +1,5 @@
 /**
- * 更新器-PC（melune-updater）v1.0.5 · melune-ext/v1 · 仅桌面端
+ * 更新器-PC（melune-updater）v1.0.6 · melune-ext/v1 · 仅桌面端
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -16,7 +16,8 @@
  *  4. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
  *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
- *  6. 查看已装插件更新日志：面板「已装插件更新日志」列出本机全部已装插件，点「查看日志」进入详情页，
+ *  6. 已装插件清单 + 更新日志（合并分组）：面板「已装插件 · 已是最新 / 更新日志」一个分组同时承载「已是最新」状态与
+ *     更新日志入口（减少下拉），列出本机全部已装插件并按「可更新 / 已最新 / 无源记录」标注，点「查看日志」进入详情页，
  *     从该插件所属插件源自动发现并解析更新日志（更新日志.md / CHANGELOG.md 等，兼容 GitHub Raw 镜像线路与
  *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
  *  7. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
@@ -1717,30 +1718,12 @@ module.exports = defineMelunePlugin({
         sections.push({ title: '可更新插件', blocks });
       }
 
-      // 6) 已是最新
-      if (canList && latest.length > 0) {
-        sections.push({
-          title: '已是最新',
-          blocks: [
-            {
-              type: 'action-list',
-              items: latest.map((u) => ({
-                id: `latest-${u.local.id}`,
-                title: u.local.name || u.manifest.name || u.local.id,
-                subtitle: `v${u.local.version} · ${u.registryName}`,
-                badge: '已最新',
-                badgeTone: 'success',
-              })),
-            },
-          ],
-        });
-      }
-
-      // 7) 已装插件更新日志（本机全部已装插件，可点开查看该插件的更新日志）
+      // 6) 已装插件（已是最新 + 更新日志合并为一个分组，减少下拉）
+      //    本机全部已装插件统一列出：可更新 / 已是最新 / 无源记录，每条都能点「查看日志」打开该插件的更新日志详情页
       if (canList && installed.length > 0) {
         const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
         sections.push({
-          title: '已装插件更新日志',
+          title: '已装插件 · 已是最新 / 更新日志',
           blocks: [
             {
               type: 'action-list',
@@ -1761,6 +1744,12 @@ module.exports = defineMelunePlugin({
                 if (up) {
                   item.badge = '可更新';
                   item.badgeTone = 'warning';
+                } else if (entry) {
+                  item.badge = '已最新';
+                  item.badgeTone = 'success';
+                } else {
+                  item.badge = '无源记录';
+                  item.badgeTone = 'muted';
                 }
                 return item;
               }),
