@@ -1,4 +1,4 @@
-// melune-song-recognition v1.2.5 — 听歌识曲-PC (melune-ext/v1)
+// melune-song-recognition v1.2.6 — 听歌识曲-PC (melune-ext/v1)
 // 采集通道：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准直采。
 // Web 直采按用户所选来源逐级尝试：立体声混音/回环输入设备（getUserMedia，免屏幕共享弹窗）→
 // 整屏音频共享（getDisplayMedia，displaySurface 整屏优先并纳入系统音频回环）→ 麦克风（getUserMedia + AudioContext），
@@ -7,11 +7,6 @@
 // 「共享系统音频」开关、也无法自动确认；需在弹窗内手动选择整屏并保留系统音频。附实时电平与静音诊断，
 // 两条通道都不可用时明确降级，不伪造采集结果。
 // 状态机改编自官方 melune-audio-match（MIT）。
-// 「识曲偏好」新增「常驻识曲悬浮球」开关：经宿主 ctx.audioMatch 桥接（setOrbVisible / updateOrbState /
-// onOrbAction / checkOverlayPermission / openOverlaySettings）控制常驻悬浮球显隐、实时状态与单击/停止/播放/收藏/
-// 关闭动作，采集参数 floatingCapsule 随偏好透传。开启时若悬浮窗权限未授予，会强制拉起宿主悬浮窗权限设置
-// （连续重试 openOverlaySettings 并复查权限），保留用户开启意图并监听窗口焦点 / 页面可见性 / 定时复查，
-// 授权返回后自动显示悬浮球；客户端未开放悬浮球桥接时如实提示，不伪造成功。
 //
 // 状态：idle | listening | probing | matched | empty | error
 // 探测阈值：3.2s / 6.4s / 10.2s / 14.5s 分段采样提交声纹匹配，最长采集 16s。
@@ -49,17 +44,7 @@ module.exports = defineMelunePlugin({
     const webReady = Boolean(hasNav && AC && typeof btoa === 'function');
 
     // audioSource: 'auto'（回环输入→整屏共享→麦克风） | 'display'（仅屏幕/标签页音频） | 'mic'（仅麦克风）
-    // persistentOrb: 常驻识曲悬浮球开关（待机吸附屏边，单击即刻识曲；需宿主开放悬浮球桥接）
-    let prefs = { backgroundMode: true, audioSource: 'auto', persistentOrb: false };
-    let orbVisible = false;
-    let orbUnsub = null;
-    let orbPendingPermission = false; // 用户已开启悬浮球但尚未拿到悬浮窗权限，等待授权后自动显示
-    let orbPermTimer = null;
-    let orbPermChecking = false;
-    let orbPermFocusHandler = null;
-    let orbPermVisHandler = null;
-    const ORB_PERM_POLL_MS = 1500;
-    const ORB_PERM_POLL_MAX = 120;
+    let prefs = { backgroundMode: true, audioSource: 'auto' };
     let history = [];
     let phase = 'idle';
     let elapsedMs = 0;
@@ -89,9 +74,6 @@ module.exports = defineMelunePlugin({
       prefs.backgroundMode = savedPrefs.backgroundMode !== false;
       const src = String(savedPrefs.audioSource || 'auto');
       prefs.audioSource = ['auto', 'display', 'mic'].includes(src) ? src : 'auto';
-      prefs.persistentOrb = Boolean(
-        savedPrefs.persistentOrb !== undefined ? savedPrefs.persistentOrb : savedPrefs.floatingCapsule,
-      );
     }
     const savedHistory = await ctx.storage.get(HISTORY_KEY, []);
     if (Array.isArray(savedHistory)) history = savedHistory.slice(0, 30);
@@ -100,223 +82,14 @@ module.exports = defineMelunePlugin({
       void ctx.storage.set(PREFS_KEY, {
         backgroundMode: prefs.backgroundMode,
         audioSource: prefs.audioSource,
-        persistentOrb: prefs.persistentOrb,
       });
     }
     function persistHistory() {
       void ctx.storage.set(HISTORY_KEY, history.slice(0, 30));
     }
 
-    // ---- 常驻识曲悬浮球 ----
-    function orbSupported() {
-      return Boolean(bridge && (typeof bridge.setOrbVisible === 'function' || typeof bridge.updateOrbState === 'function'));
-    }
-
-    // 校验悬浮窗权限：宿主接口抛错时按「未知 → 不拦截」处理，由 setOrbVisible 的结果兜底
-    async function checkOrbPermission() {
-      if (!bridge || typeof bridge.checkOverlayPermission !== 'function') return true;
-      try {
-        const has = await bridge.checkOverlayPermission();
-        return has !== false;
-      } catch (err) {
-        return true;
-      }
-    }
-
-    // 强制拉起宿主悬浮窗权限设置页：连续尝试 retries 次（部分客户端首次调用会被前台窗口抢占而失败）
-    async function forceOpenOrbPermission(retries = 2) {
-      if (!bridge || typeof bridge.openOverlaySettings !== 'function') return false;
-      for (let i = 0; i < Math.max(1, retries); i += 1) {
-        try {
-          const opened = await bridge.openOverlaySettings();
-          if (opened !== false) return true;
-        } catch (err) { /* 首次被占用时稍后重试 */ }
-        if (i + 1 < retries) await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-      return false;
-    }
-
-    // 停止等待悬浮窗授权后的自动开启
-    function stopOrbPermissionWatch() {
-      if (orbPermTimer) {
-        clearInterval(orbPermTimer);
-        orbPermTimer = null;
-      }
-      if (orbPermFocusHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-        window.removeEventListener('focus', orbPermFocusHandler);
-      }
-      orbPermFocusHandler = null;
-      if (orbPermVisHandler && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-        document.removeEventListener('visibilitychange', orbPermVisHandler);
-      }
-      orbPermVisHandler = null;
-      orbPermChecking = false;
-    }
-
-    // 开启悬浮球时权限不足：保留开启意图，监听窗口焦点 / 页面可见性 + 定时复查，授权后自动显示悬浮球
-    function startOrbPermissionWatch() {
-      stopOrbPermissionWatch();
-      if (!prefs.persistentOrb) return;
-      orbPendingPermission = true;
-      let attempts = 0;
-      const tryGrant = async () => {
-        if (!orbPendingPermission || !prefs.persistentOrb || orbPermChecking) return;
-        orbPermChecking = true;
-        try {
-          const res = await applyOrbVisibility(true, { forcePermission: false });
-          if (res.ok) {
-            orbPendingPermission = false;
-            stopOrbPermissionWatch();
-            persistPrefs();
-            ctx.ui.toast('悬浮窗权限已授权，常驻识曲悬浮球已自动开启');
-            refreshUi();
-          }
-        } finally {
-          orbPermChecking = false;
-        }
-      };
-      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-        orbPermFocusHandler = () => { void tryGrant(); };
-        window.addEventListener('focus', orbPermFocusHandler);
-      }
-      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-        orbPermVisHandler = () => {
-          if (!document.hidden) void tryGrant();
-        };
-        document.addEventListener('visibilitychange', orbPermVisHandler);
-      }
-      orbPermTimer = setInterval(() => {
-        attempts += 1;
-        if (attempts > ORB_PERM_POLL_MAX) {
-          // 等待超时仍未授权：停止等待并回退开关，避免一直显示「等待授权」却无结果
-          stopOrbPermissionWatch();
-          if (orbPendingPermission) {
-            orbPendingPermission = false;
-            prefs.persistentOrb = false;
-            persistPrefs();
-            ctx.ui.toast('悬浮窗权限仍未授权：已停止等待，可重新开启悬浮球再次拉起权限设置');
-            refreshUi();
-          }
-          return;
-        }
-        void tryGrant();
-      }, ORB_PERM_POLL_MS);
-      if (orbPermTimer && typeof orbPermTimer.unref === 'function') orbPermTimer.unref();
-    }
-
-    // 控制悬浮球显隐：返回 { ok, reason?, opened?, message? }；reason: 'unsupported' | 'no_permission' | 'failed'
-    // show=true 且权限不足时默认强制拉起悬浮窗权限设置（forcePermission !== false），并复查是否已授权
-    async function applyOrbVisibility(show, opts) {
-      if (!bridge || typeof bridge.setOrbVisible !== 'function') {
-        return { ok: false, reason: 'unsupported' };
-      }
-      const forcePermission = !(opts && opts.forcePermission === false);
-      try {
-        if (show) {
-          let has = await checkOrbPermission();
-          if (!has) {
-            if (!forcePermission) return { ok: false, reason: 'no_permission', opened: false };
-            const opened = await forceOpenOrbPermission(2);
-            has = await checkOrbPermission();
-            if (!has) return { ok: false, reason: 'no_permission', opened };
-          }
-        }
-        const res = await bridge.setOrbVisible(show);
-        if (show && res && res.hasPermission === false) {
-          // 宿主报告无悬浮窗权限：强制打开权限设置；用户授权返回后由 watch 自动复查并显示
-          orbVisible = false;
-          const opened = forcePermission ? await forceOpenOrbPermission(2) : false;
-          return { ok: false, reason: 'no_permission', opened };
-        }
-        if (show && res && res.ok === false) {
-          // 部分客户端无权限时只返回 ok=false，不带 hasPermission：同样强制拉起权限设置一次
-          orbVisible = false;
-          const opened = forcePermission ? await forceOpenOrbPermission(1) : false;
-          if (opened) return { ok: false, reason: 'no_permission', opened: true };
-          return { ok: false, reason: 'failed' };
-        }
-        if (res && res.ok === false && !show) return { ok: false, reason: 'failed' };
-        orbVisible = res && typeof res.visible === 'boolean' ? res.visible : show;
-        if (show && orbVisible) orbPendingPermission = false;
-        return { ok: true, visible: orbVisible };
-      } catch (err) {
-        return { ok: false, reason: 'failed', message: String((err && err.message) || err || '') };
-      }
-    }
-
-    // 把当前识曲阶段 / 命中结果同步给悬浮球状态卡
-    function pushOrbState() {
-      if (!bridge || typeof bridge.updateOrbState !== 'function') return;
-      if (!prefs.persistentOrb) return;
-      const top = results[0] || null;
-      const payload = { phase };
-      if (top) {
-        payload.title = top.title;
-        payload.artist = top.artist;
-        payload.hash = top.hash;
-        payload.durationMs = top.durationMs;
-      }
-      if (phase === 'error' && errorText) payload.message = errorText;
-      if (phase === 'empty') payload.message = '暂未匹配到歌曲';
-      try {
-        void Promise.resolve(bridge.updateOrbState(payload)).catch(() => {});
-      } catch (err) { /* ignore */ }
-    }
-
     function refreshUi() {
-      pushOrbState();
       if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel.call(ctx.ui);
-    }
-
-    // 绑定悬浮球动作：单击开始 / 停止 / 播放 / 收藏 / 关闭悬浮球 / 回到面板
-    async function bindOrbActions() {
-      if (!bridge || typeof bridge.onOrbAction !== 'function') return;
-      try {
-        const unsub = await bridge.onOrbAction(async (ev) => {
-          if (!ev || !ev.action) return;
-          if (ev.action === 'start') {
-            await startRecognition();
-            return;
-          }
-          if (ev.action === 'stop') {
-            await stopCapture(false, true);
-            return;
-          }
-          if (ev.action === 'play') {
-            const hit = (ev.hash && (results.find((r) => r.hash === ev.hash) || history.find((h) => h.hash === ev.hash))) || results[0] || history[0];
-            if (hit && ctx.player && typeof ctx.player.playTracks === 'function') {
-              await ctx.player.playTracks([toSong(hit)], 0);
-              ctx.ui.toast(`正在播放：${hit.title}`);
-            }
-            return;
-          }
-          if (ev.action === 'favorite') {
-            const hit = (ev.hash && (results.find((r) => r.hash === ev.hash) || history.find((h) => h.hash === ev.hash))) || results[0] || history[0];
-            if (hit && ctx.player && typeof ctx.player.favoriteTrack === 'function') {
-              await ctx.player.favoriteTrack(toSong(hit));
-              ctx.ui.toast(`已收藏：${hit.title}`);
-            }
-            return;
-          }
-          if (ev.action === 'dismiss') {
-            prefs.persistentOrb = false;
-            orbPendingPermission = false;
-            stopOrbPermissionWatch();
-            persistPrefs();
-            if (bridge && typeof bridge.setOrbVisible === 'function') {
-              await bridge.setOrbVisible(false).catch(() => {});
-            }
-            orbVisible = false;
-            ctx.ui.toast('已关闭常驻识曲悬浮球');
-            refreshUi();
-            return;
-          }
-          if (ev.action === 'open_app') refreshUi();
-        });
-        if (typeof unsub === 'function') orbUnsub = unsub;
-      } catch (err) {
-        ctx.log('warn', `绑定识曲悬浮球动作失败：${String((err && err.message) || err)}`);
-      }
     }
 
     function formatScore(dist) {
@@ -696,7 +469,6 @@ module.exports = defineMelunePlugin({
           const startRes = await bridge.startCapture({
             maxDurationMs: MAX_DURATION_MS,
             background: prefs.backgroundMode,
-            floatingCapsule: prefs.persistentOrb,
           });
           if (seq !== sessionSeq) return;
           const granted = Boolean(startRes && (startRes.granted || startRes.started));
@@ -742,9 +514,6 @@ module.exports = defineMelunePlugin({
         void handleProgressSample(sessionSeq, ev.durationMs, ev.level, ev.active, '', 0);
       });
     }
-
-    // 绑定常驻识曲悬浮球动作（单击识曲 / 停止 / 播放 / 收藏 / 关闭悬浮球）
-    await bindOrbActions();
 
     ctx.registerPanel({
       getBadge() {
@@ -869,18 +638,6 @@ module.exports = defineMelunePlugin({
               value: prefs.backgroundMode,
               action: 'toggle_background',
             },
-            {
-              type: 'toggle',
-              id: 'persistent_orb',
-              label: '常驻识曲悬浮球',
-              sub: !orbSupported()
-                ? '当前客户端未开放悬浮球桥接：可先打开记录偏好，升级主程序或宿主开放悬浮球后自动生效'
-                : orbPendingPermission
-                  ? '正在等待悬浮窗授权：已强制打开系统悬浮窗权限设置，授权后自动显示悬浮球'
-                  : '待机时吸附屏边，单击即刻识曲，结果卡支持播放与收藏；开启时自动拉起悬浮窗权限，识曲中实时显示采样与匹配状态',
-              value: prefs.persistentOrb,
-              action: 'toggle_orb',
-            },
           ],
         });
 
@@ -948,57 +705,6 @@ module.exports = defineMelunePlugin({
           refreshUi();
           return;
         }
-        if (action === 'toggle_orb') {
-          const want = !prefs.persistentOrb;
-          ctx.ui.haptic('selection');
-          if (!want) {
-            prefs.persistentOrb = false;
-            orbPendingPermission = false;
-            stopOrbPermissionWatch();
-            persistPrefs();
-            await applyOrbVisibility(false, { forcePermission: false });
-            ctx.ui.toast('已关闭常驻识曲悬浮球');
-            refreshUi();
-            return;
-          }
-          if (!orbSupported()) {
-            // 宿主未开放悬浮球桥接：记录偏好，宿主升级开放后自动生效，不伪造已显示
-            prefs.persistentOrb = true;
-            persistPrefs();
-            ctx.ui.toast('已记录偏好：当前客户端未开放悬浮球能力，升级主程序后自动生效');
-            refreshUi();
-            return;
-          }
-          // 先记下用户开启意图：若权限不足，强制拉起权限设置并在授权后自动开启
-          prefs.persistentOrb = true;
-          persistPrefs();
-          const res = await applyOrbVisibility(true);
-          if (res.ok) {
-            orbPendingPermission = false;
-            stopOrbPermissionWatch();
-            ctx.ui.toast('已开启常驻识曲悬浮球');
-          } else if (res.reason === 'unsupported') {
-            prefs.persistentOrb = true;
-            persistPrefs();
-            ctx.ui.toast('已记录偏好：当前客户端未开放悬浮球能力，升级主程序后自动生效');
-          } else if (res.reason === 'no_permission') {
-            // 权限未授予：强制打开了悬浮窗权限设置，保持开启意图并等待授权返回后自动显示悬浮球
-            startOrbPermissionWatch();
-            ctx.ui.toast(
-              res.opened
-                ? '已强制打开悬浮窗权限设置：请在系统设置中允许显示悬浮窗，授权后自动开启悬浮球'
-                : '已强制请求悬浮窗权限：当前客户端未返回可打开的权限页，请到系统设置允许显示悬浮窗，授权后自动开启悬浮球',
-            );
-          } else {
-            prefs.persistentOrb = false;
-            orbPendingPermission = false;
-            stopOrbPermissionWatch();
-            persistPrefs();
-            ctx.ui.toast(`开启常驻识曲悬浮球失败${res.message ? `：${res.message}` : ''}`);
-          }
-          refreshUi();
-          return;
-        }
         if (action === 'play_hit') {
           const src = payload && payload.source === 'history' ? history : results;
           const idx = Number((payload && payload.index) || 0);
@@ -1021,27 +727,8 @@ module.exports = defineMelunePlugin({
       },
     });
 
-    // 恢复上次保存的悬浮球偏好（静默：不弹成功提示；权限不足时进入等待授权状态，授权后自动显示）
-    if (prefs.persistentOrb) {
-      const restored = await applyOrbVisibility(true, { forcePermission: false });
-      if (!restored.ok) {
-        ctx.log('warn', `恢复常驻识曲悬浮球失败（${restored.reason || '未知原因'}）`);
-        if (restored.reason === 'no_permission') startOrbPermissionWatch();
-      }
-    }
-
     activeCleanup = async () => {
       await stopCapture(false);
-      stopOrbPermissionWatch();
-      orbPendingPermission = false;
-      try {
-        if (bridge && typeof bridge.setOrbVisible === 'function') await bridge.setOrbVisible(false);
-      } catch (err) { /* ignore */ }
-      orbVisible = false;
-      if (typeof orbUnsub === 'function') {
-        try { orbUnsub(); } catch (err) { /* ignore */ }
-        orbUnsub = null;
-      }
     };
   },
 
