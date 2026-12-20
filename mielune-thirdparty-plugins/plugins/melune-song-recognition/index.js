@@ -1,4 +1,4 @@
-// melune-song-recognition v1.2.3 — 听歌识曲-PC (melune-ext/v1)
+// melune-song-recognition v1.2.4 — 听歌识曲-PC (melune-ext/v1)
 // 采集通道：优先宿主原生 audioMatch 桥接；桥接未注册时退回 Web 标准直采。
 // Web 直采按用户所选来源逐级尝试：立体声混音/回环输入设备（getUserMedia，免屏幕共享弹窗）→
 // 整屏音频共享（getDisplayMedia，displaySurface 整屏优先并纳入系统音频回环）→ 麦克风（getUserMedia + AudioContext），
@@ -7,6 +7,9 @@
 // 「共享系统音频」开关、也无法自动确认；需在弹窗内手动选择整屏并保留系统音频。附实时电平与静音诊断，
 // 两条通道都不可用时明确降级，不伪造采集结果。
 // 状态机改编自官方 melune-audio-match（MIT）。
+// 「识曲偏好」新增「常驻识曲悬浮球」开关：经宿主 ctx.audioMatch 桥接（setOrbVisible / updateOrbState /
+// onOrbAction / checkOverlayPermission / openOverlaySettings）控制常驻悬浮球显隐、实时状态与单击/停止/播放/收藏/
+// 关闭动作，采集参数 floatingCapsule 随偏好透传；客户端未开放悬浮球桥接或未授予悬浮窗权限时如实提示，不伪造成功。
 //
 // 状态：idle | listening | probing | matched | empty | error
 // 探测阈值：3.2s / 6.4s / 10.2s / 14.5s 分段采样提交声纹匹配，最长采集 16s。
@@ -44,7 +47,10 @@ module.exports = defineMelunePlugin({
     const webReady = Boolean(hasNav && AC && typeof btoa === 'function');
 
     // audioSource: 'auto'（回环输入→整屏共享→麦克风） | 'display'（仅屏幕/标签页音频） | 'mic'（仅麦克风）
-    let prefs = { backgroundMode: true, audioSource: 'auto' };
+    // persistentOrb: 常驻识曲悬浮球开关（待机吸附屏边，单击即刻识曲；需宿主开放悬浮球桥接）
+    let prefs = { backgroundMode: true, audioSource: 'auto', persistentOrb: false };
+    let orbVisible = false;
+    let orbUnsub = null;
     let history = [];
     let phase = 'idle';
     let elapsedMs = 0;
@@ -74,6 +80,9 @@ module.exports = defineMelunePlugin({
       prefs.backgroundMode = savedPrefs.backgroundMode !== false;
       const src = String(savedPrefs.audioSource || 'auto');
       prefs.audioSource = ['auto', 'display', 'mic'].includes(src) ? src : 'auto';
+      prefs.persistentOrb = Boolean(
+        savedPrefs.persistentOrb !== undefined ? savedPrefs.persistentOrb : savedPrefs.floatingCapsule,
+      );
     }
     const savedHistory = await ctx.storage.get(HISTORY_KEY, []);
     if (Array.isArray(savedHistory)) history = savedHistory.slice(0, 30);
@@ -82,10 +91,114 @@ module.exports = defineMelunePlugin({
       void ctx.storage.set(PREFS_KEY, {
         backgroundMode: prefs.backgroundMode,
         audioSource: prefs.audioSource,
+        persistentOrb: prefs.persistentOrb,
       });
     }
     function persistHistory() {
       void ctx.storage.set(HISTORY_KEY, history.slice(0, 30));
+    }
+
+    // ---- 常驻识曲悬浮球 ----
+    function orbSupported() {
+      return Boolean(bridge && (typeof bridge.setOrbVisible === 'function' || typeof bridge.updateOrbState === 'function'));
+    }
+
+    // 控制悬浮球显隐：返回 { ok, reason? }；reason: 'unsupported' | 'no_permission' | 'failed'
+    async function applyOrbVisibility(show) {
+      if (!bridge || typeof bridge.setOrbVisible !== 'function') {
+        return { ok: false, reason: 'unsupported' };
+      }
+      try {
+        if (show && typeof bridge.checkOverlayPermission === 'function') {
+          const has = await bridge.checkOverlayPermission().catch(() => true);
+          if (has === false) {
+            if (typeof bridge.openOverlaySettings === 'function') {
+              await bridge.openOverlaySettings().catch(() => {});
+            }
+            return { ok: false, reason: 'no_permission' };
+          }
+        }
+        const res = await bridge.setOrbVisible(show);
+        if (res && res.hasPermission === false && show) return { ok: false, reason: 'no_permission' };
+        if (res && res.ok === false) return { ok: false, reason: 'failed' };
+        orbVisible = res && typeof res.visible === 'boolean' ? res.visible : show;
+        return { ok: true, visible: orbVisible };
+      } catch (err) {
+        return { ok: false, reason: 'failed', message: String((err && err.message) || err || '') };
+      }
+    }
+
+    // 把当前识曲阶段 / 命中结果同步给悬浮球状态卡
+    function pushOrbState() {
+      if (!bridge || typeof bridge.updateOrbState !== 'function') return;
+      if (!prefs.persistentOrb) return;
+      const top = results[0] || null;
+      const payload = { phase };
+      if (top) {
+        payload.title = top.title;
+        payload.artist = top.artist;
+        payload.hash = top.hash;
+        payload.durationMs = top.durationMs;
+      }
+      if (phase === 'error' && errorText) payload.message = errorText;
+      if (phase === 'empty') payload.message = '暂未匹配到歌曲';
+      try {
+        void Promise.resolve(bridge.updateOrbState(payload)).catch(() => {});
+      } catch (err) { /* ignore */ }
+    }
+
+    function refreshUi() {
+      pushOrbState();
+      if (ctx.ui && typeof ctx.ui.refreshPanel === 'function') ctx.ui.refreshPanel.call(ctx.ui);
+    }
+
+    // 绑定悬浮球动作：单击开始 / 停止 / 播放 / 收藏 / 关闭悬浮球 / 回到面板
+    async function bindOrbActions() {
+      if (!bridge || typeof bridge.onOrbAction !== 'function') return;
+      try {
+        const unsub = await bridge.onOrbAction(async (ev) => {
+          if (!ev || !ev.action) return;
+          if (ev.action === 'start') {
+            await startRecognition();
+            return;
+          }
+          if (ev.action === 'stop') {
+            await stopCapture(false, true);
+            return;
+          }
+          if (ev.action === 'play') {
+            const hit = (ev.hash && (results.find((r) => r.hash === ev.hash) || history.find((h) => h.hash === ev.hash))) || results[0] || history[0];
+            if (hit && ctx.player && typeof ctx.player.playTracks === 'function') {
+              await ctx.player.playTracks([toSong(hit)], 0);
+              ctx.ui.toast(`正在播放：${hit.title}`);
+            }
+            return;
+          }
+          if (ev.action === 'favorite') {
+            const hit = (ev.hash && (results.find((r) => r.hash === ev.hash) || history.find((h) => h.hash === ev.hash))) || results[0] || history[0];
+            if (hit && ctx.player && typeof ctx.player.favoriteTrack === 'function') {
+              await ctx.player.favoriteTrack(toSong(hit));
+              ctx.ui.toast(`已收藏：${hit.title}`);
+            }
+            return;
+          }
+          if (ev.action === 'dismiss') {
+            prefs.persistentOrb = false;
+            persistPrefs();
+            if (bridge && typeof bridge.setOrbVisible === 'function') {
+              await bridge.setOrbVisible(false).catch(() => {});
+            }
+            orbVisible = false;
+            ctx.ui.toast('已关闭常驻识曲悬浮球');
+            refreshUi();
+            return;
+          }
+          if (ev.action === 'open_app') refreshUi();
+        });
+        if (typeof unsub === 'function') orbUnsub = unsub;
+      } catch (err) {
+        ctx.log('warn', `绑定识曲悬浮球动作失败：${String((err && err.message) || err)}`);
+      }
     }
 
     function formatScore(dist) {
@@ -309,23 +422,23 @@ module.exports = defineMelunePlugin({
         elapsedMs = 0;
         level = 0;
       }
-      ctx.ui.refreshPanel();
+      refreshUi();
     }
 
     async function submitMatch(seq, isFinal, pcmBase64, bytesCount) {
       if (probingInFlight || seq !== sessionSeq || !matchPcm) return;
       probingInFlight = true;
       phase = 'probing';
-      ctx.ui.refreshPanel();
+      refreshUi();
       try {
         if (!pcmBase64 || bytesCount < 8000) {
           if (isFinal) {
             await stopCapture(true);
             phase = 'empty';
-            ctx.ui.refreshPanel();
+            refreshUi();
           } else {
             phase = 'listening';
-            ctx.ui.refreshPanel();
+            refreshUi();
           }
           return;
         }
@@ -346,10 +459,10 @@ module.exports = defineMelunePlugin({
         if (isFinal) {
           await stopCapture(true);
           phase = 'empty';
-          ctx.ui.refreshPanel();
+          refreshUi();
         } else {
           phase = 'listening';
-          ctx.ui.refreshPanel();
+          refreshUi();
         }
       } catch (err) {
         if (seq !== sessionSeq) return;
@@ -357,10 +470,10 @@ module.exports = defineMelunePlugin({
           await stopCapture(true);
           phase = 'error';
           errorText = (err && err.message) || '识曲请求失败，请检查网络后重试';
-          ctx.ui.refreshPanel();
+          refreshUi();
         } else {
           phase = 'listening';
-          ctx.ui.refreshPanel();
+          refreshUi();
         }
       } finally {
         probingInFlight = false;
@@ -385,11 +498,11 @@ module.exports = defineMelunePlugin({
         } else {
           stopCapture(true, true);
           phase = 'empty';
-          ctx.ui.refreshPanel();
+          refreshUi();
         }
         return;
       }
-      ctx.ui.refreshPanel();
+      refreshUi();
     }
 
     function startPollingLoop(seq) {
@@ -443,7 +556,7 @@ module.exports = defineMelunePlugin({
         channel = 'none';
         phase = 'error';
         errorText = '当前环境未开放音频采集（原生桥接与浏览器录音/屏幕共享均不可用），请升级主程序后重试';
-        ctx.ui.refreshPanel();
+        refreshUi();
         return;
       }
 
@@ -459,13 +572,13 @@ module.exports = defineMelunePlugin({
         elapsedMs = 0;
         level = 0;
         phase = 'listening';
-        ctx.ui.refreshPanel();
+        refreshUi();
 
         if (channel === 'bridge') {
           const startRes = await bridge.startCapture({
             maxDurationMs: MAX_DURATION_MS,
             background: prefs.backgroundMode,
-            floatingCapsule: false,
+            floatingCapsule: prefs.persistentOrb,
           });
           if (seq !== sessionSeq) return;
           const granted = Boolean(startRes && (startRes.granted || startRes.started));
@@ -476,7 +589,7 @@ module.exports = defineMelunePlugin({
             } else {
               phase = 'error';
               errorText = (startRes && startRes.error) || '电脑音频未被授权，或主程序未开放桌面采集桥接';
-              ctx.ui.refreshPanel();
+              refreshUi();
               return;
             }
           } else if (prefs.backgroundMode && startRes.backgroundActive) {
@@ -491,7 +604,7 @@ module.exports = defineMelunePlugin({
           } catch (err) {
             phase = 'error';
             errorText = `音频采集启动失败：${(err && err.message) || '浏览器未授予录音/屏幕共享权限'}`;
-            ctx.ui.refreshPanel();
+            refreshUi();
             return;
           }
         }
@@ -500,7 +613,7 @@ module.exports = defineMelunePlugin({
       } catch (err) {
         phase = 'error';
         errorText = (err && err.message) || '音频采集启动失败：当前环境未开放音频输入';
-        ctx.ui.refreshPanel();
+        refreshUi();
       }
     }
 
@@ -511,6 +624,9 @@ module.exports = defineMelunePlugin({
         void handleProgressSample(sessionSeq, ev.durationMs, ev.level, ev.active, '', 0);
       });
     }
+
+    // 绑定常驻识曲悬浮球动作（单击识曲 / 停止 / 播放 / 收藏 / 关闭悬浮球）
+    await bindOrbActions();
 
     ctx.registerPanel({
       getBadge() {
@@ -635,6 +751,16 @@ module.exports = defineMelunePlugin({
               value: prefs.backgroundMode,
               action: 'toggle_background',
             },
+            {
+              type: 'toggle',
+              id: 'persistent_orb',
+              label: '常驻识曲悬浮球',
+              sub: orbSupported()
+                ? '待机时吸附屏边，单击即刻识曲，结果卡支持播放与收藏；识曲中实时显示采样与匹配状态'
+                : '当前客户端未开放悬浮球桥接：可先打开记录偏好，升级主程序或宿主开放悬浮球后自动生效',
+              value: prefs.persistentOrb,
+              action: 'toggle_orb',
+            },
           ],
         });
 
@@ -692,14 +818,47 @@ module.exports = defineMelunePlugin({
           prefs.audioSource = ['auto', 'display', 'mic'].includes(src) ? src : 'auto';
           persistPrefs();
           ctx.ui.haptic('selection');
-          ctx.ui.refreshPanel();
+          refreshUi();
           return;
         }
         if (action === 'toggle_background') {
           prefs.backgroundMode = !prefs.backgroundMode;
           persistPrefs();
           ctx.ui.haptic('selection');
-          ctx.ui.refreshPanel();
+          refreshUi();
+          return;
+        }
+        if (action === 'toggle_orb') {
+          const want = !prefs.persistentOrb;
+          ctx.ui.haptic('selection');
+          if (!want) {
+            prefs.persistentOrb = false;
+            persistPrefs();
+            await applyOrbVisibility(false);
+            ctx.ui.toast('已关闭常驻识曲悬浮球');
+            refreshUi();
+            return;
+          }
+          const res = await applyOrbVisibility(true);
+          if (res.ok) {
+            prefs.persistentOrb = true;
+            persistPrefs();
+            ctx.ui.toast('已开启常驻识曲悬浮球');
+          } else if (res.reason === 'unsupported') {
+            // 宿主未开放悬浮球桥接：记录偏好，宿主升级开放后自动生效，不伪造已显示
+            prefs.persistentOrb = true;
+            persistPrefs();
+            ctx.ui.toast('已记录偏好：当前客户端未开放悬浮球能力，升级主程序后自动生效');
+          } else if (res.reason === 'no_permission') {
+            prefs.persistentOrb = false;
+            persistPrefs();
+            ctx.ui.toast('未获得悬浮窗权限：请在系统设置允许显示悬浮球后重新开启');
+          } else {
+            prefs.persistentOrb = false;
+            persistPrefs();
+            ctx.ui.toast(`开启常驻识曲悬浮球失败${res.message ? `：${res.message}` : ''}`);
+          }
+          refreshUi();
           return;
         }
         if (action === 'play_hit') {
@@ -719,13 +878,29 @@ module.exports = defineMelunePlugin({
           persistHistory();
           ctx.ui.haptic('light');
           ctx.ui.toast('已清空识曲历史');
-          ctx.ui.refreshPanel();
+          refreshUi();
         }
       },
     });
 
+    // 恢复上次保存的悬浮球偏好（静默：不弹成功提示；失败只记日志，不打断开面板）
+    if (prefs.persistentOrb) {
+      const restored = await applyOrbVisibility(true);
+      if (!restored.ok) {
+        ctx.log('warn', `恢复常驻识曲悬浮球失败（${restored.reason || '未知原因'}）`);
+      }
+    }
+
     activeCleanup = async () => {
       await stopCapture(false);
+      try {
+        if (bridge && typeof bridge.setOrbVisible === 'function') await bridge.setOrbVisible(false);
+      } catch (err) { /* ignore */ }
+      orbVisible = false;
+      if (typeof orbUnsub === 'function') {
+        try { orbUnsub(); } catch (err) { /* ignore */ }
+        orbUnsub = null;
+      }
     };
   },
 
