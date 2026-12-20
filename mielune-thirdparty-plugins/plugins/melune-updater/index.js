@@ -1,18 +1,19 @@
 /**
- * 更新器-PC（melune-updater）v1.0.7 · melune-ext/v1 · 仅桌面端
+ * 更新器（melune-updater）v1.0.8 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
- *  1. 多源巡检：官方 PC 桌面源 + 第三方扩展源 + 用户自定义第三方源（数量不限，最多 20 个），按插件 ID 去重合并。
+ *  1. 多源巡检：官方源（桌面端自动用 melune-desktop-registry.json，手机端自动用 melune-registry.json）
+ *     + 第三方扩展源 + 用户自定义第三方源（数量不限，最多 20 个），按插件 ID 去重合并。
  *     每个源自动多线路容错（同一时刻并发竞速，先到先得）：
  *       上次成功线路 → ghfast 加速 → gh-proxy 加速 → GitHub Raw 直连（带时间戳防缓存）
  *       →（全部失败时兜底）jsDelivr CDN gcore / fastly / cdn
  *  2. 自定义源：面板输入注册表 JSON 链接、GitHub 仓库地址或 blob 文件页地址即可添加；添加时立即探测并保存，
  *     该源里的插件与内置源一样参与「是否更新」版本比对、一键更新与自动检查提醒，可随时移除。
- *  3. 读取本机已装清单（三层通道，从强到弱）：
+ *  3. 读取本机已装清单（三层通道，从强到弱，手机端 / 桌面端通用的 Pinia 插件中心直连为主）：
  *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
- *       b) 桌面插件中心（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
- *       c) 本机 Tauri KV 只读（echo_sys_kv_get · plugins.installed.v1）
+ *       b) 宿主插件中心直连（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
+ *       c) 本机安装记录只读（桌面端 Tauri echo_sys_kv_get · plugins.installed.v1；手机端 Capacitor Preferences）
  *  4. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
  *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
@@ -20,14 +21,17 @@
  *     更新日志入口（减少下拉），列出本机全部已装插件并按「可更新 / 已最新 / 无源记录」标注，点「查看日志」进入详情页，
  *     从该插件所属插件源自动发现并解析更新日志（更新日志.md / CHANGELOG.md 等，兼容 GitHub Raw 镜像线路与
  *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
- *  7. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
- *  8. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
+ *  7. melune:// 安装深链：宿主桥接 / 桌面端 Tauri echo_sys_open_external / 手机端 Capacitor App / Browser / 复制链接 多级降级。
+ *  8. 自动检查开关：开启后按用户自定义的间隔（默认 60 分钟，面板内可随时修改为任意 1 分钟 ~ 7 天）
+ *     自动拉取最新版插件清单，只要有插件可更新就弹出 Toast 提醒并在插件入口显示角标。
  *  9. 自动静默更新：自动检查分组内新增开关，开启后自动扫描出的可更新插件直接静默后台更新
  *     （复用同一宿主校验安装管线：下载 → SHA-256 校验 → 写安装记录 → 热重载），不弹窗、不打扰，
  *     只在面板记录上次静默更新时间与更新数量。
  */
 
-const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATER_AUTO_DEFAULT_MIN = 60;
+const UPDATER_AUTO_MIN_MIN = 1;
+const UPDATER_AUTO_MAX_MIN = 7 * 24 * 60; // 最长 7 天
 const UPDATER_PER_TRY_TIMEOUT_MS = 9000;
 const CHANGELOG_TTL_MS = 10 * 60 * 1000;
 let __updaterAutoTimer = null;
@@ -45,16 +49,53 @@ module.exports = defineMelunePlugin({
     const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/'];
     const CHANGELOG_FILE_NAMES = ['更新日志.md', 'CHANGELOG.md', 'changelog.md'];
 
+    const OFFICIAL_DESKTOP_URL = 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-desktop-registry.json';
+    const OFFICIAL_MOBILE_URL = 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-registry.json';
+    const THIRDPARTY_URL = 'https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/melune-registry.json';
+
+    // 平台判断：优先读宿主注入的 ctx.env，其次 Capacitor / Tauri 全局特征，默认按桌面端处理
+    function currentPlatform() {
+      try {
+        const e = ctx && ctx.env;
+        if (e && typeof e.platform === 'string' && e.platform) return e.platform.toLowerCase();
+        if (e && e.isAndroid === true) return 'android';
+        if (e && e.isDesktop === false) return 'android';
+      } catch (err) { /* ignore */ }
+      const g = globalScope();
+      try {
+        if (g && g.Capacitor && typeof g.Capacitor.getPlatform === 'function') {
+          const p = String(g.Capacitor.getPlatform() || '').toLowerCase();
+          if (p) return p;
+        }
+      } catch (err) { /* ignore */ }
+      try {
+        if (g && (g.__TAURI_INTERNALS__ || g.__TAURI__)) return 'desktop';
+      } catch (err) { /* ignore */ }
+      return 'desktop';
+    }
+
+    function isMobilePlatform() {
+      const p = currentPlatform();
+      return p === 'android' || p === 'ios' || p === 'mobile';
+    }
+
+    function platformLabel() {
+      return isMobilePlatform() ? '手机' : '桌面';
+    }
+
+    // 官方源随平台切换：桌面端读 PC 桌面官方源，手机端读手机官方源
+    function officialSources() {
+      if (isMobilePlatform()) {
+        return [{ id: 'official-mobile', name: '官方手机源', registryUrl: OFFICIAL_MOBILE_URL }];
+      }
+      return [{ id: 'official-desktop', name: '官方 PC 桌面源', registryUrl: OFFICIAL_DESKTOP_URL }];
+    }
+
     const SOURCES = [
-      {
-        id: 'official-desktop',
-        name: '官方 PC 桌面源',
-        registryUrl: 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-desktop-registry.json',
-      },
       {
         id: 'thirdparty',
         name: '第三方扩展源',
-        registryUrl: 'https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/melune-registry.json',
+        registryUrl: THIRDPARTY_URL,
       },
     ];
 
@@ -139,9 +180,10 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
-    // 全部生效源：内置 2 个 + 用户自定义源
+    // 全部生效源：平台对应的官方源 + 第三方扩展源 + 用户自定义源
     function allSources() {
-      const out = SOURCES.slice();
+      const out = officialSources().map((s) => Object.assign({}, s));
+      for (const s of SOURCES) out.push(Object.assign({}, s));
       for (const c of customSources) {
         out.push({
           id: c.id || customSourceId(c.url),
@@ -171,6 +213,7 @@ module.exports = defineMelunePlugin({
     let updatingId = '';
     let lastCheckedAt = 0;
     let autoCheck = false;
+    let autoIntervalMin = UPDATER_AUTO_DEFAULT_MIN; // 自动拉取间隔（分钟，用户可自定义 1 分钟 ~ 7 天）
     let autoSilent = false;      // 自动静默更新：自动检查发现新版后直接后台更新
     let silentInFlight = false;
     let lastSilentAt = 0;
@@ -281,6 +324,27 @@ module.exports = defineMelunePlugin({
           cands.push(ctx.plugins.openDeepLink, ctx.plugins.openUrl);
         }
       } catch (err) { /* ignore */ }
+      // 手机端（Capacitor WebView）：依次尝试 App.openUrl / Browser.open / 宿主系统插件
+      try {
+        const g = globalScope();
+        const cap = g && g.Capacitor;
+        const plugins = cap && cap.Plugins;
+        if (plugins) {
+          const app = plugins.App;
+          if (app && typeof app.openUrl === 'function') cands.push((url) => app.openUrl({ url }));
+          const browser = plugins.Browser;
+          if (browser && typeof browser.open === 'function') cands.push((url) => browser.open({ url }));
+          const sys = plugins.EchoSystem || plugins.System || plugins.NativeSystem || plugins.NativeBridge;
+          if (sys) {
+            for (const key of ['openExternal', 'openExternalUrl', 'openUrl']) {
+              if (typeof sys[key] === 'function') {
+                const sysFn = sys[key];
+                cands.push((url) => sysFn.call(sys, { url }));
+              }
+            }
+          }
+        }
+      } catch (err) { /* ignore */ }
       for (const fn of cands) {
         if (typeof fn === 'function') return (url) => fn(url);
       }
@@ -345,7 +409,7 @@ module.exports = defineMelunePlugin({
       return null;
     }
 
-    // ---------- 本机 Tauri invoke（只读 KV / 打开深链） ----------
+    // ---------- 本机安装记录只读通道：桌面端 Tauri KV / 手机端 Capacitor Preferences ----------
     function findTauriInvoke() {
       try {
         const g = globalScope();
@@ -363,6 +427,20 @@ module.exports = defineMelunePlugin({
       return null;
     }
 
+    function findCapacitorPreferences() {
+      try {
+        const g = globalScope();
+        const cap = g && g.Capacitor;
+        const prefs = cap && cap.Plugins && cap.Plugins.Preferences;
+        if (prefs && typeof prefs.get === 'function') return (key) => prefs.get({ key });
+      } catch (err) { /* ignore */ }
+      return null;
+    }
+
+    function hasKvChannel() {
+      return Boolean(findTauriInvoke() || findCapacitorPreferences());
+    }
+
     function channelInfo() {
       const bridge = bridgeNow();
       if (bridge && (bridge.listInstalled || bridge.install || bridge.updateAll)) {
@@ -375,9 +453,15 @@ module.exports = defineMelunePlugin({
         };
       }
       if (findHostPluginsStore()) {
-        return { id: 'store', label: '桌面插件中心直连', canList: true, canUpdate: true, canUpdateAll: true };
+        return {
+          id: 'store',
+          label: `${platformLabel()}插件中心直连`,
+          canList: true,
+          canUpdate: true,
+          canUpdateAll: true,
+        };
       }
-      if (findTauriInvoke()) {
+      if (hasKvChannel()) {
         return { id: 'kv', label: '本机安装记录只读', canList: true, canUpdate: false, canUpdateAll: false };
       }
       return { id: 'none', label: '仅源巡检（未接入宿主）', canList: false, canUpdate: false, canUpdateAll: false };
@@ -385,7 +469,7 @@ module.exports = defineMelunePlugin({
 
     function canOpenDeepLink() {
       try {
-        return Boolean(detectDeepLinkOpener() || findTauriInvoke());
+        return Boolean(detectDeepLinkOpener() || hasKvChannel());
       } catch (err) {
         return false;
       }
@@ -593,6 +677,22 @@ module.exports = defineMelunePlugin({
         }
       }
 
+      // 手机端只读兜底：Capacitor Preferences（若宿主把安装记录存在原生偏好里）
+      if (best.length === 0) {
+        const prefGet = findCapacitorPreferences();
+        if (prefGet) {
+          try {
+            const res = await prefGet(HOST_INSTALLED_KEY);
+            const rawText = res && typeof res === 'object' ? res.value : res;
+            if (typeof rawText === 'string' && rawText) {
+              take(normalizeSnapshot(JSON.parse(rawText)));
+            }
+          } catch (err) {
+            ctx.log('warn', `手机端读取本机安装记录失败：${String(err && err.message ? err.message : err)}`);
+          }
+        }
+      }
+
       return best;
     }
 
@@ -653,8 +753,45 @@ module.exports = defineMelunePlugin({
     // ---------- 持久化 / 自动检查 ----------
     async function persistAuto() {
       try {
-        await ctx.storage.set(AUTO_KEY, { enabled: autoCheck, silent: autoSilent, lastSilentAt, lastSilentUpdated, lastNotifiedSig, lastAutoAt });
+        await ctx.storage.set(AUTO_KEY, {
+          enabled: autoCheck,
+          silent: autoSilent,
+          intervalMin: autoIntervalMin,
+          lastSilentAt,
+          lastSilentUpdated,
+          lastNotifiedSig,
+          lastAutoAt,
+        });
       } catch (err) { /* ignore */ }
+    }
+
+    function clampIntervalMin(v) {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n <= 0) return UPDATER_AUTO_DEFAULT_MIN;
+      return Math.min(UPDATER_AUTO_MAX_MIN, Math.max(UPDATER_AUTO_MIN_MIN, n));
+    }
+
+    function describeInterval(min) {
+      const m = clampIntervalMin(min);
+      if (m >= 1440 && m % 1440 === 0) return `${m / 1440} 天`;
+      if (m >= 60 && m % 60 === 0) return `${m / 60} 小时`;
+      return `${m} 分钟`;
+    }
+
+    // 支持「30」「30分钟」「2小时」「1天」等写法，统一换算为分钟；无法识别返回 null
+    function parseIntervalInput(raw) {
+      let s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').toLowerCase();
+      if (!s) return null;
+      s = s.replace(/（[^）]*）|\([^)]*\)/g, '');
+      let m = s.match(/^(\d+(?:\.\d+)?)(分钟|分|min|mins|m)$/);
+      if (m) return Math.round(Number(m[1]));
+      m = s.match(/^(\d+(?:\.\d+)?)(小时|时|h|hr|hrs)$/);
+      if (m) return Math.round(Number(m[1]) * 60);
+      m = s.match(/^(\d+(?:\.\d+)?)(天|日|d)$/);
+      if (m) return Math.round(Number(m[1]) * 1440);
+      m = s.match(/^(\d+(?:\.\d+)?)$/);
+      if (m) return Math.round(Number(m[1]));
+      return null;
     }
 
     function stopAutoTimer() {
@@ -670,10 +807,11 @@ module.exports = defineMelunePlugin({
       stopAutoTimer();
       if (!autoCheck) return;
       if (typeof setInterval !== 'function') return;
+      const intervalMs = clampIntervalMin(autoIntervalMin) * 60 * 1000;
       __updaterAutoTimer = setInterval(() => {
         if (!autoCheck || busy) return;
         void refresh();
-      }, UPDATER_AUTO_INTERVAL_MS);
+      }, intervalMs);
     }
 
     function updateSignature(updatable) {
@@ -688,7 +826,8 @@ module.exports = defineMelunePlugin({
       const { updatable } = classify();
       const sig = updateSignature(updatable);
       lastAutoAt = Date.now();
-      if (sig && sig !== lastNotifiedSig) {
+      // 只要本次巡检发现存在可更新插件，就给出提示（不再因为「同一批更新已提醒过」而静默跳过）
+      if (sig) {
         lastNotifiedSig = sig;
         const silentNow = autoSilent && channelInfo().canUpdate;
         if (!silentNow) {
@@ -697,9 +836,9 @@ module.exports = defineMelunePlugin({
             .map((u) => u.local.name || u.manifest.name || u.local.id)
             .join('、');
           const more = updatable.length > 3 ? ` 等 ${updatable.length} 款` : '';
-          ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器-PC」一键更新`, 3600);
+          ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器」一键更新`, 3600);
         }
-      } else if (!sig && lastNotifiedSig) {
+      } else if (lastNotifiedSig) {
         lastNotifiedSig = '';
       }
       await persistAuto();
@@ -1482,13 +1621,32 @@ module.exports = defineMelunePlugin({
       await persistAuto();
       if (autoCheck) {
         startAutoTimer();
-        ctx.ui.toast('已开启自动检查：发现新版插件会及时提醒');
+        ctx.ui.toast(`已开启自动检查：每 ${describeInterval(autoIntervalMin)} 自动拉取，发现新版插件会及时提醒`);
       } else {
         stopAutoTimer();
         ctx.ui.toast('已关闭自动检查');
       }
       ctx.ui.refreshPanel();
       if (autoCheck) await refresh();
+    }
+
+    // 自定义自动拉取间隔：支持分钟数 / 30分钟 / 2小时 / 1天，保存后立即按新间隔重建定时器
+    async function setAutoInterval(payload) {
+      const raw = payload && payload.value != null ? payload.value : '';
+      const parsed = parseIntervalInput(raw);
+      if (parsed === null) {
+        ctx.ui.toast('间隔格式无法识别：请填分钟数（如 60），或写 30分钟 / 2小时 / 1天');
+        return;
+      }
+      if (parsed < UPDATER_AUTO_MIN_MIN || parsed > UPDATER_AUTO_MAX_MIN) {
+        ctx.ui.toast(`自动检查间隔需在 ${UPDATER_AUTO_MIN_MIN} 分钟 ~ ${UPDATER_AUTO_MAX_MIN / 1440} 天之间`);
+        return;
+      }
+      autoIntervalMin = parsed;
+      await persistAuto();
+      if (autoCheck) startAutoTimer();
+      ctx.ui.toast(`自动检查间隔已设为每 ${describeInterval(autoIntervalMin)}${autoCheck ? '，下次拉取按新间隔执行' : ''}`);
+      ctx.ui.refreshPanel();
     }
 
     // ---------- 面板渲染 ----------
@@ -1639,9 +1797,9 @@ module.exports = defineMelunePlugin({
       }
       const hero = {
         type: 'hero-banner',
-        title: '更新器-PC',
+        title: '更新器',
         subtitle: canList
-          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开启' : '未开启'}${autoSilent ? ' · 静默更新已开启' : ''}`
+          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? `已开启（每 ${describeInterval(autoIntervalMin)}）` : '未开启'}${autoSilent ? ' · 静默更新已开启' : ''}`
           : `${allSources().length} 个插件源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
         tone: updatable.length > 0 ? 'accent' : 'emerald',
         stats,
@@ -1660,6 +1818,7 @@ module.exports = defineMelunePlugin({
       const kvItems = [
         { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
         { label: '上次巡检', value: fmtTime(lastCheckedAt) },
+        { label: '自动检查间隔', value: describeInterval(autoIntervalMin), accent: autoCheck },
         { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
         { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
       ];
@@ -1687,7 +1846,7 @@ module.exports = defineMelunePlugin({
             type: 'toggle',
             id: 'autoCheck',
             label: '自动检查插件更新',
-            sub: `开启后每 ${Math.round(UPDATER_AUTO_INTERVAL_MS / 60000)} 分钟自动拉取最新版插件清单，发现新版立即提醒并在插件入口显示角标`,
+            sub: `开启后按下方设定的间隔（当前每 ${describeInterval(autoIntervalMin)}）自动拉取最新版插件清单，只要有新版就立即提醒并在插件入口显示角标`,
             value: autoCheck,
             action: 'toggleAutoCheck',
           },
@@ -1703,6 +1862,17 @@ module.exports = defineMelunePlugin({
                 },
               ]
             : []),
+          {
+            type: 'text-input',
+            id: 'autoIntervalInput',
+            label: '自定义自动拉取间隔',
+            placeholder: '例如 30分钟、2小时、1天；也可直接填分钟数（如 60）',
+            value: String(autoIntervalMin),
+            submitLabel: '保存间隔',
+            action: 'setAutoInterval',
+            hint: `当前每 ${describeInterval(autoIntervalMin)} 自动检查一次，可填 1 分钟 ~ 7 天之间任意时间；支持「30分钟 / 2小时 / 1天」写法，保存后立即按新间隔重新计时。`,
+            clearable: false,
+          },
           {
             type: 'kv-grid',
             columns: 2,
@@ -1755,7 +1925,7 @@ module.exports = defineMelunePlugin({
               type: 'notice',
               tone: 'warning',
               title: '未接入本机安装记录',
-              text: '宿主未开放插件管理桥接，也未发现可直连的桌面插件中心：当前只做源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
+              text: '宿主未开放插件管理桥接，也未发现可直连的宿主插件中心：当前只做源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
             },
           ],
         });
@@ -1957,6 +2127,10 @@ module.exports = defineMelunePlugin({
           await toggleAutoCheck(p);
           return;
         }
+        if (action === 'setAutoInterval') {
+          await setAutoInterval(p);
+          return;
+        }
         if (action === 'toggleAutoSilent') {
           await toggleAutoSilent(p);
           return;
@@ -1986,6 +2160,7 @@ module.exports = defineMelunePlugin({
       if (savedAuto && typeof savedAuto === 'object') {
         autoCheck = Boolean(savedAuto.enabled);
         autoSilent = Boolean(savedAuto.silent);
+        autoIntervalMin = clampIntervalMin(savedAuto.intervalMin);
         lastSilentAt = Number(savedAuto.lastSilentAt) || 0;
         lastSilentUpdated = Number(savedAuto.lastSilentUpdated) || 0;
         lastNotifiedSig = typeof savedAuto.lastNotifiedSig === 'string' ? savedAuto.lastNotifiedSig : '';
