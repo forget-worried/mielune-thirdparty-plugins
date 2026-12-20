@@ -1,5 +1,5 @@
 /**
- * 更新器-PC（melune-updater）v1.0.6 · melune-ext/v1 · 仅桌面端
+ * 更新器-PC（melune-updater）v1.0.7 · melune-ext/v1 · 仅桌面端
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -22,6 +22,9 @@
  *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
  *  7. melune:// 安装深链：宿主桥接 / Tauri echo_sys_open_external / 复制链接 三级降级。
  *  8. 自动检查开关：开启后每 30 分钟自动拉取最新版插件清单，发现新版即 Toast 提醒 + 角标。
+ *  9. 自动静默更新：自动检查分组内新增开关，开启后自动扫描出的可更新插件直接静默后台更新
+ *     （复用同一宿主校验安装管线：下载 → SHA-256 校验 → 写安装记录 → 热重载），不弹窗、不打扰，
+ *     只在面板记录上次静默更新时间与更新数量。
  */
 
 const UPDATER_AUTO_INTERVAL_MS = 30 * 60 * 1000;
@@ -168,6 +171,10 @@ module.exports = defineMelunePlugin({
     let updatingId = '';
     let lastCheckedAt = 0;
     let autoCheck = false;
+    let autoSilent = false;      // 自动静默更新：自动检查发现新版后直接后台更新
+    let silentInFlight = false;
+    let lastSilentAt = 0;
+    let lastSilentUpdated = 0;
     let lastNotifiedSig = '';
     let lastAutoAt = 0;
     let changelogView = null;   // { id, loading, ok, entries, error, via } 当前打开的更新日志详情页
@@ -646,7 +653,7 @@ module.exports = defineMelunePlugin({
     // ---------- 持久化 / 自动检查 ----------
     async function persistAuto() {
       try {
-        await ctx.storage.set(AUTO_KEY, { enabled: autoCheck, lastNotifiedSig, lastAutoAt });
+        await ctx.storage.set(AUTO_KEY, { enabled: autoCheck, silent: autoSilent, lastSilentAt, lastSilentUpdated, lastNotifiedSig, lastAutoAt });
       } catch (err) { /* ignore */ }
     }
 
@@ -683,16 +690,94 @@ module.exports = defineMelunePlugin({
       lastAutoAt = Date.now();
       if (sig && sig !== lastNotifiedSig) {
         lastNotifiedSig = sig;
-        const names = updatable
-          .slice(0, 3)
-          .map((u) => u.local.name || u.manifest.name || u.local.id)
-          .join('、');
-        const more = updatable.length > 3 ? ` 等 ${updatable.length} 款` : '';
-        ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器-PC」一键更新`, 3600);
+        const silentNow = autoSilent && channelInfo().canUpdate;
+        if (!silentNow) {
+          const names = updatable
+            .slice(0, 3)
+            .map((u) => u.local.name || u.manifest.name || u.local.id)
+            .join('、');
+          const more = updatable.length > 3 ? ` 等 ${updatable.length} 款` : '';
+          ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器-PC」一键更新`, 3600);
+        }
       } else if (!sig && lastNotifiedSig) {
         lastNotifiedSig = '';
       }
       await persistAuto();
+    }
+
+    // ---------- 自动静默更新 ----------
+    // 自动检查开启 + 自动静默更新开启 + 存在可更新插件时，直接后台走宿主校验安装管线逐条更新：
+    // 不弹审阅窗、不弹成功 Toast（静默），失败只写日志；结束后刷新面板并记录上次静默更新时间与数量。
+    async function runSilentAutoUpdate() {
+      if (!autoCheck || !autoSilent || silentInFlight || busy) return;
+      const chan = channelInfo();
+      if (!chan.canUpdate) return;
+      const { updatable } = classify();
+      if (updatable.length === 0) return;
+      silentInFlight = true;
+      busy = true;
+      updatingId = '';
+      ctx.ui.refreshPanel();
+      let updated = 0;
+      let failed = 0;
+      try {
+        const bridge = bridgeNow();
+        if (bridge && bridge.updateAll) {
+          const res = await bridge.updateAll();
+          updated = Number(res && res.updated) || 0;
+          failed = Number(res && res.failed) || 0;
+        } else {
+          for (const item of updatable.slice()) {
+            const localId = item.local.id;
+            updatingId = localId;
+            const r = await installThroughHostStore(item);
+            if (r.ok) {
+              updated += 1;
+            } else {
+              failed += 1;
+              ctx.log('warn', `自动静默更新失败：${localId}（${(r && r.reason) || '宿主校验未通过'}）`);
+            }
+          }
+          updatingId = '';
+        }
+      } catch (err) {
+        failed += 1;
+        ctx.log('warn', `自动静默更新异常：${String(err && err.message ? err.message : err)}`);
+      } finally {
+        busy = false;
+        updatingId = '';
+        silentInFlight = false;
+      }
+      if (updated > 0) {
+        lastSilentAt = Date.now();
+        lastSilentUpdated = updated;
+      }
+      await persistAuto();
+      if (failed > 0) ctx.log('warn', `自动静默更新完成：成功 ${updated} 款，失败 ${failed} 款`);
+      // 刷新面板与角标（不再触发静默更新，避免失败时循环重试）
+      await refresh({ triggerSilent: false });
+    }
+
+    async function toggleAutoSilent(payload) {
+      const next = payload && typeof payload.value === 'boolean' ? payload.value : !autoSilent;
+      autoSilent = next;
+      await persistAuto();
+      if (autoSilent) {
+        const chan = channelInfo();
+        if (!chan.canUpdate) {
+          ctx.ui.toast('当前通道不支持直接安装更新，自动静默更新仅在可直更通道生效');
+        } else if (!autoCheck) {
+          ctx.ui.toast('已开启自动静默更新：请同时开启「自动检查插件更新」，发现新版时会自动后台更新');
+        } else {
+          ctx.ui.toast('已开启自动静默更新：自动检查发现新版插件会直接后台静默更新');
+        }
+      } else {
+        ctx.ui.toast('已关闭自动静默更新');
+      }
+      ctx.ui.refreshPanel();
+      if (autoSilent && autoCheck && !busy) {
+        void runSilentAutoUpdate();
+      }
     }
 
     // ---------- 巡检 ----------
@@ -708,7 +793,8 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    function refresh() {
+    function refresh(opts) {
+      const allowSilent = !(opts && opts.triggerSilent === false);
       if (refreshPromise) return refreshPromise;
       refreshPromise = (async () => {
         busy = true;
@@ -795,6 +881,10 @@ module.exports = defineMelunePlugin({
           busy = false;
           refreshPromise = null;
           ctx.ui.refreshPanel();
+          // 自动检查 + 自动静默更新均开启时：本次巡检发现可更新插件即后台静默更新
+          if (allowSilent && autoCheck && autoSilent && !silentInFlight) {
+            void runSilentAutoUpdate();
+          }
         }
       })();
       return refreshPromise;
@@ -1551,7 +1641,7 @@ module.exports = defineMelunePlugin({
         type: 'hero-banner',
         title: '更新器-PC',
         subtitle: canList
-          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开启' : '未开启'}`
+          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开启' : '未开启'}${autoSilent ? ' · 静默更新已开启' : ''}`
           : `${allSources().length} 个插件源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
         tone: updatable.length > 0 ? 'accent' : 'emerald',
         stats,
@@ -1573,6 +1663,15 @@ module.exports = defineMelunePlugin({
         { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
         { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
       ];
+      if (canList && chan.canUpdate) {
+        kvItems.push({ label: '静默自动更新', value: autoSilent ? '已开启' : '未开启', accent: autoSilent });
+      }
+      if (lastSilentAt > 0) {
+        kvItems.push({
+          label: '上次静默更新',
+          value: `${fmtTime(lastSilentAt)}${lastSilentUpdated > 0 ? ` · ${lastSilentUpdated} 款` : ''}`,
+        });
+      }
       for (const s of sourceStatus) {
         kvItems.push({
           label: s.source,
@@ -1592,6 +1691,18 @@ module.exports = defineMelunePlugin({
             value: autoCheck,
             action: 'toggleAutoCheck',
           },
+          ...(canList && chan.canUpdate
+            ? [
+                {
+                  type: 'toggle',
+                  id: 'autoSilent',
+                  label: '自动静默更新',
+                  sub: '自动检查扫描到新版插件后直接后台静默更新：下载 → SHA-256 校验 → 写入安装记录 → 热重载全部由宿主完成，不弹窗、不打断当前使用，只在面板记录上次静默更新时间与数量',
+                  value: autoSilent,
+                  action: 'toggleAutoSilent',
+                },
+              ]
+            : []),
           {
             type: 'kv-grid',
             columns: 2,
@@ -1846,6 +1957,10 @@ module.exports = defineMelunePlugin({
           await toggleAutoCheck(p);
           return;
         }
+        if (action === 'toggleAutoSilent') {
+          await toggleAutoSilent(p);
+          return;
+        }
         if (action === 'viewChangelog') {
           await openChangelog(String(p.id || ''));
           return;
@@ -1870,6 +1985,9 @@ module.exports = defineMelunePlugin({
       const savedAuto = await ctx.storage.get(AUTO_KEY, null);
       if (savedAuto && typeof savedAuto === 'object') {
         autoCheck = Boolean(savedAuto.enabled);
+        autoSilent = Boolean(savedAuto.silent);
+        lastSilentAt = Number(savedAuto.lastSilentAt) || 0;
+        lastSilentUpdated = Number(savedAuto.lastSilentUpdated) || 0;
         lastNotifiedSig = typeof savedAuto.lastNotifiedSig === 'string' ? savedAuto.lastNotifiedSig : '';
         lastAutoAt = Number(savedAuto.lastAutoAt) || 0;
       }
