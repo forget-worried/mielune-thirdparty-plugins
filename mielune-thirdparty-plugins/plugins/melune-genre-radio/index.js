@@ -164,7 +164,7 @@ const PERSIST_CAP = 5000; // 本机留存的已推曲目上限；内存会话内
 const PAGE_SIZE = 30;
 const PAGES_PER_KW = 3; // 兼容旧常量；v1.1.2 实际按模式页序最多翻到第 16 页
 const MAX_SEARCH_PAGES = 16;
-const MAX_SEARCH_REQUESTS = 24; // 单轮最多 24 次检索（每次 30 首，足够凑满 120 首并保留轮换余量）
+const MAX_SEARCH_REQUESTS = 80; // 主关键词最多 16 页 + 兜底关键词 6 页；正常频道几波就会提前停止
 const CONCURRENCY = 6;
 const TICK_MS = 4000;
 
@@ -538,13 +538,30 @@ module.exports = defineMelunePlugin({
       }
 
       const kwsAll = genreKeywords(genre);
-      const kwOrder = rotate(kwsAll, (Math.max(1, round) - 1) % kwsAll.length);
+      const primaryKws = (genre.kw || []).map((x) => String(x || '').trim()).filter(Boolean);
+      const kwBase = primaryKws.length ? primaryKws : [genre.label];
+      const kwOrder = rotate(kwBase, (Math.max(1, round) - 1) % kwBase.length);
+      const extraKws = kwsAll.filter((k) => !kwOrder.some((x) => x.toLowerCase() === k.toLowerCase()));
       const pageOrder = modePageOrder(safeMode, round);
       const queries = [];
-      // 每页先用全部关键词检索，再推进到下一页；最多 24 次检索（720 条原始结果），足够去重后仍满 120 首
-      for (let pi = 0; pi < pageOrder.length && queries.length < MAX_SEARCH_REQUESTS; pi += 1) {
-        for (let ki = 0; ki < kwOrder.length && queries.length < MAX_SEARCH_REQUESTS; ki += 1) {
+      // 主关键词走完整模式页序（最多 16 页 × 关键词）；深页对冷门频道可能为空，不禁用后续页，保证最终一定翻到有数据的页
+      for (let pi = 0; pi < pageOrder.length; pi += 1) {
+        for (let ki = 0; ki < kwOrder.length; ki += 1) {
           queries.push({ kw: kwOrder[ki], page: pageOrder[pi], pageRank: pi, kwRank: ki });
+        }
+      }
+      // 兜底关键词（频道中文名 / 去英文前缀短词）排在主关键词全部页之后，只在主词仍凑不满 120 首时继续补
+      if (extraKws.length) {
+        const extraPages = [1, 2, 3, 4, 5, 6];
+        for (let pi = 0; pi < extraPages.length; pi += 1) {
+          for (let ei = 0; ei < extraKws.length; ei += 1) {
+            queries.push({
+              kw: extraKws[ei],
+              page: extraPages[pi],
+              pageRank: pageOrder.length + pi,
+              kwRank: kwOrder.length + ei,
+            });
+          }
         }
       }
 
