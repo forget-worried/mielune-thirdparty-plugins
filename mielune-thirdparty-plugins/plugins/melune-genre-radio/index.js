@@ -1,5 +1,9 @@
-// melune-genre-radio v1.1.2 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.1.3 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.1.3：无限续播真正无缝 —— 播到本轮后段（剩余 ≤15 首）就在后台提前预取下一轮 120 首；
+//   队尾逐 250ms 快检 + onTrackChange 结束事件双通道，播完瞬间直接 playTracks 接上下一轮，不再等 4s tick 现场拉歌；
+//   预取失败/空结果会自动重试（2.5s 起步退避），切频道 / 换模式 / 停止会作废旧预取；不再误触发替换导致断歌。
 //
 // v1.1.2：全分类满 120 首重构 + 三档模式即时换歌：
 //   1) 每个频道用全部轮换关键词按「模式专属页序」翻页检索（最多 16 页 / 关键词），直到凑满 120 首；
@@ -316,6 +320,8 @@ function songText(song) {
 }
 
 let moduleTickTimer = null;
+let moduleFastTimer = null;
+let moduleRetryTimer = null;
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
@@ -328,8 +334,17 @@ module.exports = defineMelunePlugin({
     let poolTip = '';
     let currentHashes = new Set();
     let nowPlayingLabel = '';
-    let refilling = false;
+    let switchingRound = false;
+    let switchToken = 0;
     let lastQueueCount = 0;
+    let queueList = [];
+    let queueIndex = 0;
+    let sessionSeq = 0;
+    let prefetched = null; // { key, genreId, mode, round, songs }
+    let prefetchTask = null; // { key, genreId, mode, round, promise }
+    let fastWatcherToken = 0;
+    let fastNullStreak = 0;
+    let retryDelayMs = 2500;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // `genreId:mode` -> { at, items }
@@ -669,6 +684,195 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    function queuePositionOf(track) {
+      const h = trackHashOf(track);
+      if (!h) return -1;
+      return queueList.findIndex((s) => String((s && (s.hash || s.id)) || '') === h);
+    }
+
+    function prefetchKeyFor(genreId, mode, round) {
+      return `${genreId}|${mode}|${round}`;
+    }
+
+    function currentNextRound(genreId) {
+      return (rounds.get(genreId) || 0) + 1;
+    }
+
+    function stopFastWatcher() {
+      fastWatcherToken += 1;
+      fastNullStreak = 0;
+      if (moduleFastTimer) {
+        clearInterval(moduleFastTimer);
+        moduleFastTimer = null;
+      }
+    }
+
+    function clearRetryTimer() {
+      if (moduleRetryTimer) {
+        clearTimeout(moduleRetryTimer);
+        moduleRetryTimer = null;
+      }
+    }
+
+    // 后台预取下一轮 120 首：不递增轮次、不改当前队列；只有真正续播时才消费
+    function ensureTailPrefetch() {
+      if (!playingGenreId) return;
+      const genre = genreById(playingGenreId);
+      if (!genre) return;
+      const mode = listenMode;
+      const round = currentNextRound(genre.id);
+      const key = prefetchKeyFor(genre.id, mode, round);
+      if (prefetched && prefetched.key === key) return;
+      if (prefetchTask && prefetchTask.key === key) return;
+      const seq = sessionSeq;
+      const task = { key, genreId: genre.id, mode, round, promise: null };
+      task.promise = buildPool(genre, round, mode)
+        .then((songs) => {
+          if (prefetchTask === task) prefetchTask = null;
+          if (seq !== sessionSeq || playingGenreId !== genre.id || listenMode !== mode) return;
+          if (!Array.isArray(songs) || !songs.length) return;
+          prefetched = { key, genreId: genre.id, mode, round, songs: songs.slice(0, POOL_TARGET) };
+        })
+        .catch((err) => {
+          if (prefetchTask === task) prefetchTask = null;
+          ctx.log('warn', `曲风预取下一轮失败：${(err && err.message) || err}`);
+        });
+      prefetchTask = task;
+    }
+
+    // 队尾 250ms 快检：只在本轮最后 3 首启用，播完立刻续上下一轮；平时不增加定时开销
+    function startFastWatcher() {
+      if (!playingGenreId) return;
+      if (moduleFastTimer) return;
+      const token = ++fastWatcherToken;
+      fastNullStreak = 0;
+      moduleFastTimer = setInterval(() => {
+        if (token !== fastWatcherToken) return;
+        if (!playingGenreId || switchingRound) return;
+        let cur = null;
+        let playing = false;
+        try {
+          cur = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
+          playing = ctx.player && typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
+        } catch (err) {
+          return;
+        }
+        if (!cur) {
+          fastNullStreak += 1;
+          // 连续两次（约 500ms）确认已停播再切，避免切歌瞬态 null 误触发断歌；onTrackChange(null) 通道会更快衔接
+          if ((fastNullStreak >= 2 && !playing) || fastNullStreak >= 6) {
+            stopFastWatcher();
+            void handleQueueEnded();
+          }
+          return;
+        }
+        fastNullStreak = 0;
+        const h = trackHashOf(cur);
+        if (h && currentHashes.has(h)) {
+          const pos = queuePositionOf(cur);
+          if (pos >= 0) queueIndex = pos;
+          if (queueIndex >= queueList.length - 3) ensureTailPrefetch();
+          else stopFastWatcher();
+          return;
+        }
+        stopFastWatcher();
+      }, 250);
+    }
+
+    function scheduleRetry(genreId) {
+      clearRetryTimer();
+      const delay = retryDelayMs;
+      retryDelayMs = Math.min(10000, Math.round(retryDelayMs * 1.6));
+      moduleRetryTimer = setTimeout(() => {
+        moduleRetryTimer = null;
+        if (!playingGenreId || playingGenreId !== genreId || switchingRound) return;
+        void handleQueueEnded();
+      }, delay);
+    }
+
+    // 队列播完：优先直接消费已预取的下一轮 120 首（毫秒级衔接）；没预取到就现场拉取，失败自动重试
+    async function handleQueueEnded() {
+      if (!playingGenreId || switchingRound) return;
+      const genre = genreById(playingGenreId);
+      if (!genre) return;
+      const seq = sessionSeq;
+      const mode = listenMode;
+      try {
+        const c = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
+        if (c) return; // 瞬态 null，已经恢复到下一首，不要换队列
+      } catch (err) {
+        // 读不到就当结束处理
+      }
+      switchingRound = true;
+      const token = ++switchToken;
+      clearRetryTimer();
+      try {
+        let next = prefetched && prefetched.genreId === genre.id && prefetched.mode === mode ? prefetched : null;
+        if (!next && prefetchTask && prefetchTask.genreId === genre.id && prefetchTask.mode === mode) {
+          try {
+            await prefetchTask.promise;
+          } catch (err) {
+            // 忽略，下面还有现场构建兜底
+          }
+          if (prefetched && prefetched.genreId === genre.id && prefetched.mode === mode) next = prefetched;
+        }
+        if (seq !== sessionSeq || playingGenreId !== genre.id || listenMode !== mode) return;
+        if (!next) {
+          const round = currentNextRound(genre.id);
+          const songs = await buildPool(genre, round, mode);
+          if (seq !== sessionSeq || playingGenreId !== genre.id || listenMode !== mode) return;
+          if (Array.isArray(songs) && songs.length) {
+            next = { key: prefetchKeyFor(genre.id, mode, round), genreId: genre.id, mode, round, songs: songs.slice(0, POOL_TARGET) };
+          }
+        }
+        if (!next || !next.songs || !next.songs.length) {
+          poolTip = `「${genre.label}」下一轮暂时没拉到曲目，正在自动重试…`;
+          refresh();
+          scheduleRetry(genre.id);
+          return;
+        }
+        prefetched = null;
+        rounds.set(genre.id, Math.max(rounds.get(genre.id) || 0, next.round));
+        void persistRounds();
+        queueList = next.songs.slice(0, POOL_TARGET);
+        queueIndex = 0;
+        lastQueueCount = queueList.length;
+        currentHashes = new Set(queueList.map((s) => String(s.hash || s.id)));
+        await ctx.player.playTracks(queueList, 0);
+        if (seq !== sessionSeq || playingGenreId !== genre.id) return;
+        playingPaused = false;
+        savedGenreId = genre.id;
+        retryDelayMs = 2500;
+        poolTip = '';
+        await persistGenre(genre.id);
+        await rememberPushed(queueList);
+        nowPlayingLabel = `${queueList[0].title}${queueList[0].artist ? ' · ' + queueList[0].artist : ''}`;
+        refresh();
+      } catch (err) {
+        ctx.log('warn', `曲风自动续播失败：${(err && err.message) || err}`);
+        if (seq === sessionSeq && playingGenreId === genre.id) scheduleRetry(genre.id);
+      } finally {
+        if (token === switchToken) switchingRound = false;
+      }
+    }
+
+    function exitGenreState() {
+      if (!playingGenreId && !queueList.length) return;
+      sessionSeq += 1;
+      stopFastWatcher();
+      clearRetryTimer();
+      prefetched = null;
+      prefetchTask = null;
+      switchingRound = false;
+      playingGenreId = '';
+      playingPaused = false;
+      nowPlayingLabel = '';
+      currentHashes = new Set();
+      queueList = [];
+      queueIndex = 0;
+      refresh();
+    }
+
     async function playGenre(id) {
       const genre = genreById(id);
       if (!genre) return;
@@ -682,18 +886,29 @@ module.exports = defineMelunePlugin({
       }
       loadingGenre = genre.id;
       poolTip = '';
+      sessionSeq += 1;
+      const seq = sessionSeq;
+      stopFastWatcher();
+      clearRetryTimer();
+      prefetched = null;
+      prefetchTask = null;
+      switchingRound = false;
+      retryDelayMs = 2500;
       refresh();
       try {
         const round = (rounds.get(genre.id) || 0) + 1;
         rounds.set(genre.id, round);
         void persistRounds();
         const songs = await buildPool(genre, round, listenMode);
+        if (seq !== sessionSeq) return;
         if (!songs.length) {
           poolTip = `「${genre.label}」这一轮没匹配到曲目，再点一次会换关键词与页段重试。`;
           toast(poolTip, 3000);
           return;
         }
         const queue = songs.slice(0, POOL_TARGET);
+        queueList = queue;
+        queueIndex = 0;
         lastQueueCount = queue.length;
         currentHashes = new Set(queue.map((s) => String(s.hash || s.id)));
         if (!ctx.player || typeof ctx.player.playTracks !== 'function') {
@@ -701,6 +916,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         await ctx.player.playTracks(queue, 0);
+        if (seq !== sessionSeq) return;
         playingGenreId = genre.id;
         playingPaused = false;
         savedGenreId = genre.id;
@@ -708,7 +924,7 @@ module.exports = defineMelunePlugin({
         await persistGenre(genre.id);
         await rememberPushed(queue);
         if (ctx.ui.haptic) ctx.ui.haptic('success');
-        toast(`「${genre.label}」已开播 · ${MODE_META[listenMode].label}模式 · 本轮 ${queue.length} 首`);
+        toast(`「${genre.label}」已开播 · ${MODE_META[listenMode].label}模式 · 本轮 ${queue.length} 首 · 播完自动无缝续播`);
       } catch (err) {
         ctx.log('warn', `曲风检索失败：${(err && err.message) || err}`);
         toast('曲目检索失败，请稍后重试');
@@ -724,6 +940,12 @@ module.exports = defineMelunePlugin({
       } catch (err) {
         // 忽略
       }
+      sessionSeq += 1;
+      stopFastWatcher();
+      clearRetryTimer();
+      prefetched = null;
+      prefetchTask = null;
+      switchingRound = false;
       if (playingGenreId) {
         const g = genreById(playingGenreId);
         savedGenreId = playingGenreId;
@@ -734,44 +956,9 @@ module.exports = defineMelunePlugin({
         if (g) toast(`已停止「${g.label}」，下次可以继续`);
       }
       currentHashes = new Set();
-      refilling = false;
+      queueList = [];
+      queueIndex = 0;
       refresh();
-    }
-
-    // 队列播完：自动再拉一轮 120 首，无缝衔接（不打断正在播放的下一首）
-    async function refillRadio() {
-      if (refilling || !playingGenreId) return;
-      const genre = genreById(playingGenreId);
-      if (!genre) return;
-      refilling = true;
-      loadingGenre = genre.id;
-      poolTip = '';
-      refresh();
-      try {
-        const round = (rounds.get(genre.id) || 0) + 1;
-        rounds.set(genre.id, round);
-        void persistRounds();
-        const songs = await buildPool(genre, round, listenMode);
-        if (!songs.length) {
-          poolTip = `「${genre.label}」这一轮没匹配到曲目，可手动点「换一批」重试。`;
-          return;
-        }
-        const queue = songs.slice(0, POOL_TARGET);
-        lastQueueCount = queue.length;
-        currentHashes = new Set(queue.map((s) => String(s.hash || s.id)));
-        await ctx.player.playTracks(queue, 0);
-        playingPaused = false;
-        savedGenreId = genre.id;
-        await persistGenre(genre.id);
-        await rememberPushed(queue);
-        nowPlayingLabel = `${queue[0].title}${queue[0].artist ? ' · ' + queue[0].artist : ''}`;
-      } catch (err) {
-        ctx.log('warn', `曲风自动补单失败：${(err && err.message) || err}`);
-      } finally {
-        refilling = false;
-        loadingGenre = '';
-        refresh();
-      }
     }
 
     // ---- 播放状态校正：不靠猜，pause / 队列结束 / 切外部曲目都会退态 ----
@@ -781,25 +968,35 @@ module.exports = defineMelunePlugin({
 
     if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
       ctx.player.onTrackChange((track) => {
-        if (!track) return; // 队列播完由 tick 自动补单，这里不退态
+        if (!track) {
+          // 队列播完的即时通道：只有上一首确实是队尾才立刻尝试续播，避开切歌瞬态 null
+          if (playingGenreId && !switchingRound && queueList.length && queueIndex >= queueList.length - 1) {
+            ensureTailPrefetch();
+            const seq = sessionSeq;
+            setTimeout(() => {
+              if (seq === sessionSeq && playingGenreId && !switchingRound) void handleQueueEnded();
+            }, 100);
+          }
+          return; // 其余 null 交给 4s tick 兜底，这里不退态
+        }
         const h = trackHashOf(track);
         if (h && currentHashes.has(h)) {
           if (playingGenreId) {
             playingPaused = false;
+            const pos = queuePositionOf(track);
+            if (pos >= 0) queueIndex = pos;
             if (track && track.title) {
               nowPlayingLabel = `${track.title}${track.artist ? ' · ' + track.artist : ''}`;
             }
+            // 播到后段就提前在后台预取下一轮 120 首；最后 3 首启动 250ms 快检
+            if (queueList.length && queueIndex >= queueList.length - 15) ensureTailPrefetch();
+            if (queueList.length && queueIndex >= queueList.length - 3) startFastWatcher();
             refresh();
           }
           return;
         }
-        if (playingGenreId) {
-          playingGenreId = '';
-          playingPaused = false;
-          nowPlayingLabel = '';
-          currentHashes = new Set();
-          refresh();
-        }
+        // 被外部曲目替换：退态并保留上次频道记忆（换轮瞬间忽略）
+        if (playingGenreId && !switchingRound) exitGenreState();
       });
     }
 
@@ -815,20 +1012,21 @@ module.exports = defineMelunePlugin({
           return;
         }
         const h = trackHashOf(cur);
-        if (!h || !currentHashes.has(h)) {
-          if (!cur) {
-            // 当前队列已播完：自动补下一轮 120 首，无缝衔接
-            if (!refilling) void refillRadio();
-            return;
-          }
-          // 被外部曲目替换：退态并保留上次频道记忆
-          playingGenreId = '';
-          playingPaused = false;
-          nowPlayingLabel = '';
-          currentHashes = new Set();
-          refresh();
+        if (!cur) {
+          // 队列已播完：优先消费预取池并瞬间接续下一轮 120 首（内部有 switchingRound 防重入）
+          ensureTailPrefetch();
+          void handleQueueEnded();
           return;
         }
+        if (!h || !currentHashes.has(h)) {
+          // 被外部曲目替换：退态并保留上次频道记忆
+          if (!switchingRound) exitGenreState();
+          return;
+        }
+        const pos = queuePositionOf(cur);
+        if (pos >= 0) queueIndex = pos;
+        if (queueList.length && queueIndex >= queueList.length - 15) ensureTailPrefetch();
+        if (queueList.length && queueIndex >= queueList.length - 3) startFastWatcher();
         const nextPaused = !playing;
         if (nextPaused !== playingPaused) {
           playingPaused = nextPaused;
@@ -990,6 +1188,7 @@ module.exports = defineMelunePlugin({
                 { label: '听歌模式', value: `${MODE_META[listenMode].label} · ${MODE_META[listenMode].desc}` },
                 { label: '频道总数', value: `${GENRES.length} 个` },
                 { label: '本轮队列', value: `${lastQueueCount || POOL_TARGET} 首（目标 ${POOL_TARGET} 首）` },
+                { label: '自动续播', value: '后段预取下一轮 120 首 · 播完瞬间无缝接续（无限循环不断歌）' },
                 { label: '模式换歌', value: '切换默认 / 熟悉 / 新鲜会立即重选并开播' },
                 { label: '播放状态', value: activeGenre ? (playingPaused ? '已暂停' : '播放中') : lastGenre ? '未播放（上次频道已记住）' : '未开始' },
                 { label: '取色来源', value: palette.dark ? '封面取色 · 深色' : '封面取色 · 浅色' },
@@ -1008,7 +1207,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: `听歌模式：默认＝热页与深页交错，热门流行与新歌均衡；熟悉＝热页 1-6 优先、保留搜索热度顺序，热门熟知曲目为主；新鲜＝深页 16→12 优先 + 每日推荐新歌置顶，优先陌生发现。切换模式会立刻按新模式重建当前频道队列并换歌；「换一批」会换页序与关键词并把已推曲目排后，候选不足时回收旧歌补满 120 首。每轮尽量凑满 ${POOL_TARGET} 首（实际可播数量取决于本机曲库命中与试听权限）。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。`,
+              text: `听歌模式：默认＝热页与深页交错，热门流行与新歌均衡；熟悉＝热页 1-6 优先、保留搜索热度顺序，热门熟知曲目为主；新鲜＝深页 16→12 优先 + 每日推荐新歌置顶，优先陌生发现。切换模式会立刻按新模式重建当前频道队列并换歌；「换一批」会换页序与关键词并把已推曲目排后，候选不足时回收旧歌补满 120 首。自动续播：每轮 120 首播到后段（剩余约 15 首）会在后台预取下一轮，队尾 250ms 快检 + 结束事件双通道，播完瞬间接上下一轮 120 首并无限循环，不打断歌曲、不出现长空档；预取失败自动重试。每轮尽量凑满 ${POOL_TARGET} 首（实际可播数量取决于本机曲库命中与试听权限）。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。`,
             },
           ],
         });
@@ -1069,6 +1268,14 @@ module.exports = defineMelunePlugin({
     if (moduleTickTimer) {
       clearInterval(moduleTickTimer);
       moduleTickTimer = null;
+    }
+    if (moduleFastTimer) {
+      clearInterval(moduleFastTimer);
+      moduleFastTimer = null;
+    }
+    if (moduleRetryTimer) {
+      clearTimeout(moduleRetryTimer);
+      moduleRetryTimer = null;
     }
   },
 });
