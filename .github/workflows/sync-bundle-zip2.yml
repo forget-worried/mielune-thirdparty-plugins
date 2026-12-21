@@ -1,0 +1,31 @@
+name: sync-bundle-zip2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-bundle-zip2.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download parts, verify and commit bundle.zip
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --connect-timeout 20 --max-time 150 "https://aka.doubaocdn.com/s/5onI6hpyqv" -o p1.bin
+          curl -fL --retry 3 --connect-timeout 20 --max-time 150 "https://aka.doubaocdn.com/s/H9OY2WWh8E" -o p2.bin
+          curl -fL --retry 3 --connect-timeout 20 --max-time 150 "https://aka.doubaocdn.com/s/WUNpqJboYp" -o p3.bin
+          curl -fL --retry 3 --connect-timeout 20 --max-time 150 "https://aka.doubaocdn.com/s/TlbIT2vVvZ" -o p4.bin
+          cat p1.bin p2.bin p3.bin p4.bin > bundle.zip
+          echo "6c8087823030e363c2c24af465e5ec39111ea970ce5113957d7715a8a2ff0ec1  bundle.zip" | sha256sum -c -
+          rm -f p1.bin p2.bin p3.bin p4.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bundle.zip
+          git commit -m "chore: 更新整合包 bundle.zip（全源导入 v1.2.0 / 曲风电台 v1.1.3）"
+          git push
