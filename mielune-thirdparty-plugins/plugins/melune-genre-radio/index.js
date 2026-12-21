@@ -1,5 +1,12 @@
-// melune-genre-radio v1.1.1 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.1.2 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.1.2：全分类满 120 首重构 + 三档模式即时换歌：
+//   1) 每个频道用全部轮换关键词按「模式专属页序」翻页检索（最多 16 页 / 关键词），直到凑满 120 首；
+//      已推过的歌优先靠后，只在候选不足时才回收旧歌补足，保证每个分类都能开到 120 首。
+//   2) 默认＝热门页与深页交错（热门+新歌均衡）；熟悉＝固定热页 1-6 优先且保持搜索热度顺序；
+//      新鲜＝深页 16→11 优先 + 每日推荐新歌置顶，三档模式取到的歌曲集合明显不同。
+//   3) 点击默认 / 熟悉 / 新鲜模式会立刻按新模式重建当前频道队列并开播；未开播时记住偏好，下次点频道生效。
 //
 // v1.1.1：移除 media.local 权限（电脑端宿主会把仅声明该权限的插件判为不兼容并整插件隐藏），
 //   熟悉模式改为纯检索层加权（最热页段 + 主词高权重），电脑端与手机端表现一致。
@@ -155,8 +162,10 @@ const POOL_TARGET = 120; // 一轮入队 120 首；播完自动再补 120 首，
 const POOL_CACHE_MS = 10 * 60 * 1000;
 const PERSIST_CAP = 5000; // 本机留存的已推曲目上限；内存会话内不裁剪，保证同轮/跨轮都不重复
 const PAGE_SIZE = 30;
-const PAGES_PER_KW = 3;
-const CONCURRENCY = 5;
+const PAGES_PER_KW = 3; // 兼容旧常量；v1.1.2 实际按模式页序最多翻到第 16 页
+const MAX_SEARCH_PAGES = 16;
+const MAX_SEARCH_REQUESTS = 24; // 单轮最多 24 次检索（每次 30 首，足够凑满 120 首并保留轮换余量）
+const CONCURRENCY = 6;
 const TICK_MS = 4000;
 
 // ---- 颜色工具 ----
@@ -320,6 +329,7 @@ module.exports = defineMelunePlugin({
     let currentHashes = new Set();
     let nowPlayingLabel = '';
     let refilling = false;
+    let lastQueueCount = 0;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // `genreId:mode` -> { at, items }
@@ -473,84 +483,175 @@ module.exports = defineMelunePlugin({
       return hits;
     }
 
+    function rotate(list, start) {
+      const arr = Array.isArray(list) ? list : [];
+      if (!arr.length) return [];
+      const n = arr.length;
+      const s = ((start % n) + n) % n;
+      return arr.slice(s).concat(arr.slice(0, s));
+    }
+
+    // 三档模式的页序：决定取「热门熟知」还是「深页新发现」，是模式换歌的核心
+    function modePageOrder(mode, round) {
+      const n = Math.max(1, Number(round) || 1);
+      if (mode === 'familiar') {
+        // 熟悉：热页 1-6 优先（按轮次小范围轮换），之后才向 7-16 页扩展
+        const lead = [1, 2, 3, 4, 5, 6];
+        return rotate(lead, (n - 1) % 3).concat([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+      }
+      if (mode === 'fresh') {
+        // 新鲜：深页 16→12 优先，再往前退，尽量避开前排熟歌
+        const deep = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+        return rotate(deep.slice(0, 5), (n - 1) % 5).concat(deep.slice(5));
+      }
+      // 默认：热页与深页交错，热门流行与新歌均衡
+      const mix = [1, 12, 2, 14, 3, 10, 4, 16, 5, 8, 6, 13, 7, 11, 9, 15];
+      return rotate(mix.slice(0, 6), (n - 1) % 3).concat(mix.slice(6));
+    }
+
+    function genreKeywords(genre) {
+      const out = [];
+      const push = (v) => {
+        const s = String(v || '').trim();
+        if (!s) return;
+        const low = s.toLowerCase();
+        if (out.some((x) => x.toLowerCase() === low)) return;
+        out.push(s);
+      };
+      (genre.kw || []).forEach(push);
+      push(genre.label);
+      // 去掉英文前缀的中文短词（如「Chill 放松」→「放松」）补作兜底关键词，提升冷门频道候选量
+      (genre.kw || []).forEach((raw) => {
+        const s = String(raw || '').trim();
+        const cn = s.replace(/[A-Za-z0-9&\-_.\s]+/g, '').trim();
+        if (cn && cn !== s) push(cn);
+      });
+      return out.length ? out : [genre.label];
+    }
+
     async function buildPool(genre, round, mode) {
-      const cacheKey = `${genre.id}:${mode}`;
+      const safeMode = mode === 'familiar' || mode === 'fresh' ? mode : 'default';
+      const cacheKey = `${genre.id}:${safeMode}:${round}`;
       const cached = pools.get(cacheKey);
       if (cached && Date.now() - cached.at < POOL_CACHE_MS && cached.items.length >= POOL_TARGET) {
         return cached.items;
       }
-      const kws = genre.kw && genre.kw.length ? genre.kw : [genre.label];
-      // 新鲜模式：备关键词与后页段优先，扩大陌生发现；熟悉模式：主词常见命中为主，备词取更远的一条
-      let baseKw = kws[round % kws.length];
-      let altKw = kws[(round + 1) % kws.length];
-      let pageOffset = (round % 3) * PAGES_PER_KW; // 页段轮换：1-3 / 4-6 / 7-9
-      if (mode === 'fresh') {
-        baseKw = kws[(round + 1) % kws.length];
-        altKw = kws[round % kws.length];
-        pageOffset = ((round + 1) % 3) * PAGES_PER_KW;
-      } else if (mode === 'familiar') {
-        altKw = kws[(round + 2) % kws.length];
-        pageOffset = 0; // 熟悉模式固定取最热页段（1-3 页），少碰深页冷门
-      }
 
-      const tasks = [];
-      tasks.push(() => fetchDailyHits(genre));
-      for (let p = 0; p < PAGES_PER_KW; p += 1) {
-        const page = 1 + pageOffset + p;
-        tasks.push(() => searchPage(baseKw, page));
-      }
-      for (let p = 0; p < PAGES_PER_KW; p += 1) {
-        const page = 1 + pageOffset + p;
-        tasks.push(() => searchPage(altKw, page));
-      }
-
-      const results = await runLimited(tasks, CONCURRENCY);
-      const daily = results[0] || [];
-      const tier1 = [];
-      const tier2 = [];
-      for (let i = 1; i < results.length; i += 1) {
-        const bucket = i <= PAGES_PER_KW ? tier1 : tier2;
-        (results[i] || []).forEach((s) => bucket.push(s));
-      }
-
-      const seen = new Set();
-      const buckets = [daily, tier1, tier2].map((bucket) => {
-        const out = [];
-        shuffle(bucket).forEach((song) => {
-          const key = song.hash || song.id;
-          if (!key || seen.has(key)) return;
-          seen.add(key);
-          out.push(song);
-        });
-        return out;
-      });
-
-      // 永久去重：已推过的歌（hash/id 或标题+歌手）不再入池；仅当全部候选都被排空时才回退原始桶
-      const isFresh = (s) => !recentHashes.has(String(s.hash || s.id)) && !recentTexts.has(pushedTextKey(s));
-      let fresh = buckets.map((b) => b.filter(isFresh));
-      if (fresh.reduce((n, b) => n + b.length, 0) === 0) fresh = buckets;
-
-      // 各层加权：默认 新鲜2:主词3:备词2；熟悉 新鲜2:主词5:备词1（少放冷门）；新鲜 新鲜3:主词1:备词3
-      const weights = mode === 'familiar' ? [2, 5, 1] : mode === 'fresh' ? [3, 1, 3] : [2, 3, 2];
-      const items = [];
-      let added = true;
-      while (added && items.length < POOL_TARGET) {
-        added = false;
-        for (let bi = 0; bi < fresh.length; bi += 1) {
-          for (let n = 0; n < weights[bi]; n += 1) {
-            if (!fresh[bi].length) break;
-            items.push(fresh[bi].shift());
-            added = true;
-            if (items.length >= POOL_TARGET) break;
-          }
-          if (items.length >= POOL_TARGET) break;
+      const kwsAll = genreKeywords(genre);
+      const kwOrder = rotate(kwsAll, (Math.max(1, round) - 1) % kwsAll.length);
+      const pageOrder = modePageOrder(safeMode, round);
+      const queries = [];
+      // 每页先用全部关键词检索，再推进到下一页；最多 24 次检索（720 条原始结果），足够去重后仍满 120 首
+      for (let pi = 0; pi < pageOrder.length && queries.length < MAX_SEARCH_REQUESTS; pi += 1) {
+        for (let ki = 0; ki < kwOrder.length && queries.length < MAX_SEARCH_REQUESTS; ki += 1) {
+          queries.push({ kw: kwOrder[ki], page: pageOrder[pi], pageRank: pi, kwRank: ki });
         }
       }
-      pools.set(cacheKey, { at: Date.now(), items });
-      return items;
+
+      const seenHash = new Set();
+      const seenText = new Set();
+      const entries = [];
+      let freshCount = 0;
+      const dailyPromise = fetchDailyHits(genre);
+
+      function addSong(song, meta) {
+        if (!song) return false;
+        const hashKey = String(song.hash || song.id || '');
+        const textKey = pushedTextKey(song);
+        if (hashKey && seenHash.has(hashKey)) return false;
+        if (textKey !== '|' && seenText.has(textKey)) return false;
+        if (hashKey) seenHash.add(hashKey);
+        if (textKey !== '|') seenText.add(textKey);
+        const isNew = !(hashKey && recentHashes.has(hashKey)) && !recentTexts.has(textKey);
+        if (isNew) freshCount += 1;
+        entries.push({
+          song,
+          fresh: isNew,
+          pageRank: meta.pageRank,
+          kwRank: meta.kwRank || 0,
+          daily: Boolean(meta.daily),
+        });
+        return true;
+      }
+
+      // 分波并发检索，候选足够（240 条）且新歌已满 120 就提前停止
+      for (let i = 0; i < queries.length; i += CONCURRENCY) {
+        const batch = queries.slice(i, i + CONCURRENCY);
+        const results = await runLimited(batch.map((q) => () => searchPage(q.kw, q.page)), CONCURRENCY);
+        for (let bi = 0; bi < batch.length; bi += 1) {
+          (results[bi] || []).forEach((song) =>
+            addSong(song, { pageRank: batch[bi].pageRank, kwRank: batch[bi].kwRank }),
+          );
+        }
+        if (entries.length >= POOL_TARGET * 2 && freshCount >= POOL_TARGET) break;
+      }
+
+      const daily = await dailyPromise;
+      daily.forEach((song) => {
+        // 熟悉模式把每日推荐放到最后（新歌不算「熟知」）；默认 / 新鲜置顶
+        addSong(song, {
+          pageRank: safeMode === 'familiar' ? 10000 : -1,
+          daily: true,
+        });
+      });
+
+      // 按页序分组：默认 / 新鲜组内随机打散；熟悉模式组内按关键词交替且保持搜索原始热度序
+      const groups = new Map();
+      entries.forEach((e) => {
+        const key = e.daily ? (safeMode === 'familiar' ? 'daily-back' : 'daily-front') : `page-${e.pageRank}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(e);
+      });
+      const pageKeys = [...groups.keys()].sort((a, b) => {
+        if (a === 'daily-front') return -1;
+        if (b === 'daily-front') return 1;
+        if (a === 'daily-back') return 1;
+        if (b === 'daily-back') return -1;
+        return Number(a.slice(5)) - Number(b.slice(5));
+      });
+      const ordered = [];
+      pageKeys.forEach((key) => {
+        const bucket = groups.get(key);
+        if (safeMode === 'familiar' && key.startsWith('page-')) {
+          const byKw = new Map();
+          bucket.forEach((e) => {
+            if (!byKw.has(e.kwRank)) byKw.set(e.kwRank, []);
+            byKw.get(e.kwRank).push(e);
+          });
+          const lists = [...byKw.keys()].sort((a, b) => a - b).map((k) => byKw.get(k));
+          let cursor = 0;
+          let added = true;
+          while (added) {
+            added = false;
+            lists.forEach((list) => {
+              if (cursor < list.length) {
+                ordered.push(list[cursor]);
+                added = true;
+              }
+            });
+            cursor += 1;
+          }
+        } else {
+          shuffle(bucket).forEach((e) => ordered.push(e));
+        }
+      });
+
+      const freshEntries = ordered.filter((e) => e.fresh);
+      const recycledEntries = ordered.filter((e) => !e.fresh);
+      // 先新歌后回收旧歌：候选够 120 时优先全新；候选不足时用旧歌补满 120，绝不因去重缩水
+      const picked = freshEntries.concat(recycledEntries).slice(0, POOL_TARGET).map((e) => e.song);
+      pools.set(cacheKey, { at: Date.now(), items: picked });
+      return picked;
     }
 
     // ---- 播放 ----
+    async function waitLoadingIdle(maxMs) {
+      const deadline = Date.now() + (maxMs || 15000);
+      while (loadingGenre && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+    }
+
     async function playGenre(id) {
       const genre = genreById(id);
       if (!genre) return;
@@ -576,6 +677,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         const queue = songs.slice(0, POOL_TARGET);
+        lastQueueCount = queue.length;
         currentHashes = new Set(queue.map((s) => String(s.hash || s.id)));
         if (!ctx.player || typeof ctx.player.playTracks !== 'function') {
           toast('当前宿主未开放播放控制权限');
@@ -589,7 +691,7 @@ module.exports = defineMelunePlugin({
         await persistGenre(genre.id);
         await rememberPushed(queue);
         if (ctx.ui.haptic) ctx.ui.haptic('success');
-        toast(`「${genre.label}」已开播 · 本轮 ${queue.length} 首`);
+        toast(`「${genre.label}」已开播 · ${MODE_META[listenMode].label}模式 · 本轮 ${queue.length} 首`);
       } catch (err) {
         ctx.log('warn', `曲风检索失败：${(err && err.message) || err}`);
         toast('曲目检索失败，请稍后重试');
@@ -638,6 +740,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         const queue = songs.slice(0, POOL_TARGET);
+        lastQueueCount = queue.length;
         currentHashes = new Set(queue.map((s) => String(s.hash || s.id)));
         await ctx.player.playTracks(queue, 0);
         playingPaused = false;
@@ -869,7 +972,8 @@ module.exports = defineMelunePlugin({
               items: [
                 { label: '听歌模式', value: `${MODE_META[listenMode].label} · ${MODE_META[listenMode].desc}` },
                 { label: '频道总数', value: `${GENRES.length} 个` },
-                { label: '本轮队列', value: `${POOL_TARGET} 首上限` },
+                { label: '本轮队列', value: `${lastQueueCount || POOL_TARGET} 首（目标 ${POOL_TARGET} 首）` },
+                { label: '模式换歌', value: '切换默认 / 熟悉 / 新鲜会立即重选并开播' },
                 { label: '播放状态', value: activeGenre ? (playingPaused ? '已暂停' : '播放中') : lastGenre ? '未播放（上次频道已记住）' : '未开始' },
                 { label: '取色来源', value: palette.dark ? '封面取色 · 深色' : '封面取色 · 浅色' },
               ],
@@ -887,7 +991,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: `听歌模式：默认＝热门流行与新歌均衡；熟悉＝热门熟知曲目为主、少放冷门（固定取最热页段）；新鲜＝优先冷门新曲与陌生发现（备关键词 + 深页段 + 每日推荐加权）。三档模式在两端的取曲策略完全一致，不再依赖任何本机媒体权限。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。「换一批」会换关键词与页码，并把最近推过的歌排到后面；曲目全部来自本机酷狗曲库，实际可播数量取决于曲库命中与试听权限。`,
+              text: `听歌模式：默认＝热页与深页交错，热门流行与新歌均衡；熟悉＝热页 1-6 优先、保留搜索热度顺序，热门熟知曲目为主；新鲜＝深页 16→12 优先 + 每日推荐新歌置顶，优先陌生发现。切换模式会立刻按新模式重建当前频道队列并换歌；「换一批」会换页序与关键词并把已推曲目排后，候选不足时回收旧歌补满 120 首。每轮尽量凑满 ${POOL_TARGET} 首（实际可播数量取决于本机曲库命中与试听权限）。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。`,
             },
           ],
         });
@@ -898,8 +1002,23 @@ module.exports = defineMelunePlugin({
       async onAction(action, payload) {
         if (action === 'switchMode') {
           const next = String((payload && payload.value) || 'default');
-          listenMode = MODE_META[next] ? next : 'default';
+          const nextMode = MODE_META[next] ? next : 'default';
+          const changed = nextMode !== listenMode;
+          listenMode = nextMode;
           await persistMode();
+          if (!changed) {
+            refresh();
+            return;
+          }
+          // 正在播放 / 已暂停 / 上次频道：切换模式后立刻按新模式重建队列并换歌，绝不沿用旧模式队列
+          const targetId = playingGenreId || savedGenreId;
+          if (targetId && genreById(targetId)) {
+            await waitLoadingIdle();
+            toast(`已切换${MODE_META[listenMode].label}模式，正在按新模式重新选曲…`, 1800);
+            refresh();
+            await playGenre(targetId);
+            return;
+          }
           toast(MODE_META[listenMode].tip, 2200);
           refresh();
           return;
