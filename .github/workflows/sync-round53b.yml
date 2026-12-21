@@ -1,0 +1,39 @@
+name: sync-round53b
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-round53b.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and diagnose
+        run: |
+          set -euo pipefail
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js 'https://aka.doubaocdn.com/s/mCD5HNGrCV?x=53b'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json 'https://aka.doubaocdn.com/s/6Wrqk0SPMa?x=53b'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-multi-import/index.js 'https://aka.doubaocdn.com/s/dY4XUKaozZ?x=53b'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json 'https://aka.doubaocdn.com/s/rNbakVP4JK?x=53b'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/melune-registry.json 'https://aka.doubaocdn.com/s/sb4tGPMhVN?x=53b'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/更新日志.md 'https://aka.doubaocdn.com/s/29Hv2DfMoo?x=53b'
+          {
+            echo '=== sha256 ==='; sha256sum mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/plugins/melune-multi-import/index.js 'mielune-thirdparty-plugins/更新日志.md';
+            echo '=== git status ==='; git status --short;
+            echo '=== heads ==='; head -n 1 mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js; head -n 1 mielune-thirdparty-plugins/plugins/melune-multi-import/index.js;
+          } > .sync-report.txt
+          cat .sync-report.txt
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'release: 曲风电台 v1.1.2 + 全源导入 v1.1.12（第五十三轮）' || echo 'nothing to commit'
+          git push origin HEAD:main
