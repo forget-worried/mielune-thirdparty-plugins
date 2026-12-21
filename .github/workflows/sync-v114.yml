@@ -14,12 +14,13 @@ jobs:
       - name: Download and verify updated files
         run: |
           set -euo pipefail
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 120 -o /tmp/index.js "https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/9952f9852ecb4b5bbfa08862a14efbc1.js?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=tpRpHMW5ojFHITuPTKGwU9j1P6g%3D"
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 120 -o /tmp/melune-plugin.json "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6144e667754549eaaa102a31ee89d7b8.json?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=KAKwZ9pq5cRBRHY%2B5IyBJPqTSS4%3D"
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 120 -o /tmp/melune-registry.json "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/5aff17f758a6422a81fe25f70db4287a.json?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=xdm8eJAV3s7W0XB7mkP5kFSwBFs%3D"
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 120 -o /tmp/changelog.md "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/e56636545c034eb28c0eb3473f4326e8.md?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=Me9Ay62zW5kB7bfMEXnju3ghJBQ%3D"
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 120 -o /tmp/self-test.mjs "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/8eeb102cff4a4d7ebe7ee2e6d5ca2d5d.mjs?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=ZRutS37v6X41zkEXacAEoNjKD8I%3D"
-          curl -fsSL -A 'Mozilla/5.0' --retry 5 --retry-all-errors --max-time 180 -o /tmp/bundle.zip "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/42fb285b8e944f359522f9e35c9c4bf2.zip?lk3s=8e244e95&rcl=202612220045041ABBD8080CE5779A3CB3&rrcfp=cb23d0ed&x-expires=1798476578&x-signature=THcMf%2FyYZOlCNwtCXf50gJoDrBs%3D"
+          BASE='https://53db8cfc9dbf95.app.lhr.life'
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/index.js "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js"
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/melune-plugin.json "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json"
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/melune-registry.json "$BASE/mielune-thirdparty-plugins/melune-registry.json"
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/changelog.md "$BASE/mielune-thirdparty-plugins/%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97.md"
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/self-test.mjs "$BASE/mielune-thirdparty-plugins/scripts/self-test.mjs"
+          curl -fsSL --retry 3 --max-time 180 -o /tmp/bundle.zip "$BASE/bundle.zip"
           echo "707b0598e12a2b6241b635a4f69bcad65127ec74e83025b79079ea3b0d9cfa40  /tmp/index.js" | sha256sum -c -
           echo "c76f3a423ed5d14d66c3d412db878e991d733b7c6cefd693ed474eea975ff4e8  /tmp/melune-plugin.json" | sha256sum -c -
           echo "aa051c82a29adc4fb17a3e2467f295965398fe5784b1fb1fa2055a25ff593c00  /tmp/melune-registry.json" | sha256sum -c -
