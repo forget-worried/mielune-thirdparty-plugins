@@ -1,0 +1,31 @@
+name: sync-melune-bundle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-melune-bundle.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and commit bundle files
+        run: |
+          set -euo pipefail
+          BASE="mielune-thirdparty-plugins"
+          curl -fsSL "https://aka.doubaocdn.com/s/D498lJxN2Y" -o "$BASE/plugins/melune-multi-import/index.js"
+          curl -fsSL "https://aka.doubaocdn.com/s/6lLyeuiEIh" -o "$BASE/plugins/melune-multi-import/melune-plugin.json"
+          curl -fsSL "https://aka.doubaocdn.com/s/FAm6PdUMA3" -o "$BASE/plugins/melune-genre-radio/index.js"
+          curl -fsSL "https://aka.doubaocdn.com/s/SBZNzbzcvI" -o "$BASE/plugins/melune-genre-radio/melune-plugin.json"
+          curl -fsSL "https://aka.doubaocdn.com/s/5ilGjpyf0H" -o "$BASE/melune-registry.json"
+          curl -fsSL "https://aka.doubaocdn.com/s/4pW3U2pR97" -o "$BASE/更新日志.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$BASE/plugins/melune-multi-import/index.js" "$BASE/plugins/melune-multi-import/melune-plugin.json" "$BASE/plugins/melune-genre-radio/index.js" "$BASE/plugins/melune-genre-radio/melune-plugin.json" "$BASE/melune-registry.json" "$BASE/更新日志.md"
+          git commit -m "chore: 同步全源导入 v1.2.0 与曲风电台 v1.1.3"
+          git push
