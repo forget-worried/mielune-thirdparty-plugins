@@ -17,11 +17,29 @@ jobs:
       - name: Download synced files
         run: |
           set -euo pipefail
-          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js 'https://aka.doubaocdn.com/s/S6lnEznXWR?x=53c'
-          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json 'https://aka.doubaocdn.com/s/xQnCkEZISV?x=53c'
-          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/melune-registry.json 'https://aka.doubaocdn.com/s/A9cGfgqHC7?x=53c'
-          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/更新日志.md 'https://aka.doubaocdn.com/s/Ug3kAlKaA9?x=53c'
-          sha256sum mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/更新日志.md
+          fetch() {
+            url="$1"; out="$2"
+            for i in 1 2 3 4 5 6; do
+              if curl -fSL --http1.1 --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 180 -H 'Cache-Control: no-cache' -o "$out" "$url"; then
+                if [ -s "$out" ]; then echo "ok($i): $out $(wc -c < "$out") bytes"; return 0; fi
+              fi
+              echo "retry $i failed for $url"; sleep 4
+            done
+            python3 - "$url" "$out" <<'PY'
+import sys, urllib.request
+url, out = sys.argv[1], sys.argv[2]
+req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
+with urllib.request.urlopen(req, timeout=120) as r:
+    data = r.read()
+open(out, 'wb').write(data)
+print('python fallback ok:', out, len(data))
+PY
+          }
+          fetch 'https://aka.doubaocdn.com/s/S6lnEznXWR?x=53c53c' 'mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js'
+          fetch 'https://aka.doubaocdn.com/s/xQnCkEZISV?x=53c53c' 'mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json'
+          fetch 'https://aka.doubaocdn.com/s/A9cGfgqHC7?x=53c53c' 'mielune-thirdparty-plugins/melune-registry.json'
+          fetch 'https://aka.doubaocdn.com/s/Ug3kAlKaA9?x=53c53c' 'mielune-thirdparty-plugins/更新日志.md'
+          sha256sum mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/melune-registry.json mielune-thirdparty-plugins/更新日志.md
       - name: Commit and push
         run: |
           set -euo pipefail
