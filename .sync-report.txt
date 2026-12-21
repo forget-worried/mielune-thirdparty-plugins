@@ -1,0 +1,9 @@
+=== sha256 ===
+1a905eb6cc5901c674785c264385099ac2629b3c0b34d51bc61b733e7d2a72e5  mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
+681b7a6121160ac16235ad42109b2fed0669d48a89167bc5552573579510152d  mielune-thirdparty-plugins/plugins/melune-multi-import/index.js
+142ac7e33605c60e9767d7ae39911d9b44a65b69bef89fedb6dbdef0704a7b03  mielune-thirdparty-plugins/更新日志.md
+=== git status ===
+?? .sync-report.txt
+=== heads ===
+// melune-genre-radio v1.1.2 — 曲风电台 (melune-ext/v1)
+// melune-multi-import v1.1.12 — 全源导入 · 多平台账号歌单迁入引擎 (melune-ext/v1)
