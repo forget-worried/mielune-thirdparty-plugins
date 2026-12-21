@@ -1,0 +1,38 @@
+name: sync-round53
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-round53.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download synced files
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js 'https://aka.doubaocdn.com/s/mCD5HNGrCV'
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json 'https://aka.doubaocdn.com/s/6Wrqk0SPMa'
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/plugins/melune-multi-import/index.js 'https://aka.doubaocdn.com/s/dY4XUKaozZ'
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json 'https://aka.doubaocdn.com/s/rNbakVP4JK'
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/melune-registry.json 'https://aka.doubaocdn.com/s/sb4tGPMhVN'
+          curl -fsSL --retry 3 -o mielune-thirdparty-plugins/更新日志.md 'https://aka.doubaocdn.com/s/29Hv2DfMoo'
+          ls -l mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/plugins/melune-multi-import/index.js mielune-thirdparty-plugins/更新日志.md
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js \
+            mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json \
+            mielune-thirdparty-plugins/plugins/melune-multi-import/index.js \
+            mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json \
+            mielune-thirdparty-plugins/melune-registry.json \
+            'mielune-thirdparty-plugins/更新日志.md'
+          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'release: 曲风电台 v1.1.2 + 全源导入 v1.1.12（第五十三轮）'; git push origin HEAD:main; fi
