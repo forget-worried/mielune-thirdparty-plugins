@@ -1,0 +1,41 @@
+name: sync-v114
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-v114.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify updated files
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/index.js "https://aka.doubaocdn.com/s/yOsUpTVy1Q"
+          curl -fsSL --retry 3 -o /tmp/melune-plugin.json "https://aka.doubaocdn.com/s/R3VVh813m5"
+          curl -fsSL --retry 3 -o /tmp/melune-registry.json "https://aka.doubaocdn.com/s/7jnf3dug3x"
+          curl -fsSL --retry 3 -o /tmp/changelog.md "https://aka.doubaocdn.com/s/dICPuxUoJD"
+          curl -fsSL --retry 3 -o /tmp/self-test.mjs "https://aka.doubaocdn.com/s/PHG5pUg7bB"
+          curl -fsSL --retry 3 -o /tmp/bundle.zip "https://aka.doubaocdn.com/s/qmHVDBkRiV"
+          echo "707b0598e12a2b6241b635a4f69bcad65127ec74e83025b79079ea3b0d9cfa40  /tmp/index.js" | sha256sum -c -
+          echo "c76f3a423ed5d14d66c3d412db878e991d733b7c6cefd693ed474eea975ff4e8  /tmp/melune-plugin.json" | sha256sum -c -
+          echo "aa051c82a29adc4fb17a3e2467f295965398fe5784b1fb1fa2055a25ff593c00  /tmp/melune-registry.json" | sha256sum -c -
+          echo "771d2bd6261fdcc2d6c45b08cece8e1764c59d943ac046d4a5e6b89e66fb9d8b  /tmp/changelog.md" | sha256sum -c -
+          echo "49de2330aeac1c5bb0e82c329c2ca0e2c8df8cadb3742c485e964155cbe8d0a9  /tmp/self-test.mjs" | sha256sum -c -
+          echo "8bab11915b16fdb5c0cb6f38f18842813fd20f1c1238fcca0ce5381c07b47099  /tmp/bundle.zip" | sha256sum -c -
+          cp /tmp/index.js mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
+          cp /tmp/melune-plugin.json mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json
+          cp /tmp/melune-registry.json mielune-thirdparty-plugins/melune-registry.json
+          cp /tmp/changelog.md "mielune-thirdparty-plugins/更新日志.md"
+          cp /tmp/self-test.mjs mielune-thirdparty-plugins/scripts/self-test.mjs
+          cp /tmp/bundle.zip bundle.zip
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bundle.zip mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json mielune-thirdparty-plugins/melune-registry.json "mielune-thirdparty-plugins/更新日志.md" mielune-thirdparty-plugins/scripts/self-test.mjs
+          git diff --cached --quiet || git commit -m "曲风电台 v1.1.4：热更新自愈与会话恢复"
+          git push
