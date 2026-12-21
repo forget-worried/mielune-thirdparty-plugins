@@ -302,6 +302,52 @@ async function main() {
       assert.strictEqual(played.length, countBeforeEnd + 1, '曲风电台 1.1.3：新一轮播放中途不会重复换队列，歌声连续');
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
+      // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
+      assert.strictEqual(manifest.version, '1.1.4', '曲风电台：版本号 1.1.4');
+      const sessionRaw = ctx.store.get('session.v2');
+      assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
+      const sessionSnap = JSON.parse(sessionRaw);
+      assert.strictEqual(sessionSnap.genreId, 'guofeng', '曲风电台 1.1.4：会话快照记录当前频道');
+      assert.strictEqual(sessionSnap.mode, 'familiar', '曲风电台 1.1.4：会话快照记录当前听歌模式');
+      assert.strictEqual(sessionSnap.queue.length, 120, '曲风电台 1.1.4：会话快照保留完整 120 首队列');
+
+      // 模拟热更新：不调用旧 teardown 直接加载新实例，宿主仍在播放上一实例队列里的歌
+      const hot = makeCtx();
+      for (const [k, v] of ctx.store.entries()) hot.store.set(k, v);
+      hot.playerState.current = midNew;
+      hot.playerState.playing = true;
+      const oldPlayedCount = played.length;
+      const pluginHot = loadPlugin(code, hot.ctx);
+      await pluginHot.setup(hot.ctx);
+      const hotPanel = hot.getPanel();
+      const hotView = hotPanel.render();
+      const hotBlocks = hotView.sections.flatMap((s) => s.blocks);
+      const hotItems = hotBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const hotActive = hotItems.find((i) => i.id === 'genre-guofeng');
+      assert.ok(hotActive && hotActive.badge === '播放中', '曲风电台 1.1.4：热更新后自动恢复「播放中」状态');
+      const hotSeg = hotBlocks.find((b) => b.type === 'segmented' && b.id === 'listenMode');
+      assert.ok(hotSeg && hotSeg.value === 'familiar', '曲风电台 1.1.4：热更新后自动恢复听歌模式');
+      const hotKv = hotBlocks.find((b) => b.type === 'kv-grid');
+      assert.ok(hotKv && hotKv.items.some((i) => i.label === '本轮队列' && String(i.value).includes('120 首')), '曲风电台 1.1.4：热更新后恢复本轮 120 首队列');
+      // 旧实例已被全局热更新钩子销毁：旧回调触发 null 也不应该再续播 / 抢占队列
+      if (trackHandler()) trackHandler()(null);
+      await new Promise((r) => setTimeout(r, 220));
+      assert.strictEqual(played.length, oldPlayedCount, '曲风电台 1.1.4：热更新后旧实例回调失效，不再操作播放队列');
+      // 新实例无需卸载重装即可直接换一批
+      await hotPanel.onAction('replayGenre', { id: 'guofeng' });
+      assert.strictEqual(hot.played.length, 1, '曲风电台 1.1.4：热更新后新实例可直接换一批，无需卸载重装');
+      assert.strictEqual(hot.played[0].length, 120, '曲风电台 1.1.4：热更新后新实例队列仍满 120 首');
+
+      // 切到外部曲目：清除「播放中」徽标并保留上次频道的记忆高亮
+      hot.playerState.current = { hash: 'external-999', title: '外部歌曲' };
+      hot.trackHandler()({ hash: 'external-999', title: '外部歌曲' });
+      const afterView = hotPanel.render();
+      const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
+      assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
+      assert.ok(afterActive.coverUrl.includes('5B8DEF'), '曲风电台：上次频道保留记忆高亮');
+      assert.strictEqual(hot.store.has('session.v2'), false, '曲风电台 1.1.4：切到外部曲目后清理会话快照');
+
       // 模拟重启：新实例读取本机存储，上次频道标注「上次」并保留强调色高亮
       const restored = makeCtx();
       restored.store.set('lastGenre', JSON.stringify('guofeng'));
@@ -315,14 +361,6 @@ async function main() {
       assert.ok(savedItem && savedItem.badge === '上次', '曲风电台：重启恢复上次选中频道');
       assert.ok(savedItem.coverUrl.includes('5B8DEF'), '曲风电台：恢复频道保留强调色高亮');
       assert.ok(idle2 && idle2.badge === undefined, '曲风电台：其余频道保持未选中');
-
-      // 切到外部曲目：清除「播放中」徽标与呼吸，保留上次频道的记忆高亮
-      trackHandler()({ hash: 'external-999', title: '外部歌曲' });
-      const afterView = panel.render();
-      const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
-      const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
-      assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
-      assert.ok(afterActive.coverUrl.includes('5B8DEF'), '曲风电台：上次频道保留记忆高亮');
 
       ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道满 120 首 · 模式切换即时换歌/原位保持/持久化记忆/取色适配/换一批双份可达`);
     }
