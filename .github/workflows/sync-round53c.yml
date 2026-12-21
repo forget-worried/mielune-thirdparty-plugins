@@ -1,0 +1,31 @@
+name: sync-round53c
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-round53c.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download synced files
+        run: |
+          set -euo pipefail
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js 'https://aka.doubaocdn.com/s/S6lnEznXWR?x=53c'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json 'https://aka.doubaocdn.com/s/xQnCkEZISV?x=53c'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/melune-registry.json 'https://aka.doubaocdn.com/s/A9cGfgqHC7?x=53c'
+          curl -fsSL -H 'Cache-Control: no-cache' --retry 3 -o mielune-thirdparty-plugins/更新日志.md 'https://aka.doubaocdn.com/s/Ug3kAlKaA9?x=53c'
+          sha256sum mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/更新日志.md
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json mielune-thirdparty-plugins/melune-registry.json 'mielune-thirdparty-plugins/更新日志.md'
+          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'release: 曲风电台 v1.1.2 补齐冷门频道深页兜底（第五十三轮）'; git push origin HEAD:main; fi
