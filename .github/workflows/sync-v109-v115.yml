@@ -1,0 +1,33 @@
+name: sync v109 v115
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v109-v115.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.event.head_commit.message == 'ci: 同步 v1.0.9 / v1.1.5'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch synced files
+        run: |
+          set -e
+          BASE='https://14271b77f3fe92.app.lhr.life'
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/index.js" -o mielune-thirdparty-plugins/plugins/melune-updater/index.js
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/scripts/self-test.mjs" -o mielune-thirdparty-plugins/scripts/self-test.mjs
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/melune-registry.json" -o mielune-thirdparty-plugins/melune-registry.json
+          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97.md" -o "mielune-thirdparty-plugins/更新日志.md"
+          curl -fsSL --retry 3 --max-time 180 "$BASE/bundle.zip" -o bundle.zip
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name '忘忧'
+          git config user.email 'forget-worried@users.noreply.github.com'
+          git add mielune-thirdparty-plugins bundle.zip
+          git commit -m '插件更新 v1.0.9 / 曲风电台 v1.1.5 [skip ci]'
+          git push
