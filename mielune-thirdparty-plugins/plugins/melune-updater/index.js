@@ -1,5 +1,5 @@
 /**
- * 更新器（melune-updater）v1.0.8 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
+ * 插件更新（melune-updater）v1.0.9 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -48,6 +48,69 @@ module.exports = defineMelunePlugin({
     const TEXT_HEADERS = { Accept: 'text/plain, text/markdown, */*', 'Cache-Control': 'no-cache' };
     const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/'];
     const CHANGELOG_FILE_NAMES = ['更新日志.md', 'CHANGELOG.md', 'changelog.md'];
+
+    // ---------- 已装插件图标：读取本机 / 源端清单的 icon + category，生成与宿主一致的渐变图标 ----------
+    const PLUGIN_ICON_PATHS = {
+      'layout-grid': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+      music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+      'wave-sine': '<path d="M2 12c2.5 0 2.5-6 5-6s2.5 12 5 12 2.5-6 5-6 2.5 6 5 6"/>',
+      tool: '<path d="M7 10h6v4H7z"/><path d="M10 10V7a4 4 0 0 1 8 0v3"/><path d="M10 14v3a4 4 0 0 0 8 0v-3"/>',
+      download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+      devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><path d="M9 14v4"/><rect x="16" y="9" width="6" height="11" rx="1.5"/>',
+      headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="2" y="14" width="5" height="7" rx="2"/><rect x="17" y="14" width="5" height="7" rx="2"/>',
+      sparkles: '<path d="m12 3 1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15v4"/><path d="M17 17h4"/>',
+      moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+      'playlist-add': '<path d="M4 6h11"/><path d="M4 11h8"/><path d="M4 16h8"/><path d="M17 13v6"/><path d="M14 16h6"/>',
+      microphone: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
+      'users-group': '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15 14a5 5 0 0 1 6 4"/>',
+      'calendar-check': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/><path d="m9 16 2 2 4-4"/>',
+      wand: '<path d="m15 4 5 5"/><path d="M3 21 15 9"/><path d="m14 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
+      puzzle: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13v7"/><path d="M13 16.5h7"/>',
+    };
+    const PLUGIN_ICON_GRADIENTS = {
+      'layout-grid': ['#6366f1', '#ec4899'],
+      'calendar-check': ['#3456be', '#5d82ff'],
+      'users-group': ['#3456be', '#6366f1'],
+      microphone: ['#f43f5e', '#fb7185'],
+      download: ['#0ea5e9', '#6366f1'],
+      devices: ['#007aff', '#5856d6'],
+      headphones: ['#a855f7', '#ec4899'],
+      'playlist-add': ['#fa243c', '#ff6b4a'],
+      moon: ['#312e81', '#6366f1'],
+      wand: ['#8b5cf6', '#ec4899'],
+      sparkles: ['#8b5cf6', '#ec4899'],
+      'wave-sine': ['#0ea5e9', '#3456be'],
+      music: ['#0ea5e9', '#3456be'],
+      tool: ['#10b981', '#0d9488'],
+      puzzle: ['#10b981', '#0d9488'],
+    };
+    const pluginCoverCache = {};
+    function pluginCover(manifest) {
+      const m = manifest && typeof manifest === 'object' ? manifest : {};
+      const direct = String(m.iconUrl || m.coverUrl || m.logo || '').trim();
+      if (/^(https?:|data:image)/i.test(direct)) return direct;
+      const iconKey = String(m.icon || '').trim().toLowerCase();
+      const category = String(m.category || 'utility').trim().toLowerCase();
+      const cacheKey = `${iconKey}|${category}`;
+      if (pluginCoverCache[cacheKey]) return pluginCoverCache[cacheKey];
+      let grad = PLUGIN_ICON_GRADIENTS[iconKey];
+      if (!grad) {
+        if (category === 'audio') grad = ['#0ea5e9', '#3456be'];
+        else if (category === 'account') grad = ['#3456be', '#6366f1'];
+        else if (category === 'lyrics') grad = ['#8b5cf6', '#ec4899'];
+        else grad = ['#10b981', '#0d9488'];
+      }
+      const path = PLUGIN_ICON_PATHS[iconKey] || PLUGIN_ICON_PATHS.puzzle;
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">' +
+        `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${grad[0]}"/><stop offset="1" stop-color="${grad[1]}"/></linearGradient></defs>` +
+        '<rect width="96" height="96" rx="24" fill="url(#g)"/>' +
+        `<g transform="translate(24 24) scale(2)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</g>` +
+        '</svg>';
+      const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      pluginCoverCache[cacheKey] = uri;
+      return uri;
+    }
 
     const OFFICIAL_DESKTOP_URL = 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-desktop-registry.json';
     const OFFICIAL_MOBILE_URL = 'https://raw.githubusercontent.com/HaydenXue/melune-plugins/main/melune-registry.json';
@@ -635,6 +698,9 @@ module.exports = defineMelunePlugin({
           tagline: String(p.tagline || m.tagline || ''),
           description: String(p.description || m.description || ''),
           author: String(p.author || m.author || ''),
+          icon: String(p.icon || m.icon || ''),
+          iconUrl: String(p.iconUrl || m.iconUrl || p.coverUrl || m.coverUrl || ''),
+          category: String(p.category || m.category || ''),
         });
       }
       return out;
@@ -836,7 +902,7 @@ module.exports = defineMelunePlugin({
             .map((u) => u.local.name || u.manifest.name || u.local.id)
             .join('、');
           const more = updatable.length > 3 ? ` 等 ${updatable.length} 款` : '';
-          ctx.ui.toast(`发现插件更新：${names}${more}，可在「更新器」一键更新`, 3600);
+          ctx.ui.toast(`发现插件更新：${names}${more}，可在「插件更新」一键更新`, 3600);
         }
       } else if (lastNotifiedSig) {
         lastNotifiedSig = '';
@@ -1015,7 +1081,7 @@ module.exports = defineMelunePlugin({
 
           await maybeNotify();
         } catch (err) {
-          ctx.log('warn', `更新器巡检异常：${String(err && err.message ? err.message : err)}`);
+          ctx.log('warn', `插件更新巡检异常：${String(err && err.message ? err.message : err)}`);
         } finally {
           busy = false;
           refreshPromise = null;
@@ -1668,7 +1734,8 @@ module.exports = defineMelunePlugin({
         title: `${name} · 更新日志`,
         subtitle: subParts.join(' · ') || '更新日志',
         tone: 'accent',
-        backAction: { label: '返回更新器', action: 'closeChangelog' },
+        coverUrl: pluginCover(remote && (remote.icon || remote.iconUrl || remote.coverUrl) ? remote : (local || remote || {})),
+        backAction: { label: '返回插件更新', action: 'closeChangelog' },
       };
       if (remote) header.badge = upItem ? '可更新' : '已是最新';
       const blocks = [header];
@@ -1797,7 +1864,8 @@ module.exports = defineMelunePlugin({
       }
       const hero = {
         type: 'hero-banner',
-        title: '更新器',
+        title: '插件更新',
+        avatarUrl: pluginCover({ icon: 'tool', category: 'utility' }),
         subtitle: canList
           ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? `已开启（每 ${describeInterval(autoIntervalMin)}）` : '未开启'}${autoSilent ? ' · 静默更新已开启' : ''}`
           : `${allSources().length} 个插件源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
@@ -2017,6 +2085,7 @@ module.exports = defineMelunePlugin({
                 const item = {
                   id: `log-${p.id}`,
                   title: p.name || p.id,
+                  coverUrl: pluginCover(entry ? entry.manifest : p),
                   subtitle,
                   action: 'viewChangelog',
                   actionLabel: '查看日志',
@@ -2052,6 +2121,7 @@ module.exports = defineMelunePlugin({
                 return {
                   id: `miss-${u.manifest.id}`,
                   title: name,
+                  coverUrl: pluginCover(u.manifest),
                   subtitle: `v${u.manifest.version} · ${u.registryName}`,
                   badge: '未安装',
                   badgeTone: 'muted',
@@ -2149,7 +2219,7 @@ module.exports = defineMelunePlugin({
           return;
         }
       } catch (err) {
-        ctx.log('warn', `更新器动作 ${action} 失败：${String(err && err.message ? err.message : err)}`);
+        ctx.log('warn', `插件更新动作 ${action} 失败：${String(err && err.message ? err.message : err)}`);
         ctx.ui.toast(`操作失败：${String(err && err.message ? err.message : err) || '未知错误'}`);
       }
     }

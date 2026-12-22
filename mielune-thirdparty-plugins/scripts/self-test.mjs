@@ -27,7 +27,7 @@ function makeCtx() {
   const registryByUrl = {};
   const installedCalls = { install: [], all: 0 };
   const installedMock = [
-    { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', enabled: true, registryUrl: '', updatedAt: 0 },
+    { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', enabled: true, registryUrl: '', updatedAt: 0, icon: 'layout-grid', category: 'audio' },
     { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', enabled: true, registryUrl: '', updatedAt: 0 },
     { id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', enabled: true, registryUrl: '', updatedAt: 0 },
   ];
@@ -69,16 +69,20 @@ function makeCtx() {
         const pg = Number(page) || 1;
         const songs = [];
         for (let i = 0; i < 30; i += 1) {
+          const title = i === 0 ? `${q}-伴奏版` : i === 2 ? `${q}-DJ版` : `${q}-测试曲-${pg}-${i}`;
           songs.push({
             id: `${q}-${pg}-${i}`,
             hash: `h-${q}-${pg}-${i}`,
-            title: `${q}-测试曲-${pg}-${i}`,
-            artist: `测试歌手${i}`,
+            title,
+            artist: q,
             album: '测试专辑',
-            duration: 200 + i,
+            duration: i === 3 ? 35 : 200 + i,
+            isGray: i === 1,
             coverUrl: '',
           });
         }
+        // 无关搜索结果（不应进入队列）
+        songs.push({ id: `junk-${q}-${pg}`, hash: `junk-${q}-${pg}`, title: '完全无关歌曲', artist: '无关歌手', album: '无关专辑', duration: 210, coverUrl: '' });
         return { songs };
       },
       listUserPlaylists: async () => [],
@@ -222,6 +226,14 @@ async function main() {
       await panel.onAction('playGenre', { id: 'guofeng' });
       assert.ok(played.length > 0, '曲风电台：曲目已送入播放队列');
       assert.strictEqual(played[0].length, 120, '曲风电台 1.1.2：熟悉模式下首次队列满 120 首');
+      // v1.1.5：严格过滤伴奏 / 消音 / 铃声 / DJ 改版 / 灰歌 / 异常时长 / 无关结果
+      const allQueued = played.flat();
+      assert.ok(!allQueued.some((s) => /(伴奏|消音|铃声|片段|翻唱|DJ版|串烧)/i.test(String(s.title || ''))), '曲风电台 1.1.5：队列不含伴奏 / 消音 / 铃声 / 翻唱 / DJ 改版 / 串烧');
+      assert.ok(!allQueued.some((s) => s.isGray === true), '曲风电台 1.1.5：队列过滤灰歌');
+      assert.ok(!allQueued.some((s) => Number(s.duration || 0) < 60), '曲风电台 1.1.5：队列过滤异常短时长');
+      assert.ok(!allQueued.some((s) => String(s.artist || '') === '无关歌手'), '曲风电台 1.1.5：严格匹配歌手 / 主题，不混入无关搜索结果');
+      assert.ok(queries.some((q) => q === '周杰伦'), '曲风电台 1.1.5：国风频道使用精选歌手池（周杰伦）检索');
+      assert.ok(code.includes('queryMatchesSong') && code.includes('isBadQualitySong') && code.includes('interleaveBuckets'), '曲风电台 1.1.5：严格匹配 / 质量过滤 / 歌手桶交错逻辑在位');
       // v1.1.2：播放中切换模式必须立刻按新模式重建队列并换歌
       const firstHashesBeforeSwitch = played[0].map((s) => s.hash);
       await panel.onAction('switchMode', { value: 'fresh' });
@@ -240,7 +252,7 @@ async function main() {
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
-      assert.ok(queries.some((q) => ['国风', '古风', '中国风'].includes(q)), '曲风电台：按频道关键词轮换检索');
+      assert.ok(queries.some((q) => ['周杰伦', '许嵩', '音阙诗听'].includes(q)), '曲风电台 1.1.5：按频道精选歌手池轮换检索');
       // 选中频道写入本机存储，跨重启记住
       assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
       // 选中态：底色整格铺满（22×22 实心块），取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸
@@ -303,7 +315,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.1.4', '曲风电台：版本号 1.1.4');
+      assert.strictEqual(manifest.version, '1.1.5', '曲风电台：版本号 1.1.5');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
@@ -501,8 +513,8 @@ async function main() {
 
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
-      assert.strictEqual(manifest.name, '更新器', '更新器 1.0.8：插件显示名为「更新器」');
-      assert.strictEqual(manifest.version, '1.0.8', '更新器 1.0.8：版本号 1.0.8');
+      assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.9：插件显示名为四字「插件更新」');
+      assert.strictEqual(manifest.version, '1.0.9', '插件更新 1.0.9：版本号 1.0.9');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -859,7 +871,7 @@ async function main() {
           assert.ok(aCalls.requested.includes(OFFICIAL_MOBILE_URL), '更新器 1.0.8：手机端自动巡检官方手机源 melune-registry.json');
           assert.ok(!aCalls.requested.includes(OFFICIAL_URL), '更新器 1.0.8：手机端不请求 PC 桌面官方源');
           const aHero = aView.sections[0].blocks[0];
-          assert.strictEqual(aHero.title, '更新器', '更新器 1.0.8：面板主标题改为「更新器」');
+          assert.strictEqual(aHero.title, '插件更新', '插件更新 1.0.9：面板主标题为四字「插件更新」');
           const aBlocks = aView.sections.flatMap((s) => s.blocks);
           assert.ok(aBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '接入通道' && i.value === '手机插件中心直连')), '更新器 1.0.8：手机端识别到手机插件中心直连通道');
           assert.ok(aBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '已装插件' && i.value === '2 款')), '更新器 1.0.8：手机端读到本机已装 2 款插件');
@@ -1120,6 +1132,10 @@ async function main() {
         const tHeader = tBlocks.find((b) => b.type === 'compact-header');
         assert.ok(tHeader && tHeader.title.includes('曲风电台') && tHeader.title.includes('更新日志'), '更新器 1.0.5：点「查看日志」进入插件更新日志详情页');
         assert.ok(tHeader && tHeader.backAction && tHeader.backAction.action === 'closeChangelog', '更新器 1.0.5：详情页头部带「返回」按钮');
+        // v1.0.9：详情页头部读取并显示对应已装插件的真实图标（按 icon + category 生成同款渐变图标）
+        assert.ok(tHeader && /^data:image\/svg\+xml/.test(String(tHeader.coverUrl || '')), '插件更新 1.0.9：日志详情页头部携带对应插件图标 coverUrl');
+        assert.ok(tHeader && decodeURIComponent(tHeader.coverUrl).includes('#6366f1') && decodeURIComponent(tHeader.coverUrl).includes('#ec4899'), '插件更新 1.0.9：曲风电台详情页图标按 layout-grid 使用紫粉渐变');
+        assert.ok(logItem.coverUrl && logItem.coverUrl === mergedUp.coverUrl, '插件更新 1.0.9：已装插件列表条目同样显示对应插件图标');
         assert.ok(tHeader && tHeader.subtitle.includes('已装 v1.1.0') && tHeader.subtitle.includes('源端 v1.1.1') && tHeader.subtitle.includes('第三方'), '更新器 1.0.5：详情页头部显示已装 / 源端版本与插件来源');
         const cols = tBlocks.filter((b) => b.type === 'collapsible');
         assert.strictEqual(cols.length, 3, '更新器 1.0.5：只展示该插件的 3 条更新日志记录（不串入其它插件条目）');
@@ -1149,6 +1165,8 @@ async function main() {
         const fbBlocks = tView.sections.flatMap((s) => s.blocks);
         assert.ok(fbBlocks.some((b) => b.type === 'notice' && b.tone === 'warning' && b.title.includes('暂未找到')), '更新器 1.0.5：源端无该插件日志记录时给出兜底提示，不报错');
         assert.ok(fbBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '已装版本' && i.value === 'v1.1.11')), '更新器 1.0.5：无日志兜底页显示当前版本信息');
+        const fbHeader = fbBlocks.find((b) => b.type === 'compact-header');
+        assert.ok(fbHeader && /^data:image\/svg\+xml/.test(String(fbHeader.coverUrl || '')), '插件更新 1.0.9：无日志兜底页头部也显示插件图标');
         assert.ok(!fbBlocks.some((b) => b.type === 'collapsible'), '更新器 1.0.5：无日志兜底页不串入其它插件日志');
         await tPanel.onAction('closeChangelog');
         if (typeof tPlugin.teardown === 'function') await tPlugin.teardown();
@@ -1179,7 +1197,7 @@ async function main() {
         if (typeof t2Plugin.teardown === 'function') await t2Plugin.teardown();
       }
 
-      ok('更新器（跨平台 v1.0.8）：双源巡检分组 · 手机/桌面双端官方源自动切换 · 单更 / 全更走宿主桥接 · 无桥接降级为源巡检与安装链接闭环 · 直连插件中心一键更新 · Capacitor 手机端深链唤起 · 自动检查开关与自定义间隔 · 有更新即提醒 · 自动静默更新 · 多线路镜像容错 · 自定义第三方源 · 已装插件日志与已是最新合并分组');
+      ok('插件更新（跨平台 v1.0.9）：双源巡检分组 · 手机/桌面双端官方源自动切换 · 单更 / 全更走宿主桥接 · 无桥接降级为源巡检与安装链接闭环 · 直连插件中心一键更新 · Capacitor 手机端深链唤起 · 自动检查开关与自定义间隔 · 有更新即提醒 · 自动静默更新 · 多线路镜像容错 · 自定义第三方源 · 已装插件日志与已是最新合并分组');
     }
   }
 

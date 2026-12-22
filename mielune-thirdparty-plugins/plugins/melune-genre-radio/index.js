@@ -95,52 +95,52 @@ const FALLBACK_ICON =
 // 频道表：kw 为轮换关键词（短词命中率高于长串），每轮换一个关键词 + 换一段页码，保证「换一批」真换歌
 const GENRES = [
   // 心情氛围
-  { id: 'chill', label: 'Chill 放松', group: 'mood', kw: ['chill', '放松轻音乐', '慵懒'] },
-  { id: 'emo', label: '深夜 EMO', group: 'mood', kw: ['emo', '深夜伤感', '伤感慢歌'] },
-  { id: 'sleep', label: '助眠模式', group: 'mood', kw: ['助眠', '睡眠纯音乐', '白噪音'] },
-  { id: 'happy', label: '快乐时光', group: 'mood', kw: ['欢快', '快乐歌曲', '元气'] },
-  { id: 'lucky', label: '好运', group: 'mood', kw: ['好运', '喜庆', '吉祥'] },
-  { id: 'healing', label: '治愈', group: 'mood', kw: ['治愈', '温暖', '温柔'] },
-  { id: 'romantic', label: '浪漫情歌', group: 'mood', kw: ['浪漫', '甜蜜情歌', '对唱'] },
-  { id: 'buddha', label: '佛系时间', group: 'mood', kw: ['禅意', '静心', '佛系'] },
-  { id: 'night', label: '夜晚', group: 'mood', kw: ['夜色', '深夜', '安静夜晚'] },
-  { id: 'pub', label: '小酒馆', group: 'mood', kw: ['酒馆', '爵士', '慵懒'] },
-  { id: 'slow08', label: '沉浸 0.8x', group: 'mood', kw: ['慢速', '降速', '抒情慢歌'] },
-  { id: 'heartbreak', label: '失恋必听', group: 'mood', kw: ['失恋', '伤感情歌', '心碎'] },
-  { id: 'tangping', label: '躺平', group: 'mood', kw: ['躺平', '慵懒', '佛系'] },
-  { id: 'mofish', label: '摸鱼', group: 'mood', kw: ['摸鱼', '轻松背景', '轻音乐'] },
+  { id: 'chill', label: 'Chill 放松', group: 'mood', kw: ['放松', '慵懒', '轻音乐'], artists: ["房东的猫", "陈粒", "毛不易", "周深", "王菲", "孙燕姿", "梁静茹", "田馥甄", "李健", "朴树", "蔡健雅", "戴佩妮", "徐佳莹", "郭顶", "告五人", "落日飞车", "椅子乐团", "岑宁儿", "魏如萱", "刘惜君"] },
+  { id: 'emo', label: '深夜 EMO', group: 'mood', kw: ['深夜伤感', '伤感慢歌'], artists: ["周杰伦", "林俊杰", "薛之谦", "李荣浩", "邓紫棋", "毛不易", "陈奕迅", "张杰", "汪苏泷", "许嵩", "徐良", "孙燕姿", "梁静茹", "田馥甄", "徐佳莹", "郁可唯", "张碧晨", "周深", "刘若英"], fit: ["泪", "哭", "伤", "痛", "心碎", "遗憾", "错过", "离开", "分手", "失恋", "孤单", "寂寞", "安静", "夜", "雨", "晚", "别", "以后", "如果", "其实", "不", "没", "最", "慢", "回忆", "昨天", "曾经", "一个人", "孤独", "好久不见", "说好", "可惜", "再见", "远方", "借", "消愁", "悲伤", "难受", "空白", "搁浅", "退后", "道歉", "原谅", "倒带", "晴天", "简单", "爱"] },
+  { id: 'sleep', label: '助眠模式', group: 'mood', kw: ['助眠', '睡眠纯音乐', '白噪音'], artists: ["班得瑞", "久石让", "坂本龙一", "理查德·克莱德曼", "林海", "石进", "羽肿", "岸部真明", "押尾光太郎", "陈致逸", "HOYO-MiX", "雅尼", "恩雅", "神秘园", "宗次郎", "喜多郎"], terms: ["白噪音", "助眠", "睡眠"] },
+  { id: 'happy', label: '快乐时光', group: 'mood', kw: ['欢快', '快乐歌曲', '元气'], artists: ["周杰伦", "孙燕姿", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "大张伟", "凤凰传奇", "五月天", "告五人", "旺福", "徐良", "汪苏泷", "许嵩", "周深", "毛不易", "刘惜君", "张远", "陆虎", "王栎鑫"], fit: ["快乐", "开心", "笑", "阳光", "甜", "爱", "美好", "幸福", "青春", "夏天", "一起", "未来", "希望", "元气", "活力", "欢快", "乐", "喜"] },
+  { id: 'lucky', label: '好运', group: 'mood', kw: ['好运', '喜庆', '吉祥'], artists: ["凤凰传奇", "乌兰图雅", "龚琳娜", "大张伟", "玖月奇迹", "降央卓玛", "阿宝", "王二妮", "扎西顿珠", "祖海", "谭晶", "雷佳", "张也", "刘和刚", "王铮亮", "周深"], terms: ["好运", "喜庆", "吉祥", "恭喜发财", "新年", "拜年"] },
+  { id: 'healing', label: '治愈', group: 'mood', kw: ['治愈', '温暖', '温柔'], artists: ["周深", "毛不易", "房东的猫", "陈粒", "李健", "朴树", "孙燕姿", "梁静茹", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "郭顶", "告五人", "岑宁儿", "魏如萱", "刘惜君", "郁可唯", "张碧晨", "汪苏泷"], fit: ["愈", "暖", "温柔", "光", "爱", "陪", "好", "安", "梦", "风", "海", "星", "远方", "慢慢", "美好", "安静"] },
+  { id: 'romantic', label: '浪漫情歌', group: 'mood', kw: ['浪漫', '甜蜜情歌', '对唱'], artists: ["周杰伦", "林俊杰", "王力宏", "陶喆", "陈奕迅", "张学友", "邓紫棋", "孙燕姿", "梁静茹", "蔡依林", "王心凌", "张韶涵", "田馥甄", "徐佳莹", "郁可唯", "张碧晨", "汪苏泷", "许嵩", "毛不易", "李荣浩"], fit: ["爱", "情", "恋", "甜", "心动", "告白", "喜欢", "吻", "抱", "陪", "永远", "幸福", "蜜", "浪漫", "月亮", "星空"] },
+  { id: 'buddha', label: '佛系时间', group: 'mood', kw: ['禅意', '静心', '古琴'], artists: ["巫娜", "李志辉", "王俊雄", "刘星", "林海", "久石让", "坂本龙一", "班得瑞", "宗次郎", "喜多郎", "萨顶顶", "齐豫", "王菲", "霍尊", "龚琳娜", "陈致逸", "HOYO-MiX", "雅尼"], terms: ["禅意", "静心", "古琴", "心经", "大悲咒"] },
+  { id: 'night', label: '夜晚', group: 'mood', kw: ['夜色', '深夜', '安静夜晚'], artists: ["周杰伦", "林俊杰", "陈奕迅", "薛之谦", "李荣浩", "邓紫棋", "毛不易", "汪苏泷", "许嵩", "李健", "朴树", "陈粒", "房东的猫", "郭顶", "告五人", "岑宁儿", "魏如萱", "田馥甄", "蔡健雅", "徐佳莹"], fit: ["夜", "晚", "月", "星", "静", "梦", "孤单", "想", "念", "风", "雨", "灯", "远方", "睡", "安"] },
+  { id: 'pub', label: '小酒馆', group: 'mood', kw: ['酒馆', '爵士', '慵懒'], artists: ["Norah Jones", "Michael Bublé", "Frank Sinatra", "Louis Armstrong", "Ella Fitzgerald", "Chet Baker", "Billie Holiday", "Diana Krall", "Laufey", "王若琳", "蔡健雅", "陈粒", "李健", "宋冬野", "赵雷", "马頔", "好妹妹", "告五人", "落日飞车", "傻子与白痴"] },
+  { id: 'slow08', label: '沉浸 0.8x', group: 'mood', kw: ['慢速', '降速', '抒情慢歌'], artists: ["周杰伦", "林俊杰", "陈奕迅", "薛之谦", "李荣浩", "邓紫棋", "毛不易", "孙燕姿", "梁静茹", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "郁可唯", "张碧晨", "汪苏泷", "许嵩", "刘惜君", "岑宁儿", "魏如萱"], fit: ["慢", "安静", "抒情", "泪", "伤", "爱", "情", "夜", "想", "念", "回忆", "以后", "如果", "其实"] },
+  { id: 'heartbreak', label: '失恋必听', group: 'mood', kw: ['失恋', '伤感情歌', '心碎'], artists: ["周杰伦", "林俊杰", "薛之谦", "李荣浩", "邓紫棋", "毛不易", "陈奕迅", "张杰", "汪苏泷", "许嵩", "徐良", "孙燕姿", "梁静茹", "田馥甄", "徐佳莹", "郁可唯", "张碧晨", "周深", "刘若英", "蔡健雅"], fit: ["失恋", "分手", "眼泪", "泪", "哭", "伤", "痛", "心碎", "遗憾", "错过", "离开", "别", "以后", "如果", "其实", "不爱", "没", "孤单", "寂寞", "回忆", "昨天", "曾经", "一个人", "孤独", "好久不见", "说好", "可惜", "再见", "原谅", "退后", "搁浅", "倒带"] },
+  { id: 'tangping', label: '躺平', group: 'mood', kw: ['躺平', '慵懒', '佛系'], artists: ["房东的猫", "陈粒", "毛不易", "李健", "朴树", "宋冬野", "赵雷", "马頔", "好妹妹", "告五人", "落日飞车", "椅子乐团", "傻子与白痴", "岑宁儿", "魏如萱", "郭顶", "梁静茹", "刘惜君", "班得瑞", "林海"], fit: ["懒", "慢", "躺", "晒", "风", "云", "海", "阳光", "下午", "咖啡", "猫", "朋友", "旅行", "自由", "平凡", "普通", "生活", "日子", "安静", "轻松"] },
+  { id: 'mofish', label: '摸鱼', group: 'mood', kw: ['摸鱼', '轻松背景', '轻音乐'], artists: ["房东的猫", "陈粒", "毛不易", "李健", "朴树", "宋冬野", "赵雷", "马頔", "好妹妹", "告五人", "落日飞车", "椅子乐团", "傻子与白痴", "岑宁儿", "魏如萱", "郭顶", "班得瑞", "林海", "石进", "羽肿"], fit: ["轻", "慢", "风", "海", "云", "阳光", "下午", "咖啡", "猫", "旅行", "自由", "平凡", "普通", "生活", "日子", "安静", "放松", "轻松", "快乐"] },
   // 生活场景
-  { id: 'fitness', label: '动感健身', group: 'scene', kw: ['健身', '跑步', '动感电子'] },
-  { id: 'shower', label: '洗澡', group: 'scene', kw: ['洗澡', '欢快流行', '洗澡歌'] },
-  { id: 'commute', label: '通勤必听', group: 'scene', kw: ['通勤', '路上', '流行'] },
-  { id: 'cleaning', label: '打扫', group: 'scene', kw: ['打扫', '轻快', '活力'] },
-  { id: 'library', label: '图书馆', group: 'scene', kw: ['学习', '专注', '纯音乐'] },
-  { id: 'gaming', label: '打游戏', group: 'scene', kw: ['游戏', '战歌', '燃曲'] },
-  { id: 'driving', label: '驾车', group: 'scene', kw: ['驾车', '公路', '摇滚'] },
-  { id: 'wakeup', label: '起床', group: 'scene', kw: ['清晨', '起床', '活力'] },
-  { id: 'travel', label: '旅行', group: 'scene', kw: ['旅行', '风景', '轻快'] },
-  { id: 'seaside', label: '海边', group: 'scene', kw: ['海边', '夏日', '清新'] },
-  { id: 'rainy', label: '雨天', group: 'scene', kw: ['雨天', '下雨', '忧郁'] },
-  { id: 'kids', label: '儿歌', group: 'scene', kw: ['儿歌', '童谣', '亲子'] },
-  { id: 'ktv', label: 'KTV 必点', group: 'scene', kw: ['KTV', '必点', '经典'] },
-  { id: 'oldies', label: '怀旧老歌', group: 'scene', kw: ['怀旧', '经典老歌', '金曲'] },
+  { id: 'fitness', label: '动感健身', group: 'scene', kw: ['健身', '跑步', '动感'], artists: ["周杰伦", "林俊杰", "邓紫棋", "蔡依林", "王心凌", "张韶涵", "潘玮柏", "五月天", "八三夭", "告五人", "大张伟", "凤凰传奇", "汪苏泷", "许嵩", "徐良", "张杰", "周深", "队长", "颜人中"] },
+  { id: 'shower', label: '洗澡', group: 'scene', kw: ['洗澡', '欢快流行'], artists: ["周杰伦", "孙燕姿", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "大张伟", "凤凰传奇", "五月天", "告五人", "旺福", "徐良", "汪苏泷", "许嵩", "周深", "毛不易", "刘惜君", "张远", "陆虎", "王栎鑫"], fit: ["爱", "快乐", "开心", "笑", "甜", "阳光", "夏天", "一起", "喜欢", "告白", "青春", "未来", "希望", "元气", "活力", "欢快", "乐"] },
+  { id: 'commute', label: '通勤必听', group: 'scene', kw: ['通勤', '路上', '流行'], artists: ["周杰伦", "林俊杰", "陈奕迅", "薛之谦", "李荣浩", "邓紫棋", "孙燕姿", "梁静茹", "蔡依林", "王心凌", "张韶涵", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "毛不易", "汪苏泷", "许嵩", "五月天", "告五人"] },
+  { id: 'cleaning', label: '打扫', group: 'scene', kw: ['打扫', '轻快', '活力'], artists: ["周杰伦", "孙燕姿", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "大张伟", "凤凰传奇", "五月天", "告五人", "旺福", "徐良", "汪苏泷", "许嵩", "周深", "毛不易", "刘惜君", "张远", "陆虎", "王栎鑫"], fit: ["快乐", "开心", "笑", "阳光", "夏天", "一起", "元气", "活力", "欢快", "轻快", "乐", "爱"] },
+  { id: 'library', label: '图书馆', group: 'scene', kw: ['学习', '专注', '纯音乐'], artists: ["班得瑞", "久石让", "坂本龙一", "理查德·克莱德曼", "林海", "石进", "羽肿", "岸部真明", "押尾光太郎", "陈致逸", "HOYO-MiX", "莫扎特", "巴赫", "肖邦", "德彪西", "舒伯特", "雅尼", "恩雅", "神秘园", "宗次郎"] },
+  { id: 'gaming', label: '打游戏', group: 'scene', kw: ['游戏', '战歌', '燃曲'], artists: ["周杰伦", "林俊杰", "邓紫棋", "五月天", "八三夭", "告五人", "汪苏泷", "许嵩", "张杰", "潘玮柏", "王力宏", "陶喆", "蔡依林", "王心凌", "张韶涵", "大张伟", "凤凰传奇", "队长", "颜人中"] },
+  { id: 'driving', label: '驾车', group: 'scene', kw: ['驾车', '公路', '摇滚'], artists: ["周杰伦", "林俊杰", "陈奕迅", "张学友", "王力宏", "陶喆", "五月天", "八三夭", "许巍", "汪峰", "朴树", "李健", "赵雷", "宋冬野", "告五人", "痛仰", "新裤子", "逃跑计划", "万能青年旅店", "凤凰传奇"] },
+  { id: 'wakeup', label: '起床', group: 'scene', kw: ['清晨', '起床', '活力'], artists: ["周杰伦", "孙燕姿", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "大张伟", "凤凰传奇", "五月天", "告五人", "旺福", "徐良", "汪苏泷", "许嵩", "周深", "毛不易", "刘惜君", "张远", "陆虎", "王栎鑫"], fit: ["清晨", "早", "阳光", "醒", "快乐", "开心", "笑", "元气", "活力", "未来", "希望", "青春", "夏天", "一起", "向前", "飞"] },
+  { id: 'travel', label: '旅行', group: 'scene', kw: ['旅行', '风景', '轻快'], artists: ["许巍", "汪峰", "朴树", "李健", "赵雷", "宋冬野", "马頔", "好妹妹", "房东的猫", "陈粒", "告五人", "五月天", "逃跑计划", "痛仰", "新裤子", "万能青年旅店", "周杰伦", "孙燕姿", "梁静茹", "田馥甄"], fit: ["旅行", "远方", "路", "海", "山", "风", "自由", "出发", "走", "天空", "云", "阳光", "世界", "风景", "流浪"] },
+  { id: 'seaside', label: '海边', group: 'scene', kw: ['海边', '夏日', '清新'], artists: ["周杰伦", "孙燕姿", "梁静茹", "田馥甄", "徐佳莹", "陈粒", "房东的猫", "告五人", "落日飞车", "椅子乐团", "傻子与白痴", "郭顶", "岑宁儿", "魏如萱", "夏日入侵企画", "棱镜", "橘子海", "新裤子", "五月天"], fit: ["海", "夏", "浪", "风", "蓝", "阳光", "沙滩", "潮", "岛", "晴", "浪花", "海边"] },
+  { id: 'rainy', label: '雨天', group: 'scene', kw: ['雨天', '下雨', '忧郁'], artists: ["周杰伦", "林俊杰", "陈奕迅", "薛之谦", "李荣浩", "邓紫棋", "毛不易", "孙燕姿", "梁静茹", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "郁可唯", "张碧晨", "汪苏泷", "许嵩", "刘惜君", "陈粒", "房东的猫"], fit: ["雨", "夜", "窗", "潮湿", "泪", "想", "念", "安静", "慢", "孤单", "寂寞", "回忆", "风", "等"] },
+  { id: 'kids', label: '儿歌', group: 'scene', kw: ['儿歌', '童谣', '亲子'], artists: ["宝宝巴士", "贝乐虎", "儿歌多多", "兔小贝", "碰碰狐", "巴塔木儿歌", "巧虎", "洪恩儿歌", "小伴龙", "智慧树", "鞠萍", "董浩", "月亮姐姐", "红果果", "绿泡泡", "金龟子", "小鹿姐姐"], terms: ["儿歌", "童谣", "亲子"] },
+  { id: 'ktv', label: 'KTV 必点', group: 'scene', kw: ['KTV', '必点', '经典'], artists: ["周杰伦", "林俊杰", "陈奕迅", "张学友", "王力宏", "陶喆", "邓紫棋", "孙燕姿", "梁静茹", "蔡依林", "王心凌", "张韶涵", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "毛不易", "汪苏泷", "许嵩", "凤凰传奇"] },
+  { id: 'oldies', label: '怀旧老歌', group: 'scene', kw: ['怀旧', '经典老歌', '金曲'], artists: ["邓丽君", "张学友", "刘德华", "王菲", "张国荣", "梅艳芳", "谭咏麟", "陈百强", "Beyond", "罗大佑", "李宗盛", "周华健", "任贤齐", "张信哲", "张雨生", "林忆莲", "孟庭苇", "齐秦", "王杰", "草蜢"] },
   // 曲风语言
-  { id: 'dj', label: 'DJ 模式', group: 'style', kw: ['DJ', '劲爆', '舞曲'] },
-  { id: 'douyin', label: '抖音漫游', group: 'style', kw: ['抖音', '热门', '爆款'] },
-  { id: 'edm', label: '电音', group: 'style', kw: ['电音', 'EDM', '电子'] },
-  { id: 'guofeng', label: '国风', group: 'style', kw: ['国风', '古风', '中国风'] },
-  { id: 'cantonese', label: '粤语', group: 'style', kw: ['粤语', '港乐', '粤语经典'] },
-  { id: 'western', label: '欧美', group: 'style', kw: ['欧美', '英文歌', '英文流行'] },
-  { id: 'rap', label: '说唱', group: 'style', kw: ['说唱', 'Rap', '嘻哈'] },
-  { id: 'lightmusic', label: '轻音乐', group: 'style', kw: ['轻音乐', '钢琴', '纯音乐'] },
-  { id: 'rock', label: '摇滚', group: 'style', kw: ['摇滚', 'Rock', '乐队'] },
-  { id: 'rnb', label: 'R&B', group: 'style', kw: ['R&B', '节奏布鲁斯', '慢板'] },
-  { id: 'folk', label: '民谣', group: 'style', kw: ['民谣', '吉他', '校园'] },
-  { id: 'sweetvoice', label: '甜美女声', group: 'style', kw: ['甜美女声', '女声', '温柔女声'] },
-  { id: 'kpop', label: 'K-pop', group: 'style', kw: ['KPOP', '韩语', '韩流'] },
-  { id: 'japanese', label: '日语', group: 'style', kw: ['日语', 'J-Pop', '动漫'] },
-  { id: 'country', label: '乡村', group: 'style', kw: ['乡村', 'Country', '民谣'] },
-  { id: 'classical', label: '古典', group: 'style', kw: ['古典', '交响', '名曲'] },
+  { id: 'dj', label: 'DJ 模式', group: 'style', kw: ['DJ', '劲爆', '舞曲'], artists: ["凤凰传奇", "大张伟", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "潘玮柏", "周杰伦", "林俊杰", "五月天", "八三夭", "告五人", "汪苏泷", "许嵩", "徐良", "队长", "颜人中", "Alan Walker", "Avicii", "Marshmello", "The Chainsmokers", "David Guetta", "Calvin Harris", "Tiësto", "Martin Garrix", "Zedd", "Kygo", "DJ Snake", "Robin Schulz", "Imanbek"], allowRemix: true },
+  { id: 'douyin', label: '抖音漫游', group: 'style', kw: ['抖音', '热门', '爆款'], artists: ["邓紫棋", "周杰伦", "林俊杰", "薛之谦", "队长", "颜人中", "程响", "王靖雯", "海来阿木", "房东的猫", "告五人", "张远", "陆虎", "苏醒", "王栎鑫", "毛不易", "周深", "单依纯", "希林娜依高", "王心凌", "张韶涵", "徐良", "汪苏泷", "许嵩", "蓝心羽", "阿YueYue", "叶炫清", "买辣椒也用券", "任然", "庄心妍", "半吨兄弟", "刘宇宁"] },
+  { id: 'edm', label: '电音', group: 'style', kw: ['电音', 'EDM', '电子'], artists: ["Alan Walker", "Avicii", "Marshmello", "The Chainsmokers", "David Guetta", "Calvin Harris", "Tiësto", "Martin Garrix", "Zedd", "Kygo", "DJ Snake", "Robin Schulz", "Imanbek", "Illenium", "Gryffin", "ODESZA", "Flume", "Madeon", "Porter Robinson", "San Holo", "Seven Lions", "Armin van Buuren", "Hardwell", "Afrojack", "Steve Aoki", "Lost Frequencies", "徐梦圆"], allowRemix: true },
+  { id: 'guofeng', label: '国风', group: 'style', kw: ['国风', '古风', '中国风'], artists: ["周杰伦", "许嵩", "音阙诗听", "等什么君", "邓寓君", "李玉刚", "凤凰传奇", "银临", "河图", "花粥", "陈粒", "霍尊", "周深", "张靓颖", "谭维维", "萨顶顶", "董贞", "刘珂矣", "半阳", "小曲儿", "排骨教主", "玄觞", "萧忆情", "叶洛洛"] },
+  { id: 'cantonese', label: '粤语', group: 'style', kw: ['粤语', '港乐', '粤语经典'], artists: ["陈奕迅", "张学友", "Beyond", "刘德华", "李克勤", "容祖儿", "杨千嬅", "Twins", "谢霆锋", "王菲", "张国荣", "梅艳芳", "谭咏麟", "林峯", "卫兰", "郑秀文", "古巨基", "侧田", "周柏豪", "Dear Jane", "陈柏宇", "洪嘉豪", "林奕匡", "吴业坤", "许廷铿"] },
+  { id: 'western', label: '欧美', group: 'style', kw: ['欧美', '英文歌', '英文流行'], artists: ["Taylor Swift", "Ed Sheeran", "Adele", "Bruno Mars", "Justin Bieber", "Coldplay", "Maroon 5", "Billie Eilish", "The Weeknd", "Ariana Grande", "Selena Gomez", "Rihanna", "Lady Gaga", "Katy Perry", "One Direction", "Charlie Puth", "Shawn Mendes", "Dua Lipa", "Post Malone", "Olivia Rodrigo", "Harry Styles", "Sam Smith", "Miley Cyrus", "Demi Lovato", "Imagine Dragons", "OneRepublic", "Avril Lavigne", "Beyoncé"] },
+  { id: 'rap', label: '说唱', group: 'style', kw: ['说唱', 'Rap', '嘻哈'], artists: ["周杰伦", "潘玮柏", "王力宏", "陶喆", "GAI周延", "宝石Gem", "艾热", "那吾克热", "满舒克", "Tizzy T", "法老", "杨和苏", "早安", "功夫胖", "派克特", "艾福杰尼", "黄旭", "热狗", "顽童MJ116", "蛋堡", "王以太", "刘聪", "马思唯", "KnowKnow", "Higher Brothers", "谢帝", "弹壳", "姜云升", "沙一汀", "Capper", "Eminem", "Dr. Dre", "Snoop Dogg", "2Pac", "The Notorious B.I.G.", "Jay-Z", "Kendrick Lamar", "Drake", "J. Cole", "Travis Scott", "Lil Nas X", "Nicki Minaj"] },
+  { id: 'lightmusic', label: '轻音乐', group: 'style', kw: ['轻音乐', '钢琴', '纯音乐'], artists: ["久石让", "坂本龙一", "班得瑞", "雅尼", "理查德·克莱德曼", "林海", "石进", "陈致逸", "HOYO-MiX", "羽肿", "三亩地", "岸部真明", "押尾光太郎", "宗次郎", "喜多郎", "神秘园", "恩雅", "乔治·温斯顿", "凯文·科恩", "马克西姆"] },
+  { id: 'rock', label: '摇滚', group: 'style', kw: ['摇滚', 'Rock', '乐队'], artists: ["五月天", "八三夭", "告五人", "痛仰", "新裤子", "逃跑计划", "万能青年旅店", "许巍", "汪峰", "朴树", "郑钧", "唐朝", "黑豹", "窦唯", "崔健", "谢天笑", "二手玫瑰", "刺猬", "霓虹花园", "康姆士", "Linkin Park", "Green Day", "Nirvana", "Queen", "Guns N' Roses", "Bon Jovi", "AC/DC", "Foo Fighters", "Red Hot Chili Peppers", "Radiohead", "Coldplay", "Imagine Dragons", "OneRepublic"] },
+  { id: 'rnb', label: 'R&B', group: 'style', kw: ['R&B', '节奏布鲁斯', '慢板'], artists: ["陶喆", "王力宏", "周杰伦", "林俊杰", "陈奕迅", "方大同", "曹格", "李玖哲", "萧敬腾", "林宥嘉", "邓紫棋", "蔡健雅", "徐佳莹", "袁娅维", "张碧晨", "单依纯", "余佳运", "颜人中", "队长", "Usher", "Chris Brown", "The Weeknd", "Frank Ocean", "SZA", "H.E.R.", "Daniel Caesar", "Giveon", "Bruno Mars", "Ne-Yo", "Craig David", "Beyoncé", "Alicia Keys", "John Legend", "Miguel", "Jhené Aiko", "Kehlani", "Brent Faiyaz", "Steve Lacy"] },
+  { id: 'folk', label: '民谣', group: 'style', kw: ['民谣', '吉他', '校园'], artists: ["李健", "朴树", "赵雷", "宋冬野", "马頔", "好妹妹", "房东的猫", "陈粒", "郭顶", "许巍", "汪峰", "老狼", "高晓松", "叶蓓", "水木年华", "小娟&山谷里的居民", "丢火车", "麻园诗人", "五条人", "万能青年旅店", "痛仰", "周深", "毛不易"] },
+  { id: 'sweetvoice', label: '甜美女声', group: 'style', kw: ['甜美女声', '女声', '温柔女声'], artists: ["王心凌", "张韶涵", "孙燕姿", "梁静茹", "田馥甄", "蔡依林", "邓紫棋", "徐佳莹", "郁可唯", "张碧晨", "周深", "单依纯", "希林娜依高", "刘惜君", "金莎", "张含韵", "杨丞琳", "郭静", "卓文萱", "陈绮贞", "戴佩妮", "蔡健雅"] },
+  { id: 'kpop', label: 'K-pop', group: 'style', kw: ['KPOP', '韩语', '韩流'], artists: ["BLACKPINK", "BTS", "TWICE", "EXO", "SEVENTEEN", "Stray Kids", "aespa", "IVE", "NewJeans", "LE SSERAFIM", "ITZY", "(G)I-DLE", "Red Velvet", "MAMAMOO", "IU", "Taeyeon", "Zico", "PSY", "BIGBANG", "2NE1", "Girls' Generation", "SHINee", "NCT", "ENHYPEN", "TOMORROW X TOGETHER", "ATEEZ", "Jung Kook", "Jimin", "Jisoo", "Lisa", "Rosé", "Jennie"] },
+  { id: 'japanese', label: '日语', group: 'style', kw: ['日语', 'J-Pop', '动漫'], artists: ["米津玄师", "YOASOBI", "RADWIMPS", "宇多田光", "仓木麻衣", "坂井泉水", "ZARD", "久石让", "坂本龙一", "星野源", "菅田将晖", "あいみょん", "Official髭男dism", "King Gnu", "ヨルシカ", "椎名林檎", "东京事变", "中岛美嘉", "滨崎步", "安室奈美惠", "岚", "乃木坂46", "花泽香菜", "水树奈奈", "LiSA", "Aimer", "泽野弘之", "和田光司", "高桥洋子", "美依礼芽"] },
+  { id: 'country', label: '乡村', group: 'style', kw: ['乡村', 'Country', '民谣'], artists: ["Luke Combs", "Morgan Wallen", "Chris Stapleton", "Blake Shelton", "Thomas Rhett", "Florida Georgia Line", "Tim McGraw", "Faith Hill", "Shania Twain", "Carrie Underwood", "Miranda Lambert", "Kacey Musgraves", "Dolly Parton", "Johnny Cash", "Willie Nelson", "Kenny Rogers", "Taylor Swift", "Keith Urban", "Brad Paisley", "Jason Aldean", "Old Dominion", "Zac Brown Band", "Lady A", "Little Big Town", "The Chicks", "John Denver", "Eagles", "Creedence Clearwater Revival"] },
+  { id: 'classical', label: '古典', group: 'style', kw: ['古典', '交响', '名曲'], artists: ["贝多芬", "莫扎特", "肖邦", "柴可夫斯基", "巴赫", "德彪西", "舒伯特", "勃拉姆斯", "李斯特", "瓦格纳", "威尔第", "帕格尼尼", "久石让", "坂本龙一", "理查德·克莱德曼", "郎朗", "李云迪", "马友友", "维也纳爱乐", "柏林爱乐", "伦敦爱乐", "皇家爱乐", "德累斯顿交响", "古斯塔夫·马勒", "拉赫玛尼诺夫", "德沃夏克", "西贝柳斯", "门德尔松", "舒曼", "维瓦尔第"] },
 ];
 
 const STORAGE_KEY = 'lastGenre';
@@ -155,17 +155,17 @@ const MODE_META = {
   default: {
     label: '默认',
     desc: '热门流行与新歌均衡搭配',
-    tip: '已切换默认模式：热门流行与新歌均衡搭配',
+    tip: '已切换默认模式：精选歌手热门曲均衡穿插',
   },
   familiar: {
     label: '熟悉',
     desc: '热门熟知曲目为主，少放冷门',
-    tip: '已切换熟悉模式：热门熟知曲目为主，少放冷门',
+    tip: '已切换熟悉模式：精选歌手最热曲目为主',
   },
   fresh: {
     label: '新鲜',
     desc: '优先冷门新曲与陌生发现',
-    tip: '已切换新鲜模式：优先冷门新曲与陌生发现',
+    tip: '已切换新鲜模式：精选歌手较冷门曲目优先',
   },
 };
 
@@ -623,27 +623,43 @@ module.exports = defineMelunePlugin({
       return list.map(normalizeSong).filter(Boolean);
     }
 
-    // 每日推荐里命中该频道关键词的曲目当作「新鲜层」：比纯关键词搜索更贴近“最近在火的歌”
-    async function fetchDailyHits(genre) {
-      if (!ctx.kugou || typeof ctx.kugou.callRoute !== 'function') return [];
-      let list = [];
-      try {
-        const res = await ctx.kugou.callRoute('/everyday/recommend', {});
-        const data = (res && res.body && res.body.data) || {};
-        list = Array.isArray(data.song_list) ? data.song_list : Array.isArray(data.list) ? data.list : [];
-      } catch (err) {
-        return [];
+    function normalizeMatchText(v) {
+      return String(v || '')
+        .toLowerCase()
+        .replace(/[\s·•・.,，。!！?？'’"“”()（）\[\]【】\-_/／&＆+＋]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    const BAD_TITLE_RE = /(伴奏|消音|卡拉ok|铃声|片段|试听版|抢先听|抢先版|电台版|播客|有声书|有声剧|广播剧|串烧|连播|翻唱|山寨|盗版|demo|剪辑版|女声版|男声版|烟嗓版|撕心裂肺|车载|慢摇|教学|讲解|鉴赏|音乐课)/i;
+    const REMIX_RE = /(dj版|dj remix|remix|舞曲版|夜店版|电音版)/i;
+
+    // 严格匹配：歌手查询必须命中歌手字段；主题/场景词查询必须命中歌名或专辑，杜绝搜索结果的无关条目
+    function queryMatchesSong(song, query, kind) {
+      const q = normalizeMatchText(query);
+      if (!q) return false;
+      if (kind === 'artist') {
+        const artist = normalizeMatchText(song.artist);
+        if (!artist) return false;
+        if (artist.includes(q)) return true;
+        // 处理「GAI周延」这类中英混排歌手名，避免只匹配到其中一半
+        const compactQ = q.replace(/\s+/g, '');
+        const compactA = artist.replace(/\s+/g, '');
+        return compactA.includes(compactQ);
       }
-      if (!list.length) return [];
-      const tokens = tokensOf(genre);
-      const hits = [];
-      list.forEach((raw) => {
-        const song = normalizeSong(raw);
-        if (!song) return;
-        const text = songText(song);
-        if (tokens.some((t) => t && text.includes(t))) hits.push(song);
-      });
-      return hits;
+      const hay = normalizeMatchText(`${song.title || ''} ${song.artist || ''} ${song.album || ''}`);
+      return hay.includes(q);
+    }
+
+    function isBadQualitySong(song, genre) {
+      const text = `${song.title || ''} ${song.album || ''}`.toLowerCase();
+      if (song.isGray) return true;
+      if (BAD_TITLE_RE.test(text)) return true;
+      if (!genre.allowRemix && REMIX_RE.test(text)) return true;
+      const dur = Number(song.duration || 0);
+      const maxDur = genre.id === 'classical' || genre.id === 'lightmusic' ? 1200 : 600;
+      if (dur && (dur < 60 || dur > maxDur)) return true;
+      return false;
     }
 
     function rotate(list, start) {
@@ -654,42 +670,38 @@ module.exports = defineMelunePlugin({
       return arr.slice(s).concat(arr.slice(0, s));
     }
 
-    // 三档模式的页序：决定取「热门熟知」还是「深页新发现」，是模式换歌的核心
-    function modePageOrder(mode, round) {
-      const n = Math.max(1, Number(round) || 1);
-      if (mode === 'familiar') {
-        // 熟悉：热页 1-6 优先（按轮次小范围轮换），之后才向 7-16 页扩展
-        const lead = [1, 2, 3, 4, 5, 6];
-        return rotate(lead, (n - 1) % 3).concat([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-      }
-      if (mode === 'fresh') {
-        // 新鲜：深页 16→12 优先，再往前退，尽量避开前排熟歌
-        const deep = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
-        return rotate(deep.slice(0, 5), (n - 1) % 5).concat(deep.slice(5));
-      }
-      // 默认：热页与深页交错，热门流行与新歌均衡
-      const mix = [1, 12, 2, 14, 3, 10, 4, 16, 5, 8, 6, 13, 7, 11, 9, 15];
-      return rotate(mix.slice(0, 6), (n - 1) % 3).concat(mix.slice(6));
+    // 三档模式：熟悉只取搜索第 1 页（最热最熟知）；默认取 1-3 页按热度穿插；新鲜从第 2-3 页起（同歌手较冷门但仍在精选池内）
+    function modePageOrder(mode) {
+      if (mode === 'familiar') return [1];
+      if (mode === 'fresh') return [2, 3, 1];
+      return [1, 2, 3];
     }
 
-    function genreKeywords(genre) {
-      const out = [];
-      const push = (v) => {
-        const s = String(v || '').trim();
-        if (!s) return;
-        const low = s.toLowerCase();
-        if (out.some((x) => x.toLowerCase() === low)) return;
-        out.push(s);
-      };
-      (genre.kw || []).forEach(push);
-      push(genre.label);
-      // 去掉英文前缀的中文短词（如「Chill 放松」→「放松」）补作兜底关键词，提升冷门频道候选量
-      (genre.kw || []).forEach((raw) => {
-        const s = String(raw || '').trim();
-        const cn = s.replace(/[A-Za-z0-9&\-_.\s]+/g, '').trim();
-        if (cn && cn !== s) push(cn);
+    function interleaveBuckets(entries) {
+      const buckets = new Map();
+      entries.forEach((e) => {
+        const key = e.bucketKey || e.song.id || e.song.hash;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(e);
       });
-      return out.length ? out : [genre.label];
+      const lists = [...buckets.values()].map((list) => list.sort((a, b) => b.score - a.score));
+      lists.sort((a, b) => (b[0] ? b[0].score : 0) - (a[0] ? a[0].score : 0));
+      const out = [];
+      let cursor = 0;
+      let guard = 0;
+      while (out.length < entries.length && guard < 2000) {
+        guard += 1;
+        let added = false;
+        for (const list of lists) {
+          if (cursor < list.length) {
+            out.push(list[cursor]);
+            added = true;
+          }
+        }
+        if (!added) break;
+        cursor += 1;
+      }
+      return out;
     }
 
     async function buildPool(genre, round, mode) {
@@ -700,127 +712,93 @@ module.exports = defineMelunePlugin({
         return cached.items;
       }
 
-      const kwsAll = genreKeywords(genre);
-      const primaryKws = (genre.kw || []).map((x) => String(x || '').trim()).filter(Boolean);
-      const kwBase = primaryKws.length ? primaryKws : [genre.label];
-      const kwOrder = rotate(kwBase, (Math.max(1, round) - 1) % kwBase.length);
-      const extraKws = kwsAll.filter((k) => !kwOrder.some((x) => x.toLowerCase() === k.toLowerCase()));
-      const pageOrder = modePageOrder(safeMode, round);
+      const roundNo = Math.max(1, Number(round) || 1);
+      const artists = Array.isArray(genre.artists) ? genre.artists.filter(Boolean) : [];
+      const terms = Array.isArray(genre.terms) ? genre.terms.filter(Boolean) : [];
+      const rotatedArtists = rotate(artists, ((roundNo - 1) * 3) % Math.max(1, artists.length));
+      const rotatedTerms = rotate(terms, roundNo - 1);
+      const baseQueries = rotatedArtists
+        .map((q) => ({ q, kind: 'artist' }))
+        .concat(rotatedTerms.map((q) => ({ q, kind: 'term' })));
+      if (!baseQueries.length) return [];
+
+      const pageOrder = modePageOrder(safeMode);
       const queries = [];
-      // 主关键词走完整模式页序（最多 16 页 × 关键词）；深页对冷门频道可能为空，不禁用后续页，保证最终一定翻到有数据的页
-      for (let pi = 0; pi < pageOrder.length; pi += 1) {
-        for (let ki = 0; ki < kwOrder.length; ki += 1) {
-          queries.push({ kw: kwOrder[ki], page: pageOrder[pi], pageRank: pi, kwRank: ki });
-        }
-      }
-      // 兜底关键词（频道中文名 / 去英文前缀短词）排在主关键词全部页之后，只在主词仍凑不满 120 首时继续补
-      if (extraKws.length) {
-        const extraPages = [1, 2, 3, 4, 5, 6];
-        for (let pi = 0; pi < extraPages.length; pi += 1) {
-          for (let ei = 0; ei < extraKws.length; ei += 1) {
-            queries.push({
-              kw: extraKws[ei],
-              page: extraPages[pi],
-              pageRank: pageOrder.length + pi,
-              kwRank: kwOrder.length + ei,
-            });
-          }
-        }
-      }
+      // 按页优先展开：先把每位精选歌手的第 1 页热门曲扫一遍，再进入第 2 / 3 页，避免单个歌手占满整轮
+      pageOrder.forEach((page, pageIdx) => {
+        baseQueries.forEach((bq, qi) => {
+          queries.push({ q: bq.q, kind: bq.kind, page, pageRank: pageIdx, qRank: qi });
+        });
+      });
 
       const seenHash = new Set();
       const seenText = new Set();
       const entries = [];
       let freshCount = 0;
-      const dailyPromise = fetchDailyHits(genre);
+      let fitCount = 0;
 
       function addSong(song, meta) {
-        if (!song) return false;
+        if (!song || isBadQualitySong(song, genre)) return false;
+        if (!queryMatchesSong(song, meta.q, meta.kind)) return false;
         const hashKey = String(song.hash || song.id || '');
         const textKey = pushedTextKey(song);
         if (hashKey && seenHash.has(hashKey)) return false;
         if (textKey !== '|' && seenText.has(textKey)) return false;
         if (hashKey) seenHash.add(hashKey);
         if (textKey !== '|') seenText.add(textKey);
+        const titleLow = normalizeMatchText(song.title);
+        const nq = normalizeMatchText(meta.q);
+        const fitHit = !Array.isArray(genre.fit) || genre.fit.length === 0
+          ? true
+          : genre.fit.some((t) => titleLow.includes(normalizeMatchText(t)));
         const isNew = !(hashKey && recentHashes.has(hashKey)) && !recentTexts.has(textKey);
         if (isNew) freshCount += 1;
+        if (fitHit) fitCount += 1;
+        let score = 1200 - meta.page * 150 - meta.index * 2;
+        if (meta.kind === 'artist') score += 150;
+        if (fitHit && Array.isArray(genre.fit) && genre.fit.length) score += 90;
+        if (nq && titleLow.includes(nq)) score += 30;
+        if (song.album && !/未知/.test(song.album)) score += 8;
+        if (Number(song.duration || 0) >= 120) score += 8;
         entries.push({
           song,
           fresh: isNew,
-          pageRank: meta.pageRank,
-          kwRank: meta.kwRank || 0,
-          daily: Boolean(meta.daily),
+          fitHit,
+          score,
+          bucketKey: `${meta.kind}:${meta.q}`,
+          page: meta.page,
         });
         return true;
       }
 
-      // 分波并发检索，候选足够（240 条）且新歌已满 120 就提前停止
       for (let i = 0; i < queries.length; i += CONCURRENCY) {
         const batch = queries.slice(i, i + CONCURRENCY);
-        const results = await runLimited(batch.map((q) => () => searchPage(q.kw, q.page)), CONCURRENCY);
+        const results = await runLimited(
+          batch.map((q) => () => searchPage(q.q, q.page)),
+          CONCURRENCY,
+        );
         if (disposed) return [];
         for (let bi = 0; bi < batch.length; bi += 1) {
-          (results[bi] || []).forEach((song) =>
-            addSong(song, { pageRank: batch[bi].pageRank, kwRank: batch[bi].kwRank }),
+          (results[bi] || []).forEach((song, idx) =>
+            addSong(song, { ...batch[bi], index: idx }),
           );
         }
-        if (entries.length >= POOL_TARGET * 2 && freshCount >= POOL_TARGET) break;
+        const enoughFit = !Array.isArray(genre.fit) || !genre.fit.length || fitCount >= POOL_TARGET * 1.2;
+        if (entries.length >= POOL_TARGET * 2.3 && enoughFit && freshCount >= POOL_TARGET && i + CONCURRENCY >= 18) break;
       }
 
-      const daily = await dailyPromise;
-      if (disposed) return [];
-      daily.forEach((song) => {
-        // 熟悉模式把每日推荐放到最后（新歌不算「熟知」）；默认 / 新鲜置顶
-        addSong(song, {
-          pageRank: safeMode === 'familiar' ? 10000 : -1,
-          daily: true,
-        });
-      });
+      // 氛围/场景频道优先保留「标题命中氛围词」的曲目；不足 120 时用同歌手精选池补齐，绝不放入池外结果
+      let baseEntries = entries;
+      if (Array.isArray(genre.fit) && genre.fit.length) {
+        const fitEntries = entries.filter((e) => e.fitHit);
+        const otherEntries = entries.filter((e) => !e.fitHit);
+        baseEntries = fitEntries.length >= POOL_TARGET
+          ? fitEntries
+          : fitEntries.concat(otherEntries);
+      }
 
-      // 按页序分组：默认 / 新鲜组内随机打散；熟悉模式组内按关键词交替且保持搜索原始热度序
-      const groups = new Map();
-      entries.forEach((e) => {
-        const key = e.daily ? (safeMode === 'familiar' ? 'daily-back' : 'daily-front') : `page-${e.pageRank}`;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(e);
-      });
-      const pageKeys = [...groups.keys()].sort((a, b) => {
-        if (a === 'daily-front') return -1;
-        if (b === 'daily-front') return 1;
-        if (a === 'daily-back') return 1;
-        if (b === 'daily-back') return -1;
-        return Number(a.slice(5)) - Number(b.slice(5));
-      });
-      const ordered = [];
-      pageKeys.forEach((key) => {
-        const bucket = groups.get(key);
-        if (safeMode === 'familiar' && key.startsWith('page-')) {
-          const byKw = new Map();
-          bucket.forEach((e) => {
-            if (!byKw.has(e.kwRank)) byKw.set(e.kwRank, []);
-            byKw.get(e.kwRank).push(e);
-          });
-          const lists = [...byKw.keys()].sort((a, b) => a - b).map((k) => byKw.get(k));
-          let cursor = 0;
-          let added = true;
-          while (added) {
-            added = false;
-            lists.forEach((list) => {
-              if (cursor < list.length) {
-                ordered.push(list[cursor]);
-                added = true;
-              }
-            });
-            cursor += 1;
-          }
-        } else {
-          shuffle(bucket).forEach((e) => ordered.push(e));
-        }
-      });
-
-      const freshEntries = ordered.filter((e) => e.fresh);
-      const recycledEntries = ordered.filter((e) => !e.fresh);
-      // 先新歌后回收旧歌：候选够 120 时优先全新；候选不足时用旧歌补满 120，绝不因去重缩水
+      const freshEntries = interleaveBuckets(baseEntries.filter((e) => e.fresh));
+      const recycledEntries = interleaveBuckets(baseEntries.filter((e) => !e.fresh));
       const picked = freshEntries.concat(recycledEntries).slice(0, POOL_TARGET).map((e) => e.song);
       pools.set(cacheKey, { at: Date.now(), items: picked });
       return picked;
@@ -1289,7 +1267,7 @@ module.exports = defineMelunePlugin({
           const items = GENRES.filter((g) => {
             if (!q) return g.group === group.id;
             if (g.group !== group.id) return false;
-            const hay = `${g.label} ${(g.kw || []).join(' ')} ${group.tag}`.toLowerCase();
+            const hay = `${g.label} ${(g.kw || []).join(' ')} ${(g.artists || []).join(' ')} ${group.tag}`.toLowerCase();
             return hay.includes(q);
           }).map((g) => {
             const isPlaying = playingGenreId === g.id;
@@ -1340,7 +1318,7 @@ module.exports = defineMelunePlugin({
               {
                 type: 'notice',
                 tone: 'info',
-                text: `正在为「${(genreById(loadingGenre) || {}).label || ''}」拉取候选曲目（关键词轮换 + 页段轮换，通常 1~3 秒）。`,
+                text: `正在为「${(genreById(loadingGenre) || {}).label || ''}」从精选热门歌手池严格筛曲（匹配歌手 / 过滤伴奏翻唱与无关结果，通常 2~4 秒）。`,
               },
             ],
           });
@@ -1374,7 +1352,7 @@ module.exports = defineMelunePlugin({
             {
               type: 'notice',
               tone: 'info',
-              text: `听歌模式：默认＝热页与深页交错，热门流行与新歌均衡；熟悉＝热页 1-6 优先、保留搜索热度顺序，热门熟知曲目为主；新鲜＝深页 16→12 优先 + 每日推荐新歌置顶，优先陌生发现。切换模式会立刻按新模式重建当前频道队列并换歌；「换一批」会换页序与关键词并把已推曲目排后，候选不足时回收旧歌补满 120 首。自动续播：每轮 120 首播到后段（剩余约 15 首）会在后台预取下一轮，队尾 250ms 快检 + 结束事件双通道，播完瞬间接上下一轮 120 首并无限循环，不打断歌曲、不出现长空档；预取失败自动重试。每轮尽量凑满 ${POOL_TARGET} 首（实际可播数量取决于本机曲库命中与试听权限）。歌词条：播放中＝强调色实心块，已暂停＝同色描边环，上次＝浅填充。`,
+              text: `选曲规则（v1.1.5）：44 个频道全部改为「精选热门歌手 / 风格代表艺人池」，不再用泛关键词捞歌；每条结果必须命中对应歌手或主题词，自动剔除伴奏、消音、铃声、片段、翻唱、DJ 改版（DJ / 电音频道除外）、串烧、试听版与灰歌，并按搜索热度、歌手匹配、标题贴合度与完整时长综合排序；氛围 / 场景频道优先保留标题命中氛围词的曲目，不足 120 首时才用同歌手精选池补齐，绝不混入池外冷门歌。三档模式：熟悉＝只取精选歌手搜索第 1 页（最热最熟知）；默认＝第 1~3 页热门曲均衡穿插；新鲜＝先取第 2~3 页同歌手较冷门曲，再回补第 1 页。切换模式立即按新模式重建当前频道队列并换歌；「换一批」轮换歌手起点并优先未推曲目，候选不足时才回收旧歌补满 120 首。自动续播：每轮 120 首播到后段（剩余约 15 首）后台预取下一轮，队尾 250ms 快检 + 结束事件双通道，播完瞬间接上下一轮 120 首并无限循环；预取失败自动重试。播放状态与热更新恢复保持 v1.1.4 能力。`,
             },
           ],
         });
