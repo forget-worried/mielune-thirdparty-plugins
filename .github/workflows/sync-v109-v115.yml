@@ -1,5 +1,6 @@
-name: sync v109 v115
+name: sync-v109-v115
 on:
+  workflow_dispatch:
   push:
     paths:
       - '.github/workflows/sync-v109-v115.yml'
@@ -7,13 +8,12 @@ permissions:
   contents: write
 jobs:
   sync:
-    if: github.event.head_commit.message == 'ci: 同步 v1.0.9 / v1.1.5'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Fetch synced files
         run: |
-          set -e
+          set -euo pipefail
           BASE='https://14271b77f3fe92.app.lhr.life'
           curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
           curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json
@@ -26,8 +26,8 @@ jobs:
       - name: Commit and push
         run: |
           set -e
-          git config user.name '忘忧'
-          git config user.email 'forget-worried@users.noreply.github.com'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add mielune-thirdparty-plugins bundle.zip
-          git commit -m '插件更新 v1.0.9 / 曲风电台 v1.1.5 [skip ci]'
+          git diff --cached --quiet || git commit -m '插件更新 v1.0.9 / 曲风电台 v1.1.5 [skip ci]'
           git push
