@@ -14,15 +14,42 @@ jobs:
       - name: Fetch synced files
         run: |
           set -euo pipefail
-          BASE='https://14271b77f3fe92.app.lhr.life'
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/index.js" -o mielune-thirdparty-plugins/plugins/melune-updater/index.js
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/scripts/self-test.mjs" -o mielune-thirdparty-plugins/scripts/self-test.mjs
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/melune-registry.json" -o mielune-thirdparty-plugins/melune-registry.json
-          curl -fsSL --retry 3 --max-time 90 "$BASE/mielune-thirdparty-plugins/%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97.md" -o "mielune-thirdparty-plugins/更新日志.md"
-          curl -fsSL --retry 3 --max-time 180 "$BASE/bundle.zip" -o bundle.zip
+          BASE='https://073a369dd8362f.app.lhr.life'
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js" -o /tmp/genre-index.js
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json" -o /tmp/genre-manifest.json
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/index.js" -o /tmp/updater-index.js
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json" -o /tmp/updater-manifest.json
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/scripts/self-test.mjs" -o /tmp/self-test.mjs
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/melune-registry.json" -o /tmp/melune-registry.json
+          curl -fsSL --retry 3 --max-time 120 "$BASE/mielune-thirdparty-plugins/%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97.md" -o /tmp/changelog.md
+          cp /tmp/genre-index.js mielune-thirdparty-plugins/plugins/melune-genre-radio/index.js
+          cp /tmp/genre-manifest.json mielune-thirdparty-plugins/plugins/melune-genre-radio/melune-plugin.json
+          cp /tmp/updater-index.js mielune-thirdparty-plugins/plugins/melune-updater/index.js
+          cp /tmp/updater-manifest.json mielune-thirdparty-plugins/plugins/melune-updater/melune-plugin.json
+          cp /tmp/self-test.mjs mielune-thirdparty-plugins/scripts/self-test.mjs
+          cp /tmp/melune-registry.json mielune-thirdparty-plugins/melune-registry.json
+          cp /tmp/changelog.md "mielune-thirdparty-plugins/更新日志.md"
+      - name: Rebuild bundle from repo files
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/bundle_stage && mkdir -p /tmp/bundle_stage
+          cp -a mielune-thirdparty-plugins "/tmp/bundle_stage/弥音插件整合包-2026-12-16"
+          cp README.md "/tmp/bundle_stage/弥音插件整合包-2026-12-16/README.md"
+          cp README.md "/tmp/bundle_stage/弥音插件整合包-2026-12-16/插件详细介绍.md"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, os
+          root = Path('/tmp/bundle_stage')
+          name = '弥音插件整合包-2026-12-16'
+          with zipfile.ZipFile('/tmp/bundle.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for p in sorted((root / name).rglob('*')):
+                  arc = str(p.relative_to(root)).replace(os.sep, '/')
+                  if p.is_dir():
+                      z.writestr(arc + '/', b'')
+                  else:
+                      z.write(p, arc)
+          PY
+          cp /tmp/bundle.zip bundle.zip
       - name: Commit and push
         run: |
           set -e
