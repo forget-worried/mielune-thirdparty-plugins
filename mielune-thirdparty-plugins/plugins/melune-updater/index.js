@@ -1,16 +1,16 @@
 /**
- * 插件更新（melune-updater）v1.2.0 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
+ * 插件更新（melune-updater）v1.2.1 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
  *  1. 多源巡检：官方源（桌面端自动用 melune-desktop-registry.json，手机端自动用 melune-registry.json）
- *     + 第三方扩展源 + 用户自定义第三方源（数量不限，最多 20 个），按插件 ID 去重合并。
+ *     + 自有插件源（不归入第三方源分类）+ 用户自定义第三方源（数量不限，最多 20 个），按插件 ID 去重合并。
  *     每个源自动多线路容错（同一时刻并发竞速，先到先得）：
  *       上次成功线路 → ghfast 加速 → gh-proxy 加速 → GitHub Raw 直连（带时间戳防缓存）
  *       →（全部失败时兜底）jsDelivr CDN gcore / fastly / cdn
- *  2. 应用内第三方源自动识别：自动读取宿主插件中心已保存的插件源（应用「我的 → 扩展插件 → 插件源」里添加的第三方源），
- *     与内置第三方源去重合并后参与巡检、版本比对、一键更新和自动检查；无需在插件内部重复添加。
- *     面板列出全部已识别第三方源与命中状态，可直接删除；应用内源删除时同步调用宿主 removeRegistry 移出应用。
+ *  2. 应用内第三方源自动识别：自动读取宿主插件中心已保存的插件源（应用「我的 → 扩展插件 → 插件源」里添加的其它第三方源），
+ *     与自有插件源去重合并后参与巡检、版本比对、一键更新和自动检查；无需在插件内部重复添加。
+ *     面板只把「其它第三方源」列在第三方插件源区，并显示命中状态、可删除；自有插件源固定内置，不归入第三方分类。
  *  3. 读取本机已装清单（三层通道，从强到弱，手机端 / 桌面端通用的 Pinia 插件中心直连为主）：
  *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
  *       b) 宿主插件中心直连（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
@@ -19,7 +19,7 @@
  *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
  *  6. 已装插件清单 + 更新日志 + 卸载（合并分组）：列出本机全部已装插件并按「可更新 / 已最新 / 无源记录」标注，
- *     点条目查看更新日志，右侧可「卸载」本机插件（二次确认后走宿主 uninstallPlugin 卸载管线），
+ *     点条目查看更新日志，右侧「卸载」直接走宿主 uninstallPlugin 卸载管线（不弹二次确认），
  *     从该插件所属插件源自动发现并解析更新日志（更新日志.md / CHANGELOG.md 等，兼容 GitHub Raw 镜像线路与
  *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
  *  7. melune:// 安装深链：宿主桥接 / 桌面端 Tauri echo_sys_open_external / 手机端 Capacitor App / Browser / 复制链接 多级降级。
@@ -162,17 +162,22 @@ module.exports = defineMelunePlugin({
       return [{ id: 'official-desktop', name: '官方 PC 桌面源', registryUrl: OFFICIAL_DESKTOP_URL }];
     }
 
+    // 自有插件源（原 id 保留 thirdparty 以兼容已记住的线路与历史状态；对外不再归类为第三方插件）
     const SOURCES = [
       {
         id: 'thirdparty',
-        name: '第三方扩展源',
+        name: '自有插件源',
         registryUrl: THIRDPARTY_URL,
       },
     ];
 
-    // ---------- 插件源工具：应用内添加的第三方源自动识别 / 去重 / 删除 ----------
+    // ---------- 插件源工具：自有源 / 其它第三方源自动识别 / 去重 / 删除 ----------
     function urlKey(u) {
       return String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+    }
+
+    function isOwnRegistryUrl(url) {
+      return urlKey(url) === urlKey(THIRDPARTY_URL);
     }
 
     function isOfficialRegistryUrl(url, id) {
@@ -203,10 +208,12 @@ module.exports = defineMelunePlugin({
           if (!/^https:\/\//i.test(url)) return;
           const rid = String(r.id || '');
           if (isOfficialRegistryUrl(url, rid)) return;
+          // 自有插件源固定内置，就算应用内也添加了同一地址，也不放进「其它第三方源」
+          if (isOwnRegistryUrl(url)) return;
           const key = urlKey(url);
           if (!key || seen[key]) return;
           seen[key] = true;
-          const name = String(r.name || '').trim() || (key === urlKey(THIRDPARTY_URL) ? '第三方扩展源' : `应用内源 · ${shortUrl(url)}`);
+          const name = String(r.name || '').trim() || `应用内源 · ${shortUrl(url)}`;
           out.push({
             id: `host-${hashText(key)}`,
             host: true,
@@ -222,19 +229,23 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
-    // 合并后的全部第三方源：应用内源优先（可同步删除）→ 内置第三方源 → 旧版插件内手动源
+    // 自有插件源：始终内置参与巡检，不归入「第三方插件源」列表，也不允许在第三方列表里删除
+    function ownSources() {
+      return SOURCES.map((s) => Object.assign({}, s, { own: true, kind: 'own' }));
+    }
+
+    // 合并后的「其它第三方源」：应用内源优先（可同步删除）→ 旧版插件内手动源；排除官方源与自有源
     function thirdPartySources() {
       const out = [];
       const seen = {};
       const add = (src) => {
         const key = urlKey(src && src.registryUrl);
-        if (!key || seen[key]) return;
+        if (!key || seen[key] || key === urlKey(THIRDPARTY_URL)) return;
         if (!src.host && hiddenSourceUrls.indexOf(key) >= 0) return;
         seen[key] = true;
         out.push(src);
       };
       readHostRegistries().forEach(add);
-      for (const s of SOURCES) add(Object.assign({}, s, { kind: 'builtin', builtin: true }));
       for (const c of customSources) {
         add({
           id: c.id || customSourceId(c.url),
@@ -328,9 +339,10 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
-    // 全部生效源：平台对应的官方源 + 应用内第三方源 + 内置第三方源 + 旧版手动源
+    // 全部生效源：平台对应的官方源 + 自有插件源 + 其它第三方源（应用内添加 / 旧版手动）
     function allSources() {
       const out = officialSources().map((s) => Object.assign({}, s));
+      for (const s of ownSources()) out.push(Object.assign({}, s));
       for (const s of thirdPartySources()) out.push(Object.assign({}, s));
       return out;
     }
@@ -354,8 +366,7 @@ module.exports = defineMelunePlugin({
     let sourceStatus = [];     // [{ source, ok, via, count }]
     let lastGoodEndpoints = {}; // { [sourceId]: 上次命中的线路模板 }
     let customSources = [];    // [{ id, url, name, addedAt }] 旧版插件内手动源（保留兼容）
-    let hiddenSourceUrls = []; // 已从插件隐藏 / 删除的第三方源 URL（内置源删除后不再自动恢复）
-    let pendingUninstallId = ''; // 待二次确认卸载的插件 ID
+    let hiddenSourceUrls = []; // 已从插件删除的其它第三方源 URL（旧版手动源删除后不再自动恢复）
     let uninstallingId = '';     // 正在卸载的插件 ID
     let busy = false;
     let refreshPromise = null;
@@ -1160,7 +1171,7 @@ module.exports = defineMelunePlugin({
               lastGoodEndpoints[r.src.id] = r.template;
               endpointChanged = true;
             }
-            const regName = String(r.reg.name || r.src.name);
+            const regName = (r.src && (r.src.own || isOwnRegistryUrl(r.src.registryUrl))) ? '自有插件源' : String(r.reg.name || r.src.name);
             for (const m of list) {
               nextMap[m.id] = {
                 manifest: m,
@@ -1388,7 +1399,6 @@ module.exports = defineMelunePlugin({
         if (!ok) {
           ctx.ui.toast('当前宿主未开放卸载接口，请到「扩展插件」中卸载');
         } else {
-          pendingUninstallId = '';
           if (targetId !== selfId) ctx.ui.toast(`已卸载插件：${name}`);
         }
       } catch (err) {
@@ -2098,43 +2108,6 @@ module.exports = defineMelunePlugin({
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
 
-      if (pendingUninstallId) {
-        const target = installed.find((p) => p.id === pendingUninstallId) || null;
-        const targetName = (target && (target.name || target.id)) || pendingUninstallId;
-        const uninstallingThis = uninstallingId === pendingUninstallId;
-        sections.push({
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'warning',
-              title: `确认卸载「${targetName}」？`,
-              text: '确认后该插件会立即停用并从本机插件列表移除，插件隔离存储不会被清除；卸载后可在扩展中心重新安装。',
-            },
-            {
-              type: 'button-row',
-              buttons: [
-                {
-                  id: 'confirmUninstallBtn',
-                  label: uninstallingThis ? '卸载中…' : '确认卸载',
-                  action: 'confirmUninstall',
-                  payload: { id: pendingUninstallId },
-                  variant: 'danger',
-                  loading: busy && uninstallingThis,
-                  disabled: busy,
-                },
-                {
-                  id: 'cancelUninstallBtn',
-                  label: '取消',
-                  action: 'cancelUninstall',
-                  variant: 'secondary',
-                  disabled: busy,
-                },
-              ],
-            },
-          ],
-        });
-      }
-
       // 2) 自动检查 + 通道状态
       const kvItems = [
         { label: '接入通道', value: shortChannelLabel(chan.id), accent: chan.id === 'bridge' || chan.id === 'store' },
@@ -2206,19 +2179,18 @@ module.exports = defineMelunePlugin({
         ],
       });
 
-      // 3) 第三方插件源（自动识别应用插件中心里的第三方源 + 内置源 + 旧版手动源，支持删除）
+      // 3) 其它第三方插件源（自有插件源固定内置，不归入这里；这里只列应用内添加的其它源 + 旧版手动源，支持删除）
       const tpSources = thirdPartySources();
       const tpBlocks = [];
       const kindMeta = {
         host: { short: '应用内', full: '应用内添加源' },
-        builtin: { short: '内置', full: '内置第三方源' },
         custom: { short: '旧版', full: '旧版手动源' },
       };
       if (tpSources.length > 0) {
         tpBlocks.push({
           type: 'notice',
           tone: 'info',
-          text: '已自动识别并同步应用「扩展插件 → 插件源」里添加的第三方源，无需在本插件内重复添加；点「删除」会同步把应用内该源移除。',
+          text: '已自动识别并同步应用「扩展插件 → 插件源」里添加的其它第三方源，无需在本插件内重复添加；点「删除」会同步把应用内该源移除。',
         });
         tpBlocks.push({
           type: 'action-list',
@@ -2241,8 +2213,8 @@ module.exports = defineMelunePlugin({
         tpBlocks.push({
           type: 'notice',
           tone: 'info',
-          title: '还没有第三方插件源',
-          text: '在应用「我的 → 扩展插件 → 插件源」添加第三方源后，这里会自动识别并纳入更新检查，不需要在插件内重复添加。',
+          title: '还没有其它第三方插件源',
+          text: '在应用「我的 → 扩展插件 → 插件源」添加其它第三方源后，这里会自动识别并纳入更新检查，不需要在插件内重复添加。',
         });
       }
       sections.push({ title: '第三方插件源', blocks: tpBlocks });
@@ -2347,7 +2319,7 @@ module.exports = defineMelunePlugin({
           installedBlocks.push({
             type: 'notice',
             tone: 'info',
-            text: '点插件条目可查看更新日志；右侧「卸载」可移除本机插件，确认后立即生效。',
+            text: '点插件条目可查看更新日志；右侧「卸载」会立即移除本机插件（不清除插件隔离存储）。',
           });
         }
         installedBlocks.push({
@@ -2479,17 +2451,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         if (action === 'uninstall') {
-          pendingUninstallId = String(p.id || '').trim();
-          ctx.ui.refreshPanel();
-          return;
-        }
-        if (action === 'cancelUninstall') {
-          pendingUninstallId = '';
-          ctx.ui.refreshPanel();
-          return;
-        }
-        if (action === 'confirmUninstall') {
-          await uninstallInstalled(String(p.id || pendingUninstallId || '').trim());
+          await uninstallInstalled(String(p.id || '').trim());
           return;
         }
         if (action === 'addSource') {
