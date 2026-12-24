@@ -1,6 +1,6 @@
-// melune-multi-import v2.0.0 — 全源导入 · 多平台歌单工作台 (melune-ext/v1)
+// melune-multi-import v2.1.0 — 全源导入 · 多平台歌单工作台 (melune-ext/v1)
 // 底层重写：整合 网易云源 v1.6.3 / QQ音乐 v1.4.2 / 汽水音乐 v1.4.2（Hayden Xue @HaydenXue, MIT）
-// 的端侧登录、歌单直读、4 并发匹配导入与音源解析能力；另含智能链接路由、酷狗直转、通用文本导入。
+// 的端侧登录、歌单直读、4 并发匹配导入与音源解析能力；另含智能链接路由、高清二维码相册保存与通用文本导入。
 // 所有请求均由本机直连平台官方公开接口，不经任何中转服务器；登录凭证只保存在插件隔离沙箱。
 
 const VERSION_PENALTY_RE =
@@ -774,7 +774,7 @@ async function setupNetease(ctx) {
         .trim();
     }
 
-    async function matchToKugouSong(track) {
+    async function matchToMeluneSong(track) {
       const primaryArtist = String(track.artist || '').split(/[/、&,，]+/)[0] || '';
       const kw = `${track.title} ${primaryArtist}`.trim();
       if (!kw) return null;
@@ -860,7 +860,7 @@ async function setupNetease(ctx) {
             const idx = cursor;
             cursor += 1;
             if (idx >= pre.tracks.length) break;
-            const hit = await matchToKugouSong(pre.tracks[idx]).catch(() => null);
+            const hit = await matchToMeluneSong(pre.tracks[idx]).catch(() => null);
             results[idx] = hit;
             finished += 1;
             if (hit) matchedCount += 1;
@@ -874,10 +874,10 @@ async function setupNetease(ctx) {
         };
         await Promise.all(Array.from({ length: Math.min(4, pre.tracks.length) }, () => runWorker()));
         const matchedSongs = results.filter(Boolean);
-        if (!matchedSongs.length) throw new Error('未能匹配到酷狗曲库曲目，请检查弥音登录态');
+        if (!matchedSongs.length) throw new Error('未能匹配到弥音曲库曲目，请检查弥音登录态');
         const created = await ctx.kugou.createPlaylist(targetPlaylistName, false);
         const listId = created && (created.listId || created.id);
-        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音酷狗账号');
+        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音账号');
         for (let i = 0; i < matchedSongs.length; i += 30) {
           await ctx.kugou.addTracksToPlaylist(listId, matchedSongs.slice(i, i + 30));
         }
@@ -1134,7 +1134,7 @@ async function setupNetease(ctx) {
                   buttons: [
                     {
                       id: 'ncmCopyPlaylistLink',
-                      label: '复制网易云歌单链接',
+                      label: '复制歌单链接',
                       action: 'copyPlaylistLink',
                       payload: { id: selectedPlaylist.id },
                     },
@@ -1168,7 +1168,7 @@ async function setupNetease(ctx) {
                       avatarUrl: auth.avatar || undefined,
                       title: auth.nickname || '网易云用户',
                       badge: auth.vipType > 0 ? '黑胶 VIP' : '已登录',
-                      subtitle: `已同步 ${playlists.length} 个歌单 · 支持无损 FLAC 播流`,
+                      subtitle: `已同步 ${playlists.length} 个歌单 · 无损播流`,
                       primaryAction: { label: '刷新', action: 'refreshPlaylists', loading: loadingPlaylists },
                       secondaryAction: { label: '账号', action: 'switchTab', payload: { value: 'connect' } },
                     }
@@ -1179,7 +1179,7 @@ async function setupNetease(ctx) {
                         tone: 'rose',
                         title: publicProfile.nickname || `UID ${publicProfile.uid}`,
                         badge: '免登录直读',
-                        subtitle: `已挂载 ${playlists.length} 个公开歌单 · 零风控免扫码`,
+                        subtitle: `已挂载 ${playlists.length} 个歌单 · 免登录直读`,
                         primaryAction: { label: '刷新', action: 'refreshPlaylists', loading: loadingPlaylists },
                         secondaryAction: { label: '管理', action: 'switchTab', payload: { value: 'connect' } },
                       }
@@ -1189,7 +1189,7 @@ async function setupNetease(ctx) {
                         tone: 'rose',
                         title: '网易云音源已就绪',
                         badge: '免登录可用',
-                        subtitle: '支持链接/UID 免登录直读歌单，或登录黑胶 VIP 畅听无损',
+                        subtitle: '链接 / UID 免登录 · VIP 无损',
                         primaryAction: { label: '绑定/登录', action: 'switchTab', payload: { value: 'connect' } },
                       },
               ],
@@ -1295,7 +1295,7 @@ async function setupNetease(ctx) {
                   type: 'hero-banner',
                   avatarUrl: auth.avatar || undefined,
                   title: auth.nickname || '网易云用户',
-                  subtitle: `UID ${auth.uid} · ${auth.vipType > 0 ? '黑胶 VIP 已激活，支持无损直听' : '已连接网易云登录态'}`,
+                  subtitle: `UID ${auth.uid} · ${auth.vipType > 0 ? '黑胶 VIP 无损直听' : '已登录'}`,
                   badge: auth.vipType > 0 ? '黑胶 VIP' : '已登录',
                   tone: 'rose',
                   stats: [
@@ -1314,7 +1314,7 @@ async function setupNetease(ctx) {
                   type: 'hero-banner',
                   compact: true,
                   title: '连接网易云歌单与账号',
-                  subtitle: '一键「官方网页安全登录」彻底防 -462 风控并解锁隐私歌单与黑胶无损；也支持粘贴链接免登录直读',
+                  subtitle: '官方网页登录防 -462 · 支持链接直读',
                   badge: '官方网页登录',
                   tone: 'rose',
                 },
@@ -1351,7 +1351,7 @@ async function setupNetease(ctx) {
                     {
                       type: 'button-row',
                       buttons: [
-                        { id: 'ncmGoPublic', label: `打开 ${publicProfile.nickname} 的歌单`, action: 'viewPublicPlaylists', variant: 'primary' },
+                        { id: 'ncmGoPublic', label: '打开该用户歌单', action: 'viewPublicPlaylists', variant: 'primary' },
                         { id: 'ncmUnbindPublic', label: '解绑 UID', action: 'clearPublicUid', variant: 'secondary' },
                       ],
                     },
@@ -1366,7 +1366,7 @@ async function setupNetease(ctx) {
                 {
                   type: 'collapsible',
                   id: 'ncmQrFold',
-                  title: 'PC 通道扫码登录（解锁隐私歌单与 VIP 音质）',
+                  title: '扫码登录（解锁 VIP 歌单）',
                   badge: 'type: 3',
                   defaultOpen: Boolean(qrState.url),
                   blocks: qrState.url
@@ -1377,22 +1377,26 @@ async function setupNetease(ctx) {
                           value: qrState.url,
                           title: '网易云音乐 PC 通道扫码',
                           statusText: qrState.statusText,
-                          subtitle: '请用另一台手机直接扫屏（网易云 App 对本机相册截屏扫图容易触发风控）。',
-                          actionLabel: '刷新二维码',
-                          action: 'startQr',
+                          subtitle: '请用另一台手机扫码；也可点下方按钮把高清二维码保存到相册。',
+                          actionLabel: '保存高清二维码到相册',
+                          action: 'saveQr',
+                        },
+                        {
+                          type: 'button-row',
+                          buttons: [{ id: 'ncmRefreshQr', label: '刷新二维码', action: 'startQr', variant: 'secondary' }],
                         },
                       ]
                     : [
                         {
                           type: 'button-row',
-                          buttons: [{ id: 'ncmGenQr', label: '生成 PC 通道登录二维码', action: 'startQr', variant: 'primary' }],
+                          buttons: [{ id: 'ncmGenQr', label: '生成登录二维码', action: 'startQr', variant: 'primary' }],
                         },
                       ],
                 },
                 {
                   type: 'collapsible',
                   id: 'ncmCookieFold',
-                  title: '粘贴 MUSIC_U Cookie 登录（100% 稳定绕过扫码风控）',
+                  title: '粘贴 Cookie 登录',
                   badge: '最稳定',
                   blocks: [
                     {
@@ -1417,7 +1421,7 @@ async function setupNetease(ctx) {
                 type: 'toggle',
                 id: 'ncmEnableSource',
                 label: '作为弥音解灰 / 换源音源通道',
-                sub: '开启后，酷狗灰歌或换源面板可自动检索网易云曲库',
+                sub: '开启后，弥音灰歌或换源面板可自动检索网易云曲库',
                 value: Boolean(prefs.enableAsAudioSource),
                 action: 'toggleAudioSource',
               },
@@ -1432,7 +1436,7 @@ async function setupNetease(ctx) {
               },
               {
                 type: 'button-row',
-                buttons: [{ id: 'ncmResetFp', label: `刷新设备指纹 (${deviceProfile.deviceId.slice(0, 8)}…)`, action: 'resetDeviceId', variant: 'secondary' }],
+                buttons: [{ id: 'ncmResetFp', label: '刷新设备指纹', action: 'resetDeviceId', variant: 'secondary' }],
               },
             ],
           });
@@ -1472,6 +1476,18 @@ async function setupNetease(ctx) {
         }
         if (action === 'startQr') {
           await startQrLogin();
+          return;
+        }
+        if (action === 'saveQr') {
+          if (!qrState.url) {
+            ctx.ui.toast('请先生成登录二维码');
+            return;
+          }
+          await mliHandleQrSave(ctx, '网易云音乐', {
+            text: qrState.url,
+            fileName: `MELUNE_NETEASE_QR_${Date.now()}`,
+            size: 1080,
+          });
           return;
         }
         if (action === 'openPublicLink') {
@@ -2265,7 +2281,7 @@ async function setupQishui(ctx) {
       }
     }
 
-    async function resolveKugouUrlViaHost(bridgedSong, quality) {
+    async function resolveHostAudioUrl(bridgedSong, quality) {
       if (!bridgedSong || !bridgedSong.hash || !ctx.kugou || typeof ctx.kugou.getSongUrl !== 'function') return null;
       const res = await ctx.kugou.getSongUrl(bridgedSong.hash, quality || '320', {
         albumId: bridgedSong.albumId,
@@ -2625,7 +2641,7 @@ async function setupQishui(ctx) {
         .trim();
     }
 
-    async function matchToKugouSong(track) {
+    async function matchToMeluneSong(track) {
       const primaryArtist = String(track.artist || '').split(/[/、&,，]+/)[0] || '';
       const kw = `${track.title} ${primaryArtist}`.trim();
       if (!kw) return null;
@@ -2678,10 +2694,10 @@ async function setupQishui(ctx) {
         const custom = await resolveCustomQishuiPlayUrl(target.qishuiId);
         if (custom && custom.url) resolvedUrl = custom.url;
       }
-      // Seamless match against KuGou hash when playing out-of-the-box without custom qishui-api!
+      // Seamless host-library match when playing out-of-the-box without custom qishui-api!
       let matchedHash = '';
       if (!resolvedUrl) {
-        const hit = await matchToKugouSong(target).catch(() => null);
+        const hit = await matchToMeluneSong(target).catch(() => null);
         if (hit && hit.hash) matchedHash = hit.hash;
       }
       const queueSongs = tracks.map((t, idx) => ({
@@ -2788,7 +2804,7 @@ async function setupQishui(ctx) {
             const idx = cursor;
             cursor += 1;
             if (idx >= tracks.length) break;
-            const hit = await matchToKugouSong(tracks[idx]).catch(() => null);
+            const hit = await matchToMeluneSong(tracks[idx]).catch(() => null);
             results[idx] = hit;
             finished += 1;
             if (hit) matchedCount += 1;
@@ -2802,10 +2818,10 @@ async function setupQishui(ctx) {
         };
         await Promise.all(Array.from({ length: Math.min(4, tracks.length) }, () => runWorker()));
         const matchedSongs = results.filter(Boolean);
-        if (!matchedSongs.length) throw new Error('未能匹配到酷狗曲库曲目，请检查弥音登录态');
+        if (!matchedSongs.length) throw new Error('未能匹配到弥音曲库曲目，请检查弥音登录态');
         const created = await ctx.kugou.createPlaylist(targetName, false);
         const listId = created && (created.listId || created.id);
-        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音酷狗账号');
+        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音账号');
         for (let i = 0; i < matchedSongs.length; i += 30) {
           await ctx.kugou.addTracksToPlaylist(listId, matchedSongs.slice(i, i + 30));
         }
@@ -2857,9 +2873,9 @@ async function setupQishui(ctx) {
         const qId = rawId.slice(7);
         const custom = await resolveCustomQishuiPlayUrl(qId);
         if (custom && custom.url) return custom;
-        // Seamless KuGou bridge for zero-config Qishui playlist playback (avoids 30s preview trap!)
-        const bridged = await matchToKugouSong(song).catch(() => null);
-        const bridgedStream = await resolveKugouUrlViaHost(bridged, quality);
+        // Seamless host-library bridge for zero-config Qishui playlist playback (avoids 30s preview trap!)
+        const bridged = await matchToMeluneSong(song).catch(() => null);
+        const bridgedStream = await resolveHostAudioUrl(bridged, quality);
         if (bridgedStream && bridgedStream.url) {
           return { ...bridgedStream, sourceTag: '汽水歌单 · 弥音桥接' };
         }
@@ -2896,13 +2912,13 @@ async function setupQishui(ctx) {
               return { songs, total: songs.length };
             }
           }
-          const kgRes = await ctx.kugou.searchSongs(kw, page, pageSize).catch(() => ({ songs: [], total: 0 }));
-          const songs = ((kgRes && kgRes.songs) || []).map((s) => ({
+          const hostSearchRes = await ctx.kugou.searchSongs(kw, page, pageSize).catch(() => ({ songs: [], total: 0 }));
+          const songs = ((hostSearchRes && hostSearchRes.songs) || []).map((s) => ({
             ...s,
             sourcePluginId: 'melune-qishui-music',
             sourceTag: '汽水 · 弥音曲库',
           }));
-          return { songs, total: Number((kgRes && kgRes.total) || songs.length) || songs.length };
+          return { songs, total: Number((hostSearchRes && hostSearchRes.total) || songs.length) || songs.length };
         },
       });
     }
@@ -3042,7 +3058,7 @@ async function setupQishui(ctx) {
                       avatarUrl: auth.avatar || undefined,
                       title: (auth && auth.nickname) || '汽水音乐用户',
                       badge: auth && auth.isVip ? '汽水 VIP' : '已登录',
-                      subtitle: `已同步 ${userPlaylists.length} 个个人歌单 · 无感桥接弥音无损音源`,
+                      subtitle: `已同步 ${userPlaylists.length} 个歌单 · 无损桥接`,
                       primaryAction: { label: '刷新', action: 'refreshUserPlaylists', loading: loadingUserPlaylists },
                       secondaryAction: { label: '账号', action: 'switchTab', payload: { value: 'connect' } },
                     }
@@ -3052,7 +3068,7 @@ async function setupQishui(ctx) {
                       tone: 'teal',
                       title: '汽水音乐已就绪',
                       badge: '免登录直解',
-                      subtitle: '一键官方网页登录同步红心与自建歌单，或粘贴分享链接直听',
+                      subtitle: '网页登录 / 分享链接直听',
                       primaryAction: { label: '去登录', action: 'switchTab', payload: { value: 'connect' } },
                     },
               ],
@@ -3091,7 +3107,7 @@ async function setupQishui(ctx) {
                   {
                     type: 'compact-header',
                     title: '我导入的汽水歌单',
-                    subtitle: `已保存 ${savedPlaylists.length} 个汽水分享歌单（点进详情可单独删除）`,
+                    subtitle: `已保存 ${savedPlaylists.length} 个分享歌单 · 可进详情删除`,
                     primaryAction: { label: '解析新链接', action: 'switchTab', payload: { value: 'connect' } },
                     secondaryAction: { label: '清空全部', action: 'clearSavedPlaylists' },
                   },
@@ -3207,7 +3223,7 @@ async function setupQishui(ctx) {
                 compact: true,
                 tone: 'teal',
                 title: '免登录直解汽水歌单 / 单曲',
-                subtitle: '在汽水音乐 App 点「分享 → 复制链接」粘贴即可解析全量曲目并 4 并发迁入弥音，完全绕开字节 2046 风控',
+                subtitle: '粘贴分享链接解析 · 4 并发迁入弥音',
                 badge: '零风控 · 推荐',
               },
               {
@@ -3232,8 +3248,8 @@ async function setupQishui(ctx) {
                   avatarUrl: auth.avatar || undefined,
                   title: (auth && auth.nickname) || '已登录汽水音乐',
                   subtitle: auth && auth.isVip
-                    ? '汽水 VIP 已连接 · 已自动同步你的个人「我喜欢」与自建歌单，播放无缝桥接弥音无损音源。'
-                    : '已登录汽水账号 · 支持同步个人歌单与解析任意汽水分享链接。',
+                    ? '汽水 VIP 已连接 · 个人歌单已同步 · 播放无损桥接'
+                    : '已登录汽水账号 · 支持同步歌单与解析分享链接',
                   badge: auth && auth.isVip ? '汽水 VIP' : '已登录',
                   stats: [
                     { label: '已同步歌单', value: String(userPlaylists.length) },
@@ -3250,7 +3266,7 @@ async function setupQishui(ctx) {
                 {
                   type: 'compact-header',
                   title: '抖音 / 汽水账号网页登录',
-                  subtitle: '打开抖音官方网页完成登录并自动回传并实时核验汽水个人歌单',
+                  subtitle: '官方网页登录并自动回传凭证',
                   badge: '需核验',
                 },
                 ...(qrState.statusText && !(qrState.imageUrl || qrState.value)
@@ -3279,7 +3295,7 @@ async function setupQishui(ctx) {
               {
                 type: 'collapsible',
                 id: 'qsCustomApiFold',
-                title: hasCustomApi ? '已连接自建 qishui-api · Cookie / 实验性扫码' : '进阶：Cookie 智能粘贴 / 实验性协议扫码 / 自建 API',
+                title: hasCustomApi ? '已配置：Cookie / 扫码 / API' : '进阶：Cookie / 扫码 / API',
                 badge: hasCustomApi ? '已配置' : '进阶',
                 defaultOpen: suggestCookieFallback || Boolean(qrState.imageUrl || qrState.value),
                 blocks: [
@@ -3310,18 +3326,22 @@ async function setupQishui(ctx) {
                           id: 'qishuiQrLoginCard',
                           value: qrState.value || '',
                           imageUrl: qrState.imageUrl || undefined,
-                          title: '实验性协议扫码（字节 2046 风控限制）',
+                          title: '实验性协议扫码',
                           statusText: qrState.statusText,
-                          subtitle: '说明：字节通行证对非官方桌面端常触发 2046 二次滑块，如命中请使用上方免登录分享链接或 Cookie。',
-                          actionLabel: '刷新二维码',
-                          action: 'startQr',
+                          subtitle: '可点下方按钮保存高清二维码到相册。字节对非官方桌面端常触发 2046 滑块，命中时请改用分享链接或 Cookie。',
+                          actionLabel: '保存高清二维码到相册',
+                          action: 'saveQr',
+                        },
+                        {
+                          type: 'button-row',
+                          buttons: [{ id: 'qsRefreshQr', label: '刷新二维码', action: 'startQr', variant: 'secondary' }],
                         },
                       ]
                     : [
                         {
                           type: 'button-row',
                           buttons: [
-                            { id: 'qsStartQr', label: '实验性协议扫码（易命中 2046）', action: 'startQr', variant: 'secondary' },
+                            { id: 'qsStartQr', label: '协议扫码', action: 'startQr', variant: 'secondary' },
                           ],
                         },
                       ]),
@@ -3353,7 +3373,7 @@ async function setupQishui(ctx) {
                 ? [
                     {
                       type: 'button-row',
-                      buttons: [{ id: 'qsClearApi', label: '断开自建 API 并恢复纯本地模式', action: 'clearCustomApi', variant: 'secondary' }],
+                      buttons: [{ id: 'qsClearApi', label: '断开并恢复本地', action: 'clearCustomApi', variant: 'secondary' }],
                     },
                   ]
                 : []),
@@ -3377,6 +3397,19 @@ async function setupQishui(ctx) {
         }
         if (action === 'startQr') {
           await startQishuiQrLogin();
+          return;
+        }
+        if (action === 'saveQr') {
+          if (!qrState.value && !qrState.imageUrl) {
+            ctx.ui.toast('请先生成登录二维码');
+            return;
+          }
+          await mliHandleQrSave(ctx, '汽水音乐', {
+            text: qrState.value || '',
+            imageUrl: qrState.imageUrl || '',
+            fileName: `MELUNE_QISHUI_QR_${Date.now()}`,
+            size: 1080,
+          });
           return;
         }
         if (action === 'refreshUserPlaylists') {
@@ -3645,11 +3678,6 @@ async function setupQq(ctx) {
     let linkInput = '';
     let parsingLink = false;
     let cookieInput = '';
-    let phoneInput = '';
-    let smsCodeInput = '';
-    let smsStatusText = '';
-    let smsSending = false;
-    let smsSentAt = 0;
     let webLoginBusy = false;
     let qrState = { channel: 'wx', imageUrl: '', status: 'idle', statusText: '' };
     let qrPollGen = 0;
@@ -3813,9 +3841,7 @@ async function setupQq(ctx) {
       const errMsg = String((data && (data.errMsg || data.msg || data.errmsg)) || '').trim();
       if (c === 1000 || c === 104401 || c === 104400) return `授权凭证无效或已过期 (${c})，请刷新二维码重新扫码`;
       if (c === 20261) return '登录参数校验未通过 (20261)，请重试或切换登录方式';
-      if (c === 20271) return '短信验证码错误或已失效 (20271)，请核对后重试';
       if (c === 20272 || c === 20274) return `账号绑定状态异常 (${c})，请先在 QQ 音乐官方 App 确认账号绑定`;
-      if (c === 20276) return '该手机号触发腾讯滑块安全验证 (20276)，建议使用上方微信或 QQ 扫码登录';
       if (c === 20277 || c === 20278 || c === 20450) return `账号当前受限 (${c})，暂无法通过此通道登录`;
       if (c === 20279) return '登录设备数已达上限 (20279)，请在 QQ 音乐官方 App 清理旧设备';
       if (c === 100001 || c === 104604) return `操作过于频繁 (${c})，请等待 1 分钟后再试`;
@@ -3903,8 +3929,6 @@ async function setupQq(ctx) {
       await ctx.storage.set(STORAGE_AUTH_KEY, auth);
       stopQrPolling();
       qrState = { channel: effectiveLoginType === 2 ? 'qq' : 'wx', imageUrl: '', status: 'idle', statusText: '' };
-      smsStatusText = '';
-      smsCodeInput = '';
       profileSyncError = '';
       activeTab = 'browse';
       ctx.ui.haptic('success');
@@ -3935,77 +3959,6 @@ async function setupQq(ctx) {
         throw new Error(describeQqLoginError(reqNode.code, reqNode.data));
       }
       await finalizeQqLoginData(reqNode.data || {}, isWx ? 1 : 2);
-    }
-
-    async function sendQqPhoneAuthCode(rawPhone) {
-      const cleanPhone = String(rawPhone !== undefined && rawPhone !== null ? rawPhone : phoneInput).replace(/\D/g, '');
-      phoneInput = cleanPhone;
-      if (!/^1\d{10}$/.test(cleanPhone)) {
-        smsStatusText = '请输入正确的 11 位中国大陆手机号';
-        ctx.ui.toast(smsStatusText);
-        ctx.ui.refreshPanel();
-        return;
-      }
-      if (smsSending) return;
-      smsSending = true;
-      smsStatusText = '正在发送 QQ 音乐短信验证码…';
-      ctx.ui.refreshPanel();
-      try {
-        const reqNode = await musicuAndroidLoginPost(
-          'music.login.LoginServer',
-          'SendPhoneAuthCode',
-          { tmeAppid: 'qqmusic', areaCode: '86', phoneNo: cleanPhone },
-          { tmeLoginMethod: 3 },
-        );
-        const code = Number(reqNode.code || 0);
-        if (code === 0) {
-          smsSentAt = Date.now();
-          smsStatusText = `验证码已发送至 ${cleanPhone.slice(0, 3)}****${cleanPhone.slice(-4)}，请在下方输入后登录`;
-          ctx.ui.haptic('success');
-          ctx.ui.toast('短信验证码已发送');
-        } else {
-          smsStatusText = describeQqLoginError(code, reqNode.data);
-          ctx.ui.toast(smsStatusText, 3600);
-        }
-      } catch (e) {
-        smsStatusText = `发送失败：${(e && e.message) || '请检查网络连接'}`;
-        ctx.ui.toast(smsStatusText);
-      } finally {
-        smsSending = false;
-        ctx.ui.refreshPanel();
-      }
-    }
-
-    async function loginWithQqPhoneCode(rawCode) {
-      const cleanPhone = String(phoneInput || '').replace(/\D/g, '');
-      const cleanCode = String(rawCode !== undefined && rawCode !== null ? rawCode : smsCodeInput).replace(/\D/g, '');
-      smsCodeInput = cleanCode;
-      if (!/^1\d{10}$/.test(cleanPhone)) {
-        ctx.ui.toast('请先在上方填写 11 位手机号并获取验证码');
-        return;
-      }
-      if (cleanCode.length < 4) {
-        ctx.ui.toast('请输入短信收到的数字验证码');
-        return;
-      }
-      smsStatusText = '正在验证短信验证码并同步凭证…';
-      ctx.ui.refreshPanel();
-      try {
-        const reqNode = await musicuAndroidLoginPost(
-          'music.login.LoginServer',
-          'Login',
-          { phoneNo: cleanPhone, code: cleanCode, loginMode: 1 },
-          { tmeLoginMethod: 3, tmeLoginType: 0 },
-        );
-        if (Number(reqNode.code || 0) !== 0) {
-          throw new Error(describeQqLoginError(reqNode.code, reqNode.data));
-        }
-        await finalizeQqLoginData(reqNode.data || {}, 0);
-      } catch (e) {
-        smsStatusText = (e && e.message) || '手机验证码登录失败，请重试';
-        ctx.ui.toast(smsStatusText, 3600);
-        ctx.ui.refreshPanel();
-      }
     }
 
     async function startQqWebLogin() {
@@ -4255,7 +4208,7 @@ async function setupQq(ctx) {
       );
       const codeM = /[?&]code=([^&#\s]+)/.exec(loc);
       if (!codeM || !codeM[1]) {
-        throw new Error('QQ 互联授权回调未返回 code，请重新扫码或改用微信 / 手机号登录');
+        throw new Error('QQ 互联授权回调未返回 code，请重新扫码或改用微信登录');
       }
       await exchangeQqMusicLoginCode(codeM[1], 'qq');
     }
@@ -4268,7 +4221,7 @@ async function setupQq(ctx) {
       try {
         const showRes = await ctx.http.request({
           method: 'GET',
-          url: `https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=${Math.random()}&daid=383&pt_3rd_aid=100497308`,
+          url: `https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=8&d=220&v=4&t=${Math.random()}&daid=383&pt_3rd_aid=100497308`,
           headers: { 'User-Agent': QQ_UA, Referer: 'https://xui.ptlogin2.qq.com/' },
           responseType: 'base64',
           connectTimeoutMs: 7000,
@@ -4354,7 +4307,7 @@ async function setupQq(ctx) {
       }
     }
 
-    async function resolveKugouUrlViaHost(bridgedSong, quality) {
+    async function resolveHostAudioUrl(bridgedSong, quality) {
       if (!bridgedSong || !bridgedSong.hash || !ctx.kugou || typeof ctx.kugou.getSongUrl !== 'function') return null;
       const res = await ctx.kugou.getSongUrl(bridgedSong.hash, quality || '320', {
         albumId: bridgedSong.albumId,
@@ -4924,7 +4877,7 @@ async function setupQq(ctx) {
         .trim();
     }
 
-    async function matchToKugouSong(track) {
+    async function matchToMeluneSong(track) {
       const primaryArtist = String(track.artist || '').split(/[/、&,，]+/)[0] || '';
       const kw = `${track.title} ${primaryArtist}`.trim();
       if (!kw) return null;
@@ -4961,7 +4914,7 @@ async function setupQq(ctx) {
       const safeIdx = Math.max(0, Math.min(tracks.length - 1, Number(startIndex) || 0));
       // Do NOT bypass the user's configured audio source priority (e.g. LX custom source or Smart Unblock)
       // by hardcoding a pre-resolved QQ vkey URL; pass rich track metadata so MELUNE's unified resolver chain
-      // honors source priority first and cleanly falls back to QQ direct / KuGou bridge.
+      // honors source priority first and cleanly falls back to QQ direct / host-library bridge.
       const queueSongs = tracks.map((t) => ({
         id: `qqm_${t.qqMid}`,
         hash: '',
@@ -5098,7 +5051,7 @@ async function setupQq(ctx) {
             const idx = cursor;
             cursor += 1;
             if (idx >= tracks.length) break;
-            const hit = await matchToKugouSong(tracks[idx]).catch(() => null);
+            const hit = await matchToMeluneSong(tracks[idx]).catch(() => null);
             results[idx] = hit;
             finished += 1;
             if (hit) matchedCount += 1;
@@ -5112,10 +5065,10 @@ async function setupQq(ctx) {
         };
         await Promise.all(Array.from({ length: Math.min(4, tracks.length) }, () => runWorker()));
         const matchedSongs = results.filter(Boolean);
-        if (!matchedSongs.length) throw new Error('未能匹配到酷狗曲库曲目，请检查弥音登录态');
+        if (!matchedSongs.length) throw new Error('未能匹配到弥音曲库曲目，请检查弥音登录态');
         const created = await ctx.kugou.createPlaylist(targetName, false);
         const listId = created && (created.listId || created.id);
-        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音酷狗账号');
+        if (!listId) throw new Error('创建云端歌单失败，请先登录弥音账号');
         for (let i = 0; i < matchedSongs.length; i += 30) {
           await ctx.kugou.addTracksToPlaylist(listId, matchedSongs.slice(i, i + 30));
         }
@@ -5213,9 +5166,9 @@ async function setupQq(ctx) {
           const mid = rawId.slice(4);
           const direct = await resolveQqTrackUrl(mid, mid, quality).catch(() => null);
           if (direct && direct.url) return direct;
-          // Seamless KuGou bridge when user plays a VIP QQ track without QQ login
-          const bridged = await matchToKugouSong(song).catch(() => null);
-          const bridgedStream = await resolveKugouUrlViaHost(bridged, quality);
+          // Seamless host-library bridge when user plays a VIP QQ track without QQ login
+          const bridged = await matchToMeluneSong(song).catch(() => null);
+          const bridgedStream = await resolveHostAudioUrl(bridged, quality);
           if (bridgedStream && bridgedStream.url) {
             return { ...bridgedStream, sourceTag: 'QQ歌单 · 弥音桥接' };
           }
@@ -5354,7 +5307,7 @@ async function setupQq(ctx) {
                   buttons: [
                     {
                       id: 'qqCopyPlaylistLink',
-                      label: '复制 QQ 音乐链接',
+                      label: '复制歌单链接',
                       action: 'copySelectedLink',
                     },
                   ],
@@ -5387,7 +5340,7 @@ async function setupQq(ctx) {
                       avatarUrl: auth.avatar || undefined,
                       title: auth.nickname || `QQ ${auth.uin}`,
                       badge: auth.vipLabel || '已登录',
-                      subtitle: `已同步 ${userPlaylists.length} 个歌单 · 支持无损 vkey 播流`,
+                      subtitle: `已同步 ${userPlaylists.length} 个歌单 · 无损 vkey 播流`,
                       primaryAction: { label: '刷新', action: 'refreshUserPlaylists', loading: loadingUserPlaylists },
                       secondaryAction: { label: '账号', action: 'switchTab', payload: { value: 'connect' } },
                     }
@@ -5397,7 +5350,7 @@ async function setupQq(ctx) {
                       tone: 'emerald',
                       title: 'QQ 音乐音源已就绪',
                       badge: '免登录直听',
-                      subtitle: '扫码或手机验证码登录可解锁个人红心歌单与绿钻音质',
+                      subtitle: '微信 / QQ 扫码解锁红心与绿钻',
                       primaryAction: { label: '去登录', action: 'switchTab', payload: { value: 'connect' } },
                     },
                 ...(loggedIn && profileSyncError
@@ -5536,7 +5489,7 @@ async function setupQq(ctx) {
                   tone: 'emerald',
                   avatarUrl: auth.avatar || undefined,
                   title: auth.nickname || `QQ ${auth.uin}`,
-                  subtitle: `${auth.loginType === 1 ? '微信授权' : 'QQ 授权'} · ID ${auth.uin} · 已绑定 QQ 音乐安卓 CGI 凭证`,
+                  subtitle: `${auth.loginType === 1 ? '微信授权' : 'QQ 授权'} · UIN ${auth.uin}`,
                   badge: auth.vipLabel || '已登录',
                   stats: [
                     { label: '已同步歌单', value: String(userPlaylists.length) },
@@ -5555,7 +5508,7 @@ async function setupQq(ctx) {
                   compact: true,
                   tone: 'emerald',
                   title: '连接 QQ 音乐账号',
-                  subtitle: '推荐微信扫码或 QQ 扫码；也支持手机验证码与免登录链接直读',
+                  subtitle: '微信 / QQ 扫码 · 网页登录 · 链接直读',
                   badge: '三通道登录',
                 },
                 ...(qrState.imageUrl
@@ -5568,11 +5521,22 @@ async function setupQq(ctx) {
                         title: qrState.channel === 'wx' ? '微信扫码登录 QQ 音乐' : '手机 QQ 扫码登录 QQ 音乐',
                         statusText: qrState.statusText,
                         subtitle:
-                          qrState.channel === 'wx'
+                          (qrState.channel === 'wx'
                             ? '打开微信扫一扫完成授权，自动同步个人歌单与直连音源。'
-                            : '打开手机 QQ 扫一扫确认授权，自动换取 QQ 音乐凭证。',
-                        actionLabel: '刷新二维码',
-                        action: qrState.channel === 'wx' ? 'startWxQr' : 'startQqQr',
+                            : '打开手机 QQ 扫一扫确认授权，自动换取 QQ 音乐凭证。') + ' 下方可保存高清二维码到相册。',
+                        actionLabel: '保存高清二维码到相册',
+                        action: 'saveQr',
+                      },
+                      {
+                        type: 'button-row',
+                        buttons: [
+                          {
+                            id: 'qqRefreshQr',
+                            label: '刷新二维码',
+                            action: qrState.channel === 'wx' ? 'startWxQr' : 'startQqQr',
+                            variant: 'secondary',
+                          },
+                        ],
                       },
                     ]
                   : qrState.statusText
@@ -5583,9 +5547,14 @@ async function setupQq(ctx) {
                   buttons: [
                     { id: 'qqStartWxQr', label: '微信扫码', action: 'startWxQr', variant: 'primary' },
                     { id: 'qqStartQqQr', label: 'QQ 扫码', action: 'startQqQr', variant: 'secondary' },
+                  ],
+                },
+                {
+                  type: 'button-row',
+                  buttons: [
                     {
                       id: 'qqWebLogin',
-                      label: webLoginBusy ? '已打开…' : '网页登录',
+                      label: webLoginBusy ? '正在打开网页…' : '官方网页登录',
                       action: 'startWebLogin',
                       variant: 'secondary',
                     },
@@ -5612,52 +5581,10 @@ async function setupQq(ctx) {
 
           sections.push({
             blocks: [
-              ...(!loggedIn
-                ? [
-                    {
-                      type: 'collapsible',
-                      id: 'qqPhoneSmsFold',
-                      title: '手机号验证码登录（免切 App 扫码）',
-                      badge: '短信直登',
-                      defaultOpen: Boolean(smsStatusText || smsSentAt > 0),
-                      blocks: [
-                        {
-                          type: 'text-input',
-                          id: 'qqPhoneInput',
-                          label: '中国大陆手机号（+86）',
-                          placeholder: '输入 11 位手机号，点右侧获取短信验证码',
-                          value: phoneInput,
-                          action: 'sendPhoneCode',
-                          submitLabel: smsSending ? '发送中…' : '获取验证码',
-                          clearable: true,
-                        },
-                        ...(smsStatusText
-                          ? [
-                              {
-                                type: 'notice',
-                                text: smsStatusText,
-                                tone: /失败|错误|受限|滑块|20276/.test(smsStatusText) ? 'warning' : 'info',
-                              },
-                            ]
-                          : []),
-                        {
-                          type: 'text-input',
-                          id: 'qqSmsCodeInput',
-                          label: '输入 6 位短信验证码',
-                          placeholder: '输入收到的短信验证码',
-                          value: smsCodeInput,
-                          action: 'loginWithPhoneCode',
-                          submitLabel: '验证码登录',
-                          clearable: true,
-                        },
-                      ],
-                    },
-                  ]
-                : []),
               {
                 type: 'collapsible',
                 id: 'qqCookieFold',
-                title: loggedIn ? '更新 QQ 音乐 Cookie 凭证' : '备选：粘贴浏览器 Cookie 登录',
+                title: loggedIn ? '更新 Cookie 凭证' : '粘贴 Cookie 登录',
                 badge: '最稳定',
                 blocks: [
                   {
@@ -5681,7 +5608,7 @@ async function setupQq(ctx) {
                 type: 'toggle',
                 id: 'qqEnableSource',
                 label: '作为弥音解灰 / 换源音源通道',
-                sub: '开启后，酷狗灰歌或换源面板可自动调用 QQ 音乐曲库匹配与播流',
+                sub: '开启后，弥音灰歌或换源面板可自动调用 QQ 音乐曲库匹配与播流',
                 value: Boolean(prefs.enableAsAudioSource),
                 action: 'toggleAudioSource',
               },
@@ -5720,12 +5647,16 @@ async function setupQq(ctx) {
           await startQqQrLogin();
           return;
         }
-        if (action === 'sendPhoneCode') {
-          await sendQqPhoneAuthCode(payload && payload.value);
-          return;
-        }
-        if (action === 'loginWithPhoneCode') {
-          await loginWithQqPhoneCode(payload && payload.value);
+        if (action === 'saveQr') {
+          if (!qrState.imageUrl) {
+            ctx.ui.toast('请先生成登录二维码');
+            return;
+          }
+          await mliHandleQrSave(ctx, 'QQ 音乐', {
+            imageUrl: qrState.imageUrl,
+            fileName: `MELUNE_QQ_QR_${qrState.channel || 'scan'}_${Date.now()}`,
+            size: 1080,
+          });
           return;
         }
         if (action === 'openTopChart' && payload && payload.topId) {
@@ -5857,8 +5788,6 @@ async function setupQq(ctx) {
           };
           userPlaylists = [];
           profileSyncError = '';
-          smsStatusText = '';
-          smsCodeInput = '';
           qrState = { channel: 'wx', imageUrl: '', status: 'idle', statusText: '' };
           await ctx.storage.set(STORAGE_AUTH_KEY, auth);
           ctx.ui.toast('已退出 QQ 音乐登录');
@@ -5881,11 +5810,247 @@ async function setupQq(ctx) {
 }
 
 
+
+// ===== 高清二维码离线编码与相册保存（共享） =====
+// qrcode-generator v1.4.4 · MIT · Copyright (c) 2009 Kazuhiko Arase
+const mliQrFactory = (function () {
+    // qrcode-generator v1.4.4 · MIT · Copyright (c) 2009 Kazuhiko Arase
+  var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1})},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(o*r,n*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)};
+  return qrcode;
+})();
+
+// 用离线矩阵生成正方形高清二维码（1080 档）：WebView 有 Canvas 时输出 PNG，无 Canvas 时回退 GIF 位图。
+function mliQrHighResDataUri(text, size) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  let qr;
+  try {
+    qr = mliQrFactory(0, 'M');
+    qr.addData(raw);
+    qr.make();
+  } catch (err) {
+    return null;
+  }
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  const total = n + quiet * 2;
+  const target = Math.max(512, Number(size) || 1080);
+  const cell = Math.max(2, Math.floor(target / total));
+  const px = cell * total;
+  const doc = typeof document !== 'undefined' ? document : null;
+  if (doc && typeof doc.createElement === 'function') {
+    try {
+      const canvas = doc.createElement('canvas');
+      canvas.width = px;
+      canvas.height = px;
+      const g = canvas.getContext && canvas.getContext('2d');
+      if (g) {
+        g.fillStyle = '#FFFFFF';
+        g.fillRect(0, 0, px, px);
+        g.fillStyle = '#000000';
+        for (let r = 0; r < n; r += 1) {
+          for (let c = 0; c < n; c += 1) {
+            if (qr.isDark(r, c)) g.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+          }
+        }
+        const uri = canvas.toDataURL('image/png');
+        if (uri && uri.indexOf('data:image/png') === 0) {
+          return { dataUri: uri, width: px, height: px, format: 'png' };
+        }
+      }
+    } catch (err) {}
+  }
+  try {
+    const uri = qr.createDataURL(cell, quiet * cell);
+    if (uri && uri.indexOf('data:image/') === 0) {
+      return { dataUri: uri, width: px, height: px, format: 'gif' };
+    }
+  } catch (err) {}
+  return null;
+}
+
+// 把官方二维码位图（QQ / 微信返回的原图）无平滑放大到 1080 正方形 PNG，保证像素边缘锐利。
+async function mliUpscaleQrImageDataUri(src, size) {
+  const raw = String(src || '').trim();
+  if (!raw) return null;
+  const normalized = /^data:|^https?:\/\//.test(raw) ? raw : 'data:image/png;base64,' + raw;
+  const target = Math.max(512, Number(size) || 1080);
+  const doc = typeof document !== 'undefined' ? document : null;
+  if (doc && typeof Image !== 'undefined' && normalized.indexOf('data:') === 0) {
+    try {
+      const img = new Image();
+      const loaded = await new Promise((resolve) => {
+        let settled = false;
+        const done = (ok) => {
+          if (settled) return;
+          settled = true;
+          resolve(ok);
+        };
+        img.onload = () => done(true);
+        img.onerror = () => done(false);
+        img.src = normalized;
+        if (img.complete && img.naturalWidth > 0) done(true);
+        setTimeout(() => done(false), 3500);
+      });
+      if (loaded && img.naturalWidth > 0) {
+        const canvas = doc.createElement('canvas');
+        canvas.width = target;
+        canvas.height = target;
+        const g = canvas.getContext && canvas.getContext('2d');
+        if (g) {
+          g.fillStyle = '#FFFFFF';
+          g.fillRect(0, 0, target, target);
+          g.imageSmoothingEnabled = false;
+          const pad = Math.round(target * 0.045);
+          const inner = target - pad * 2;
+          const ratio = Math.min(inner / img.naturalWidth, inner / img.naturalHeight);
+          const w = Math.max(1, Math.round(img.naturalWidth * ratio));
+          const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+          const dx = Math.round((target - w) / 2);
+          const dy = Math.round((target - h) / 2);
+          g.drawImage(img, dx, dy, w, h);
+          const uri = canvas.toDataURL('image/png');
+          if (uri && uri.indexOf('data:image/png') === 0) {
+            return { dataUri: uri, width: target, height: target, format: 'png' };
+          }
+        }
+      }
+    } catch (err) {}
+  }
+  return { dataUri: normalized, width: 0, height: 0, format: 'png' };
+}
+
+function mliQrUriExt(uri) {
+  const m = /^data:image\/([a-z0-9.+-]+);/i.exec(String(uri || ''));
+  const kind = (m && m[1] ? m[1].toLowerCase() : 'png').replace('jpeg', 'jpg').replace('svg+xml', 'png');
+  return kind === 'gif' || kind === 'jpg' || kind === 'webp' || kind === 'png' ? kind : 'png';
+}
+
+// 保存二维码位图到本地相册：优先 ctx 官方桥 → 桌面 Tauri → 安卓/iOS Capacitor → 浏览器下载。
+async function mliSaveQrToAlbum(ctx, opts) {
+  const options = opts || {};
+  const text = String(options.text || '').trim();
+  const targetSize = Number(options.size) || 1080;
+  let prepared = null;
+  if (text) prepared = mliQrHighResDataUri(text, targetSize);
+  if (!prepared && options.imageUrl) prepared = await mliUpscaleQrImageDataUri(options.imageUrl, targetSize);
+  if (!prepared || !prepared.dataUri) return { ok: false, reason: 'empty' };
+  let uri = prepared.dataUri;
+  if (uri.indexOf('data:image/svg+xml') === 0 && text) {
+    const again = mliQrHighResDataUri(text, targetSize);
+    if (again && again.dataUri) {
+      prepared = again;
+      uri = again.dataUri;
+    }
+  }
+  const ext = mliQrUriExt(uri);
+  const base =
+    String(options.fileName || 'melune-qrcode')
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .replace(/\.(png|jpg|jpeg|gif|webp|svg)$/i, '')
+      .slice(0, 80) || 'melune-qrcode';
+  const name = `${base}.${ext}`;
+  const dims = { name, width: prepared.width || 0, height: prepared.height || 0, format: ext };
+
+  // 1) 宿主未来开放的 ctx 图片保存桥（存在即优先）
+  const ui = (ctx && ctx.ui) || {};
+  const media = (ctx && ctx.media) || {};
+  const ctxBridges = [
+    ui.saveImageToGallery,
+    ui.saveImage,
+    ui.savePhoto,
+    ui.saveQRCode,
+    ui.saveQRCodeToAlbum,
+    ui.saveToGallery,
+    media.saveImage,
+  ].filter((fn) => typeof fn === 'function');
+  for (const bridge of ctxBridges) {
+    try {
+      const r = await bridge(uri, name);
+      if (!r || r.saved !== false) return { ok: true, via: 'ctx', ...dims };
+    } catch (err) {}
+  }
+
+  // 2) 原生桥：桌面 Tauri / 安卓 & iOS Capacitor
+  const g = typeof globalThis !== 'undefined' ? globalThis : {};
+  const w = g.window && g.window !== g ? g.window : g;
+  try {
+    const internals = (w && w.__TAURI_INTERNALS__) || (w && w.__TAURI__ && w.__TAURI__.core) || null;
+    if (internals && typeof internals.invoke === 'function') {
+      const r = await internals.invoke('echo_sys_save_image', {
+        base64Image: uri,
+        fileName: name,
+        base64_image: uri,
+        file_name: name,
+      });
+      if (!r || r.saved !== false) {
+        return { ok: true, via: 'tauri', path: (r && r.path) || '', ...dims };
+      }
+    }
+    const capPlugins = w && w.Capacitor && w.Capacitor.Plugins;
+    const echoSys = capPlugins && capPlugins.EchoSystem;
+    if (echoSys && typeof echoSys.saveImageToGallery === 'function') {
+      const r = await echoSys.saveImageToGallery({ base64Image: uri, fileName: name });
+      if (!r || r.saved !== false) return { ok: true, via: 'capacitor', ...dims };
+    }
+  } catch (err) {}
+
+  // 3) 浏览器 / PWA：触发标准下载
+  try {
+    const doc = w && w.document;
+    if (doc && typeof doc.createElement === 'function') {
+      const a = doc.createElement('a');
+      a.href = uri;
+      a.download = name;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      (doc.body || doc.documentElement).appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try {
+          a.remove();
+        } catch (err) {
+          try {
+            if (a.parentNode) a.parentNode.removeChild(a);
+          } catch (e2) {}
+        }
+      }, 600);
+      return { ok: true, via: 'download', ...dims };
+    }
+  } catch (err) {}
+
+  return { ok: false, reason: 'bridge-unavailable', ...dims };
+}
+
+async function mliHandleQrSave(ctx, platformLabel, opts) {
+  const res = await mliSaveQrToAlbum(ctx, opts || {});
+  const toast = (msg, ms) => {
+    try {
+      if (ctx && ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast(msg, ms || 2600);
+    } catch (err) {}
+  };
+  if (res.ok) {
+    const sizeText = res.width && res.height ? `（${res.width}×${res.height}）` : '';
+    const native = res.via === 'ctx' || res.via === 'tauri' || res.via === 'capacitor';
+    const where = native ? '高清二维码已保存到本地相册' : '高清二维码已下载到本地';
+    toast(`${platformLabel}${where}${sizeText}`, 2800);
+    try {
+      if (ctx && ctx.ui && typeof ctx.ui.haptic === 'function') ctx.ui.haptic('success');
+    } catch (err) {}
+    return res;
+  }
+  if (res.reason === 'empty') {
+    toast('二维码尚未生成，请稍后再试', 2600);
+  } else {
+    toast('当前环境无法直接写入相册，请长按二维码图片保存', 3200);
+  }
+  return res;
+}
+
 // ===== 主壳 =====
-const HUB_MOBILE_UA =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
-const HUB_IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const HUB_SHELL_KEY = 'hub.shell.v1';
+const HUB_TAB_IDS = ['home', 'netease', 'qq', 'qishui', 'universal'];
+const HUB_VERSION = '2.1.0';
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
@@ -5902,7 +6067,8 @@ module.exports = defineMelunePlugin({
       {
         id: 'netease',
         name: '网易云音乐',
-        desc: '官方网页扫码登录、免登录热榜 / 搜索 / 歌单链接直读、无损音源',
+        tag: '登录 / 直读',
+        desc: '官方网页登录或 PC 扫码登录；免登录热榜 / 搜索 / 公开歌单链接与 UID 直读；支持无损音源。',
         icon: 'music',
         from: '#e60026',
         to: '#ff4b6e',
@@ -5910,7 +6076,8 @@ module.exports = defineMelunePlugin({
       {
         id: 'qq',
         name: 'QQ 音乐',
-        desc: '官方网页登录、微信 / QQ 扫码、手机验证码、红心与个人歌单',
+        tag: '扫码 / 网页',
+        desc: '官方网页登录、微信扫码、手机 QQ 扫码或 Cookie 登录；支持红心与个人歌单同步、无损播流。',
         icon: 'music',
         from: '#12b76a',
         to: '#2dd4bf',
@@ -5918,23 +6085,17 @@ module.exports = defineMelunePlugin({
       {
         id: 'qishui',
         name: '汽水音乐',
-        desc: '抖音官方网页登录、零风控免登录分享链接、抖音热播精选',
+        tag: '分享 / 网页',
+        desc: '抖音官方网页登录、零风控免登录分享链接、抖音热播精选；可选自建 API 直出原流。',
         icon: 'sparkles',
         from: '#06b6d4',
         to: '#2563eb',
       },
       {
-        id: 'kugou',
-        name: '酷狗直转',
-        desc: '把弥音已登录酷狗账号里的歌单，按原始哈希无损复制为新歌单',
-        icon: 'headphones',
-        from: '#3456be',
-        to: '#5d82ff',
-      },
-      {
         id: 'universal',
         name: '通用歌单导入',
-        desc: '文本清单 / 任意平台链接，自动匹配弥音曲库并建单',
+        tag: '文本匹配',
+        desc: '粘贴「歌名 - 歌手」文本清单，自动匹配弥音曲库并创建新歌单；支持未匹配清单复制与分卷写入。',
         icon: 'playlist-add',
         from: '#8b5cf6',
         to: '#ec4899',
@@ -5952,9 +6113,7 @@ module.exports = defineMelunePlugin({
         activePlatform = saved.activePlatform;
       }
     } catch {}
-    if (!['home', 'netease', 'qq', 'qishui', 'kugou', 'universal'].includes(activePlatform)) {
-      activePlatform = 'home';
-    }
+    if (!HUB_TAB_IDS.includes(activePlatform)) activePlatform = 'home';
 
     let hubLinkInput = '';
     const baseUi = ctx.ui || {};
@@ -5984,7 +6143,10 @@ module.exports = defineMelunePlugin({
         set: (k, v) => ctx.storage.set(prefix + k, v),
         remove: (k) => ctx.storage.remove(prefix + k),
       };
-      proxy.ui = {
+      const wrapUi = (fn) => (...args) => {
+        if (typeof fn === 'function') return fn(...args);
+      };
+      const rawUi = {
         toast: (msg, ms) => {
           if (typeof baseUi.toast === 'function') return baseUi.toast(msg, ms);
         },
@@ -5997,6 +6159,11 @@ module.exports = defineMelunePlugin({
         },
         refreshPanel: () => refresh(),
       };
+      // 透传宿主未来可能开放的图片保存桥；其余 UI 能力保持最小白名单
+      ['saveImageToGallery', 'saveImage', 'savePhoto', 'saveQRCode', 'saveQRCodeToAlbum', 'saveToGallery'].forEach((k) => {
+        if (typeof baseUi[k] === 'function') rawUi[k] = baseUi[k].bind(baseUi);
+      });
+      proxy.ui = rawUi;
       proxy.__setInterval = (fn, ms) => {
         const id = setInterval(() => {
           if (disposed) return;
@@ -6039,101 +6206,26 @@ module.exports = defineMelunePlugin({
       return proxy;
     }
 
-    // ---------- 酷狗直转 ----------
-    const kg = {
+    // ---------- 通用歌单导入 ----------
+    const uni = {
+      input: '',
+      phase: 'idle',
       loading: false,
-      loaded: false,
       error: '',
-      items: [],
-      copyingIndex: -1,
-      lastCreated: null,
+      label: '',
+      matched: [],
+      unmatched: [],
+      total: 0,
+      done: 0,
+      truncated: 0,
+      targetName: '',
+      suggestedName: '全源导入 · 歌单',
+      importing: false,
+      importedId: '',
+      importedName: '',
+      importedCount: 0,
     };
-
-    function hubKugouSongFromRaw(item) {
-      const hash = String(item.hash || item.FileHash || '').trim();
-      if (!/^[a-f0-9]{32}$/i.test(hash)) return null;
-      let title = String(item.name || item.songname || '').trim();
-      let artist = '';
-      if (Array.isArray(item.singerinfo) && item.singerinfo.length) {
-        artist = item.singerinfo
-          .map((s) => String((s && s.name) || '').trim())
-          .filter(Boolean)
-          .join(' / ');
-      } else if (item.singername) {
-        artist = String(item.singername).trim();
-      }
-      if (!artist && item.filename && String(item.filename).includes(' - ')) {
-        const parts = String(item.filename).split(' - ');
-        artist = parts[0].trim();
-        title = parts.slice(1).join(' - ').trim() || title;
-      }
-      if (!title) return null;
-      const cover = String((item.trans_param && item.trans_param.union_cover) || item.cover || '').replace('{size}', '240');
-      return {
-        id: hash,
-        hash,
-        title,
-        artist,
-        album: String((item.albuminfo && item.albuminfo.name) || item.album_name || ''),
-        duration: msToSec(item.timelen || item.duration),
-        coverUrl: cover,
-      };
-    }
-
-    async function hubFetchKugouCollection(gcid) {
-      const page = await ctx.http.getText(
-        `https://www.kugou.com/songlist/${encodeURIComponent(gcid)}/`,
-        { 'User-Agent': HUB_MOBILE_UA, Referer: 'https://m.kugou.com/' },
-        12000,
-      );
-      const html = String((page && page.body) || '');
-      const m = /window\.\$output\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/.exec(html);
-      if (!m) throw new Error('未能解析酷狗歌单页面（歌单可能为私密，请设为公开后重试）');
-      let data;
-      try {
-        data = JSON.parse(m[1]);
-      } catch {
-        throw new Error('酷狗歌单页面数据解析失败');
-      }
-      const info = (data && data.info) || {};
-      const listInfo = info.listinfo || {};
-      const rawSongs = Array.isArray(info.songs) ? info.songs : [];
-      const songs = [];
-      for (const item of rawSongs) {
-        const song = hubKugouSongFromRaw(item);
-        if (song) songs.push(song);
-        if (songs.length >= UNIVERSAL_MAX_TRACKS) break;
-      }
-      if (!songs.length) throw new Error('该酷狗歌单暂无可读取曲目');
-      const name = String(listInfo.name || '酷狗歌单').trim();
-      return { name, songs, total: Number(listInfo.count || songs.length) };
-    }
-
-    async function hubFetchKugouSpecial(specialid) {
-      const songs = [];
-      let total = 0;
-      let name = `酷狗歌单 ${specialid}`;
-      for (let page = 1; page <= 10; page += 1) {
-        const json = await ctx.http.getJson(
-          `http://mobilecdn.kugou.com/api/v3/special/song?specialid=${encodeURIComponent(specialid)}&page=${page}&pagesize=300&version=9108&area_code=1`,
-          { 'User-Agent': HUB_IPHONE_UA },
-          10000,
-        );
-        const data = (json && json.data) || {};
-        total = Number(data.total || total);
-        const list = Array.isArray(data.info) ? data.info : [];
-        if (!list.length) break;
-        if (data.specialname) name = String(data.specialname).trim() || name;
-        for (const item of list) {
-          const song = hubKugouSongFromRaw(item);
-          if (song) songs.push(song);
-          if (songs.length >= UNIVERSAL_MAX_TRACKS) break;
-        }
-        if (songs.length >= UNIVERSAL_MAX_TRACKS || list.length < 300) break;
-      }
-      if (!songs.length) throw new Error('未能读取该酷狗精选歌单');
-      return { name, songs, total: Math.max(total, songs.length) };
-    }
+    let uniSeq = 0;
 
     async function hubResolvePlaylistName(desired, fallback) {
       const reserved = /^(我喜欢|默认收藏|收藏|我的喜欢|我喜欢的音乐)$/i;
@@ -6157,197 +6249,6 @@ module.exports = defineMelunePlugin({
         if (!names.has(candidate.toLowerCase())) return candidate;
       }
       return `${clean.slice(0, 33)} (${Date.now() % 10000})`;
-    }
-
-    async function hubLoadKugou() {
-      if (kg.loading) return;
-      if (!ctx.kugou || typeof ctx.kugou.listUserPlaylists !== 'function') {
-        kg.loaded = true;
-        kg.error = '当前宿主版本不支持读取酷狗账号歌单';
-        return;
-      }
-      kg.loading = true;
-      kg.error = '';
-      refresh();
-      try {
-        const res = await ctx.kugou.listUserPlaylists();
-        const list = Array.isArray(res) ? res : res && res.playlists;
-        kg.items = Array.isArray(list) ? list : [];
-        kg.loaded = true;
-      } catch (err) {
-        kg.error = (err && err.message) || '读取酷狗账号歌单失败，请确认弥音已登录酷狗账号';
-      } finally {
-        kg.loading = false;
-        refresh();
-      }
-    }
-
-    async function hubKugouCopy(index) {
-      const p = kg.items[index];
-      if (!p || kg.copyingIndex >= 0) return;
-      const pname = String(p.name || '酷狗歌单');
-      kg.copyingIndex = index;
-      refresh();
-      try {
-        let tracks = [];
-        if (typeof ctx.kugou.getPlaylistTracks === 'function') {
-          try {
-            const direct = await ctx.kugou.getPlaylistTracks(p.id, p.globalCollectionId);
-            const arr = Array.isArray(direct) ? direct : direct && direct.tracks;
-            if (Array.isArray(arr)) tracks = arr;
-          } catch {}
-        }
-        if (!tracks.length && p.globalCollectionId) {
-          const fetched = await hubFetchKugouCollection(p.globalCollectionId);
-          tracks = fetched.songs;
-        }
-        if (!tracks.length) throw new Error('无法读取该歌单曲目（可尝试在酷狗中设为公开）');
-        const baseName = await hubResolvePlaylistName(`${pname} · 转存`, `${pname} · 转存`);
-        let volume = 1;
-        let cursor = 0;
-        const created = [];
-        while (cursor < tracks.length) {
-          const name = buildSplitPlaylistName(baseName, volume);
-          const pl = await ctx.kugou.createPlaylist(name, false);
-          const listId = (pl && (pl.id || pl.listId)) || (typeof pl === 'string' ? pl : '');
-          if (!listId) throw new Error('创建歌单失败，请检查酷狗登录状态');
-          let added = 0;
-          while (cursor < tracks.length) {
-            const chunk = tracks.slice(cursor, cursor + 30);
-            try {
-              await ctx.kugou.addTracksToPlaylist(listId, chunk);
-              cursor += chunk.length;
-              added += chunk.length;
-            } catch (err) {
-              if (isPlaylistCapacityError(err) && added > 0) break;
-              throw err;
-            }
-          }
-          if (!added) throw new Error('写入新歌单失败（歌单容量不足或接口异常）');
-          created.push({ id: listId, name, count: added });
-          volume += 1;
-          if (volume > 30) throw new Error('歌单分卷数量过多，已中止');
-        }
-        if (typeof ctx.kugou.refreshPlaylists === 'function') {
-          try {
-            await ctx.kugou.refreshPlaylists();
-          } catch {}
-        }
-        kg.lastCreated = {
-          id: created[0].id,
-          name: created[0].name,
-          count: tracks.length,
-          volumes: created.length,
-        };
-        toast(`已无损转存 ${tracks.length} 首到「${created[0].name}」`, 3200);
-        if (typeof baseUi.haptic === 'function') baseUi.haptic();
-      } catch (err) {
-        toast((err && err.message) || '转存失败', 3200);
-      } finally {
-        kg.copyingIndex = -1;
-        refresh();
-      }
-    }
-
-    // ---------- 通用歌单导入 ----------
-    const uni = {
-      input: '',
-      phase: 'idle',
-      loading: false,
-      error: '',
-      label: '',
-      matched: [],
-      unmatched: [],
-      total: 0,
-      done: 0,
-      truncated: 0,
-      targetName: '',
-      suggestedName: '全源导入 · 歌单',
-      importing: false,
-      importedId: '',
-      importedName: '',
-      importedCount: 0,
-    };
-    let uniSeq = 0;
-
-    function hubDetectPlatformFromLink(raw) {
-      const t = String(raw || '').trim();
-      if (!/^https?:\/\//i.test(t) && !/163cn\.tv|y\.qq\.com|music\.163\.com|qishui|douyin\.com|kugou\.com/i.test(t)) {
-        return '';
-      }
-      if (/kugou\.com/i.test(t)) return 'kugou';
-      if (/music\.163\.com|163cn\.(?:tv|link)|y\.music\.163\.com/i.test(t)) return 'netease';
-      if (/y\.qq\.com|i\.y\.qq\.com|c6\.y\.qq\.com|qq\.com\/.*(?:playlist|playsquare|details)/i.test(t)) return 'qq';
-      if (/qishui|music\.douyin\.com|luna\.douyin|douyin\.com/i.test(t)) return 'qishui';
-      return '';
-    }
-
-    function hubParseKugouLink(raw) {
-      const text = String(raw || '').trim();
-      let m = /songlist\/(?:gcid_)?([A-Za-z0-9_-]{6,})/i.exec(text);
-      if (m) return { type: 'collection', id: m[1].replace(/^gcid_/i, '') };
-      m = /songlist\/single\/(\d+)\.html/i.exec(text) || /[?&](?:specialid|special_id)=(\d+)/i.exec(text);
-      if (m) return { type: 'special', id: m[1] };
-      m = /(?:gcid|global_collection_id)[=:]\s*([A-Za-z0-9_-]{6,})/i.exec(text);
-      if (m) return { type: 'collection', id: m[1] };
-      return null;
-    }
-
-    async function hubFetchUniversalKugou(raw) {
-      const parsed = hubParseKugouLink(raw);
-      if (!parsed) throw new Error('未识别到酷狗歌单链接或 gcid');
-      const fetched =
-        parsed.type === 'collection' ? await hubFetchKugouCollection(parsed.id) : await hubFetchKugouSpecial(parsed.id);
-      return fetched;
-    }
-
-    async function hubParseUniversalKugou(raw, mySeq) {
-      uni.input = raw;
-      uni.loading = true;
-      uni.phase = 'loading';
-      uni.error = '';
-      uni.matched = [];
-      uni.unmatched = [];
-      uni.importedId = '';
-      uni.importedName = '';
-      uni.importedCount = 0;
-      uni.done = 0;
-      uni.total = 0;
-      uni.truncated = 0;
-      uni.label = '酷狗歌单';
-      uni.targetName = '';
-      refresh();
-      try {
-        const fetched = await hubFetchUniversalKugou(raw);
-        if (mySeq !== uniSeq) return;
-        uni.label = `酷狗音乐 · ${fetched.name}`;
-        uni.suggestedName = fetched.name || '全源导入 · 歌单';
-        const seen = new Set();
-        for (const song of fetched.songs) {
-          const h = String(song.hash || '');
-          if (!h || seen.has(h)) continue;
-          seen.add(h);
-          uni.matched.push({
-            source: { title: song.title, artist: song.artist || '' },
-            song,
-          });
-        }
-        uni.unmatched = [];
-        uni.total = fetched.total || fetched.songs.length;
-        uni.truncated = Math.max(0, (fetched.total || 0) - fetched.songs.length);
-        uni.done = uni.matched.length;
-        uni.phase = uni.matched.length ? 'preview' : 'idle';
-        if (!uni.matched.length) uni.error = '该酷狗歌单暂无可读取曲目';
-      } catch (err) {
-        if (mySeq !== uniSeq) return;
-        uni.error = (err && err.message) || '酷狗歌单读取失败';
-        uni.phase = 'idle';
-      } finally {
-        if (mySeq === uniSeq) {
-          uni.loading = false;
-          refresh();
-        }
-      }
     }
 
     async function hubParseUniversalText(raw, mySeq) {
@@ -6421,25 +6322,13 @@ module.exports = defineMelunePlugin({
       refresh();
     }
 
-    async function hubParseUniversalInput(raw) {
-      const text = String(raw || '').trim();
-      uni.input = text;
-      if (!text) {
-        uni.error = '请先粘贴歌单链接或文本清单';
-        refresh();
-        return;
-      }
-      const mySeq = ++uniSeq;
-      if (uni.loading) {
-        uni.loading = false;
-        refresh();
-      }
-      const platform = hubDetectPlatformFromLink(text);
-      if (platform === 'kugou') {
-        await hubParseUniversalKugou(text, mySeq);
-        return;
-      }
-      await hubParseUniversalText(text, mySeq);
+    function hubDetectPlatformFromLink(raw) {
+      const t = String(raw || '').trim();
+      if (!/^https?:\/\//i.test(t) && !/163cn\.tv|y\.qq\.com|music\.163\.com|qishui|douyin\.com/i.test(t)) return '';
+      if (/music\.163\.com|163cn\.(?:tv|link)|y\.music\.163\.com/i.test(t)) return 'netease';
+      if (/y\.qq\.com|i\.y\.qq\.com|c6\.y\.qq\.com|qq\.com\/.*(?:playlist|playsquare|details)/i.test(t)) return 'qq';
+      if (/qishui|music\.douyin\.com|luna\.douyin|douyin\.com/i.test(t)) return 'qishui';
+      return '';
     }
 
     async function hubImportUniversal() {
@@ -6449,7 +6338,7 @@ module.exports = defineMelunePlugin({
         return;
       }
       if (!ctx.kugou || typeof ctx.kugou.createPlaylist !== 'function' || typeof ctx.kugou.addTracksToPlaylist !== 'function') {
-        toast('当前宿主不支持写入酷狗歌单');
+        toast('当前宿主不支持写入弥音歌单');
         return;
       }
       uni.importing = true;
@@ -6469,7 +6358,7 @@ module.exports = defineMelunePlugin({
           const name = buildSplitPlaylistName(baseName, volume);
           const pl = await ctx.kugou.createPlaylist(name, false);
           const listId = (pl && (pl.id || pl.listId)) || (typeof pl === 'string' ? pl : '');
-          if (!listId) throw new Error('创建新歌单失败，请检查酷狗登录状态');
+          if (!listId) throw new Error('创建新歌单失败，请确认弥音已登录账号');
           let added = 0;
           while (cursor < queue.length) {
             const chunk = queue.slice(cursor, cursor + 30);
@@ -6520,29 +6409,19 @@ module.exports = defineMelunePlugin({
 
     // ---------- 平台切换 / 智能链接 ----------
     async function hubSwitchPlatform(id, opts) {
-      if (!['home', 'netease', 'qq', 'qishui', 'kugou', 'universal'].includes(id)) return;
-      activePlatform = id;
+      activePlatform = HUB_TAB_IDS.includes(id) ? id : 'home';
       await persistShell();
-      if (id === 'kugou' && !kg.loaded && !kg.loading) {
-        void hubLoadKugou();
-      }
       if (!opts || !opts.silent) refresh();
     }
 
     async function hubHandleSmartInput(value) {
       const raw = String(value || '').trim();
       if (!raw) {
-        toast('请先粘贴歌单链接或文本清单');
+        toast('请先粘贴歌单链接或歌曲清单');
         return;
       }
       const platform = hubDetectPlatformFromLink(raw);
-      if (platform === 'kugou') {
-        await hubSwitchPlatform('universal', { silent: true });
-        await hubParseUniversalInput(raw);
-        refresh();
-        return;
-      }
-      if (platform === 'netease' || platform === 'qq' || platform === 'qishui') {
+      if (platform) {
         const panel = panels[platform];
         await hubSwitchPlatform(platform, { silent: true });
         if (!panel) {
@@ -6556,12 +6435,17 @@ module.exports = defineMelunePlugin({
         return;
       }
       if (/^https?:\/\//i.test(raw)) {
-        toast('暂不支持识别该链接，请在对应平台页使用链接导入');
+        await hubSwitchPlatform('universal', { silent: true });
+        uni.input = raw;
+        uni.error = '暂不支持该链接：请粘贴网易云 / QQ 音乐 / 汽水音乐歌单链接，或改用「歌名 - 歌手」文本清单';
+        refresh();
+        toast('暂不支持该链接，可改用歌曲文本清单', 2800);
         return;
       }
       await hubSwitchPlatform('universal', { silent: true });
-      await hubParseUniversalInput(raw);
-      refresh();
+      const mySeq = ++uniSeq;
+      if (uni.loading) uni.loading = false;
+      await hubParseUniversalText(raw, mySeq);
     }
 
     // ---------- 面板渲染 ----------
@@ -6576,13 +6460,18 @@ module.exports = defineMelunePlugin({
           { id: 'netease', label: '网易云' },
           { id: 'qq', label: 'QQ音乐' },
           { id: 'qishui', label: '汽水' },
-          { id: 'kugou', label: '酷狗' },
           { id: 'universal', label: '通用' },
         ],
       };
     }
 
     function hubPlatformStatus(id) {
+      if (id === 'universal') {
+        if (uni.matched.length && uni.phase === 'preview') {
+          return { text: `${uni.matched.length} 首待导入`, tone: 'accent' };
+        }
+        return { text: '可使用', tone: 'accent' };
+      }
       const panel = panels[id];
       if (!panel || typeof panel.getBadge !== 'function') return { text: '可使用', tone: 'accent' };
       try {
@@ -6601,12 +6490,12 @@ module.exports = defineMelunePlugin({
           {
             type: 'hero-banner',
             title: '全源导入',
-            subtitle: '网易云 / QQ 音乐 / 汽水音乐 / 酷狗 / 通用歌单，一个工作台全部接入：端侧直连、免登录可读、自动匹配入库',
+            subtitle: '网易云 / QQ 音乐 / 汽水音乐官方登录与直连 + 通用歌单导入，一个工作台全部接入',
             tone: 'accent',
             avatarUrl: hubCover('playlist-add', '#fa243c', '#ff6b4a'),
-            badge: 'v2.0.0',
+            badge: `v${HUB_VERSION}`,
             stats: [
-              { label: '导入入口', value: '5' },
+              { label: '导入入口', value: '4' },
               { label: '在线音源', value: String(sourceCount) },
               { label: '匹配引擎', value: '4 并发' },
             ],
@@ -6619,20 +6508,20 @@ module.exports = defineMelunePlugin({
           {
             type: 'text-input',
             id: 'hubLinkInput',
-            label: '粘贴任意平台歌单链接，自动路由',
+            label: '粘贴歌单链接或歌曲清单',
             multiline: true,
             rows: 3,
             value: hubLinkInput,
-            placeholder: '网易云 / QQ 音乐 / 汽水音乐 / 酷狗 歌单链接，或每行一首「歌名 - 歌手」清单',
+            placeholder: '网易云 / QQ 音乐 / 汽水音乐 歌单链接\n或每行一首：歌名 - 歌手',
             action: 'hubSmartLink',
             submitLabel: '智能解析',
-            hint: '识别平台后会自动跳转到对应来源页；文本清单会进入「通用」页自动匹配弥音曲库。',
+            hint: '歌单链接会自动跳转到对应来源页；「歌名 - 歌手」文本清单会进入「通用」页自动匹配弥音曲库。',
           },
           {
             type: 'button-row',
             buttons: [
               { id: 'hubClearLinkBtn', label: '清空输入', action: 'hubClearLink', variant: 'ghost' },
-              { id: 'hubToUniversalBtn', label: '通用歌单导入', action: 'switchHub', payload: { value: 'universal' }, variant: 'secondary' },
+              { id: 'hubToUniversalBtn', label: '通用导入', action: 'switchHub', payload: { value: 'universal' }, variant: 'secondary' },
             ],
           },
         ],
@@ -6642,7 +6531,7 @@ module.exports = defineMelunePlugin({
         return {
           id: `hub-card-${m.id}`,
           title: m.name,
-          subtitle: `${st.text} · ${m.desc}`,
+          subtitle: m.tag,
           coverUrl: hubCover(m.icon, m.from, m.to),
           badge: st.text,
           action: 'switchHub',
@@ -6660,99 +6549,23 @@ module.exports = defineMelunePlugin({
         ],
       });
       sections.push({
+        title: '来源说明',
         blocks: [
+          {
+            type: 'action-list',
+            items: platformMeta.map((m) => ({
+              id: `hub-desc-${m.id}`,
+              title: m.name,
+              subtitle: m.desc,
+            })),
+          },
           {
             type: 'notice',
             tone: 'info',
-            text: '三家音乐源已升级为官方网页登录 / 端侧直连（网易云、QQ 音乐、汽水音乐），登录态分别隔离保存；如遇接口风控，可改用免登录分享链接或通用清单导入。',
+            text: '三家音乐源的登录态分别隔离保存；扫码登录时可在二维码下方点「保存高清二维码到相册」。如遇接口风控，可改用免登录分享链接、Cookie 或通用清单导入。',
           },
         ],
       });
-      return { displayMode: 'page', sections };
-    }
-
-    function hubRenderKugou() {
-      const sections = [];
-      sections.push({
-        blocks: [
-          {
-            type: 'hero-banner',
-            title: '酷狗直转',
-            subtitle: '读取弥音已登录酷狗账号里的歌单，优先用原始曲目哈希无损复制为新歌单，不重新搜索匹配',
-            tone: 'teal',
-            avatarUrl: hubCover('headphones', '#3456be', '#5d82ff'),
-            stats: [
-              { label: '歌单数', value: String(kg.items.length || 0) },
-              { label: '状态', value: kg.loading ? '读取中' : kg.error ? '异常' : '就绪' },
-            ],
-            primaryAction: { label: kg.loading ? '刷新中…' : '刷新歌单', action: 'kgRefresh' },
-          },
-        ],
-      });
-      if (kg.error) {
-        sections.push({
-          blocks: [{ type: 'notice', tone: 'warning', title: '读取失败', text: kg.error }],
-        });
-      }
-      if (kg.lastCreated) {
-        sections.push({
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'success',
-              title: '转存完成',
-              text: `已写入「${kg.lastCreated.name}」：${kg.lastCreated.count} 首${kg.lastCreated.volumes > 1 ? `，共 ${kg.lastCreated.volumes} 个分卷` : ''}`,
-            },
-            {
-              type: 'button-row',
-              buttons: [
-                { id: 'kgOpenCreatedBtn', label: '打开新歌单', action: 'kgOpenCreated', variant: 'primary' },
-                { id: 'kgRefreshBtn', label: '刷新列表', action: 'kgRefresh', variant: 'secondary' },
-              ],
-            },
-          ],
-        });
-      }
-      if (kg.items.length) {
-        sections.push({
-          title: `我的酷狗歌单（${kg.items.length}）`,
-          blocks: [
-            {
-              type: 'track-list',
-              items: kg.items.slice(0, 80).map((p, i) => {
-                const busy = kg.copyingIndex === i;
-                return {
-                  id: `kg-${p.globalCollectionId || p.id || i}`,
-                  title: String(p.name || '未命名歌单'),
-                  artist: p.isFavorite ? '我喜欢' : p.isOwner ? '我创建的' : '我收藏的',
-                  coverUrl: String(p.coverUrl || ''),
-                  badge: busy ? '复制中…' : `${Number(p.trackCount || 0) || '?'} 首`,
-                  badgeTone: 'accent',
-                  action: 'kgCopy',
-                  payload: { index: i },
-                  secondaryAction: {
-                    label: busy ? '复制中…' : '无损复制',
-                    action: 'kgCopy',
-                    payload: { index: i },
-                    icon: 'check',
-                  },
-                };
-              }),
-            },
-          ],
-        });
-      } else if (!kg.loading && kg.loaded && !kg.error) {
-        sections.push({
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'info',
-              title: '暂无歌单',
-              text: '弥音内还没有读取到酷狗账号歌单。请先在弥音中登录酷狗账号并刷新歌单，再回到这里刷新。',
-            },
-          ],
-        });
-      }
       return { displayMode: 'page', sections };
     }
 
@@ -6765,7 +6578,7 @@ module.exports = defineMelunePlugin({
           {
             type: 'hero-banner',
             title: '通用歌单导入',
-            subtitle: '粘贴歌单链接或「歌名 - 歌手」文本清单，自动匹配弥音曲库并创建新歌单；支持网易云 / QQ / 汽水链接自动路由',
+            subtitle: '把「歌名 - 歌手」文本清单批量匹配到弥音曲库并创建新歌单；网易云 / QQ / 汽水链接会自动跳转对应来源',
             tone: 'rose',
             avatarUrl: hubCover('playlist-add', '#8b5cf6', '#ec4899'),
             stats: [
@@ -6777,19 +6590,19 @@ module.exports = defineMelunePlugin({
         ],
       });
       sections.push({
-        title: '输入歌单',
+        title: '输入歌曲清单',
         blocks: [
           {
             type: 'text-input',
             id: 'uniInput',
-            label: '歌单链接或歌曲文本清单',
+            label: '歌曲文本清单（每行一首）',
             multiline: true,
             rows: 6,
             value: uni.input,
-            placeholder: '支持：网易云 / QQ 音乐 / 汽水音乐 / 酷狗 歌单链接\n或每行一首：歌名 - 歌手\n或：《歌名》歌手、编号列表',
+            placeholder: '每行一首：歌名 - 歌手\n或：《歌名》歌手、编号列表\n也可粘贴网易云 / QQ / 汽水歌单链接自动跳转',
             action: 'uniParse',
             submitLabel: uni.loading ? '匹配中…' : '解析并匹配',
-            hint: '单次最多 2000 首；匹配使用酷狗曲库并做歌名、歌手、时长、版本惩罚四维打分。',
+            hint: '单次最多 2000 首。匹配会按歌名、歌手、时长、版本四个维度打分，自动去重并跳过重复曲目。',
           },
         ],
       });
@@ -6799,7 +6612,7 @@ module.exports = defineMelunePlugin({
           blocks: [
             {
               type: 'progress',
-              label: `正在匹配弥音曲库（已处理 ${uni.done}/${uni.total}）`,
+              label: `匹配弥音曲库（${uni.done}/${uni.total}）`,
               current: processed,
               total,
               tone: 'accent',
@@ -6860,10 +6673,15 @@ module.exports = defineMelunePlugin({
                 buttons: [
                   {
                     id: 'uniImportBtn',
-                    label: uni.importing ? '正在写入…' : `开始导入（${uni.matched.length} 首）`,
+                    label: uni.importing ? '正在写入…' : `导入 ${uni.matched.length} 首`,
                     action: 'uniImport',
                     variant: 'primary',
                   },
+                ],
+              },
+              {
+                type: 'button-row',
+                buttons: [
                   { id: 'uniCopyUnmatchedBtn', label: '复制未匹配', action: 'uniCopyUnmatched', variant: 'secondary' },
                   { id: 'uniResetBtn', label: '重新开始', action: 'uniReset', variant: 'ghost' },
                 ],
@@ -6872,7 +6690,7 @@ module.exports = defineMelunePlugin({
                 ? [
                     {
                       type: 'progress',
-                      label: `正在写入弥音歌单（${uni.done}/${uni.matched.length}）`,
+                      label: `写入弥音歌单（${uni.done}/${uni.matched.length}）`,
                       current: uni.done,
                       total: Math.max(1, uni.matched.length),
                       tone: 'accent',
@@ -6928,9 +6746,13 @@ module.exports = defineMelunePlugin({
                     type: 'action-list',
                     items: uni.unmatched.slice(0, 120).map((u, i) => ({
                       id: `uni-un-${i}`,
-                      title: `${u.title}${u.artist ? ` - ${u.artist}` : ''}${u.reason ? `（${u.reason}）` : ''}`,
+                      title: `未匹配 ${i + 1}`,
+                      subtitle: `${u.title}${u.artist ? ` - ${u.artist}` : ''}${u.reason ? `（${u.reason}）` : ''}`,
                     })),
                   },
+                  ...(uni.unmatched.length > 120
+                    ? [{ type: 'notice', tone: 'info', text: `仅展示前 120 首未匹配曲目，点「复制未匹配」可复制完整 ${uni.unmatched.length} 首清单。` }]
+                    : []),
                 ],
               },
             ],
@@ -6987,9 +6809,6 @@ module.exports = defineMelunePlugin({
           ],
         };
       }
-      if (activePlatform === 'kugou') {
-        return { displayMode: 'page', sections: [{ blocks: [hubNavBlock()] }, ...hubRenderKugou().sections] };
-      }
       if (activePlatform === 'universal') {
         return { displayMode: 'page', sections: [{ blocks: [hubNavBlock()] }, ...hubRenderUniversal().sections] };
       }
@@ -7027,25 +6846,6 @@ module.exports = defineMelunePlugin({
           hubLinkInput = String(text);
           refresh();
           await hubHandleSmartInput(hubLinkInput);
-          return;
-        }
-        if (action === 'kgRefresh') {
-          kg.loaded = false;
-          await hubLoadKugou();
-          return;
-        }
-        if (action === 'kgCopy') {
-          await hubKugouCopy(Number((payload && payload.index) || 0));
-          return;
-        }
-        if (action === 'kgOpenCreated') {
-          if (kg.lastCreated && kg.lastCreated.id && baseUi.openPlaylist) {
-            try {
-              await baseUi.openPlaylist(kg.lastCreated.id);
-            } catch {}
-          } else {
-            toast('未找到刚转存的歌单，可到弥音歌单列表查看');
-          }
           return;
         }
         if (action === 'uniParse') {
@@ -7151,10 +6951,7 @@ module.exports = defineMelunePlugin({
         if (activePlatform === 'universal' && uni.matched.length && uni.phase === 'preview') {
           return { text: `${uni.matched.length} 首待导入`, tone: 'accent' };
         }
-        if (activePlatform === 'kugou' && kg.lastCreated) {
-          return { text: `已转存 ${kg.lastCreated.count} 首`, tone: 'success' };
-        }
-        return { text: '5 源', tone: 'accent' };
+        return { text: '4 源', tone: 'accent' };
       },
       render: hubRender,
       onAction: hubOnAction,
@@ -7183,9 +6980,6 @@ module.exports = defineMelunePlugin({
       } catch {}
     }
 
-    if (activePlatform === 'kugou') {
-      void hubLoadKugou();
-    }
     setTimeout(() => {
       if (!disposed) refresh();
     }, 30);
@@ -7215,4 +7009,3 @@ module.exports = defineMelunePlugin({
     }
   },
 });
-

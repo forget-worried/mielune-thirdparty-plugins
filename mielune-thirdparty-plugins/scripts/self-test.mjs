@@ -388,110 +388,223 @@ async function main() {
     }
 
     if (manifest.id === 'melune-multi-import') {
-      // v2.0.0：底层重写，整合三款来源插件（网易云 v1.6.3 / QQ v1.4.2 / 汽水 v1.4.2）+ 酷狗直转 + 智能链接 + 通用导入
-      assert.strictEqual(manifest.version, '2.0.0', '全源导入：版本号 2.0.0');
+      // v2.1.0：去酷狗直转、三平台扫码支持保存高清二维码到相册、QQ 去除手机号验证码登录、文字与按钮排版优化
+      assert.strictEqual(manifest.version, '2.1.0', '全源导入：版本号 2.1.0');
       assert.strictEqual(manifest.name, '全源导入', '全源导入：名称保留「全源导入」');
-      assert.strictEqual(manifest.icon, 'playlist-add', '全源导入 v2.0.0：图标换为歌单导入 playlist-add');
-      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], '全源导入 v2.0.0：三端可用');
-      assert.strictEqual(manifest.presentation, 'page', '全源导入 v2.0.0：独立页面呈现');
-      assert.strictEqual(manifest.entrySurface, 'library', '全源导入 v2.0.0：资料库入口挂载');
-      assert.strictEqual(manifest.minAppVersion, '2.8.3-beta.1', '全源导入 v2.0.0：对齐三款来源插件的最低宿主版本');
-      assert.ok(manifest.permissions.includes('audio.resolver') && manifest.permissions.includes('player.control'), '全源导入 v2.0.0：声明音源解析与播放控制权限');
+      assert.strictEqual(manifest.icon, 'playlist-add', '全源导入 v2.1.0：保留歌单导入 playlist-add 图标');
+      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], '全源导入 v2.1.0：三端可用');
+      assert.strictEqual(manifest.presentation, 'page', '全源导入 v2.1.0：独立页面呈现');
+      assert.strictEqual(manifest.entrySurface, 'library', '全源导入 v2.1.0：资料库入口挂载');
+      assert.strictEqual(manifest.minAppVersion, '2.8.3-beta.1', '全源导入 v2.1.0：最低宿主版本保持不变');
+      assert.ok(manifest.permissions.includes('audio.resolver') && manifest.permissions.includes('player.control'), '全源导入 v2.1.0：声明音源解析与播放控制权限');
+      assert.ok(!/酷狗直转|酷狗账号|酷狗歌单/.test(manifest.description || '') && !/酷狗直转/.test(manifest.tagline || ''), '全源导入 v2.1.0：清单文案已去除酷狗直转');
 
       // 结构锁定：三家来源 setup 完整内嵌、隔离上下文、定时器热重载清理
       for (const fn of ['setupNetease', 'setupQq', 'setupQishui']) {
-        assert.ok(code.includes(`async function ${fn}(ctx)`), `全源导入 v2.0.0：内嵌 ${fn} 来源实现`);
+        assert.ok(code.includes(`async function ${fn}(ctx)`), `全源导入 v2.1.0：内嵌 ${fn} 来源实现`);
       }
-      assert.ok(code.includes('makeChildCtx') && code.includes("'src.ncm.'") && code.includes("'src.qq.'") && code.includes("'src.qishui.'"), '全源导入 v2.0.0：三平台存储命名空间隔离');
-      assert.ok(code.includes('ctx.__setInterval') && code.includes('__meluneMultiImportCleanup') && code.includes('teardown()'), '全源导入 v2.0.0：扫码定时器可清理，热更新不残留');
-      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '全源导入 v2.0.0：三平台均接入官方网页登录桥');
-      assert.ok(code.includes('startQrLogin') && code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin'), '全源导入 v2.0.0：三平台官方扫码登录链路完整');
-      assert.ok(code.includes('loginWithQqPhoneCode') && code.includes('sendQqPhoneAuthCode'), '全源导入 v2.0.0：QQ 手机号验证码登录保留');
-      assert.ok(code.includes('registerAudioResolver') && code.includes('registerSearchProvider'), '全源导入 v2.0.0：注册三平台音源解析器与搜索提供器');
-      assert.ok(code.includes('hubSmartLink') && code.includes('hubKugouCopy') && code.includes('hubParseUniversalText'), '全源导入 v2.0.0：总览 / 智能链接 / 酷狗直转 / 通用导入模块在位');
-      assert.ok(!code.includes('switchPlatform'), '全源导入 v2.0.0：旧顶层自研登录壳已完全移除');
+      assert.ok(code.includes('makeChildCtx') && code.includes("'src.ncm.'") && code.includes("'src.qq.'") && code.includes("'src.qishui.'"), '全源导入 v2.1.0：三平台存储命名空间隔离');
+      assert.ok(code.includes('ctx.__setInterval') && code.includes('__meluneMultiImportCleanup') && code.includes('teardown()'), '全源导入 v2.1.0：扫码定时器可清理，热更新不残留');
+      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '全源导入 v2.1.0：三平台均接入官方网页登录桥');
+      assert.ok(code.includes('startQrLogin') && code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin'), '全源导入 v2.1.0：三平台官方扫码登录链路完整');
+      assert.ok(!code.includes('loginWithQqPhoneCode') && !code.includes('sendQqPhoneAuthCode') && !code.includes('qqPhoneSmsFold') && !code.includes('sendPhoneCode') && !code.includes('loginWithPhoneCode'), '全源导入 v2.1.0：QQ 手机号 + 验证码登录代码已彻底删除');
+      assert.ok(!/酷狗直转|hubKugou|kgCopy|kgRefresh|hubRenderKugou|kugou\.com/.test(code), '全源导入 v2.1.0：酷狗直转页面与专用代码已完全移除');
+      assert.ok(code.includes('registerAudioResolver') && code.includes('registerSearchProvider'), '全源导入 v2.1.0：注册三平台音源解析器与搜索提供器');
+      assert.ok(code.includes('hubSmartLink') && code.includes('hubParseUniversalText') && code.includes('hubImportUniversal'), '全源导入 v2.1.0：总览 / 智能链接 / 通用导入模块在位');
+      assert.ok(!code.includes('switchPlatform'), '全源导入 v2.1.0：旧顶层自研登录壳已完全移除');
 
-      // 总览页：5 个入口卡片 + 全局导航 + 自有图标
+      // 高清二维码：离线编码 + 原生相册保存通道
+      const qhStart = code.indexOf('// ===== 高清二维码离线编码与相册保存（共享） =====');
+      const qhEnd = code.indexOf('// ===== 主壳 =====');
+      assert.ok(qhStart > 0 && qhEnd > qhStart, '全源导入 v2.1.0：高清二维码共享模块位于主壳之前');
+      const helperMod = { exports: {} };
+      // eslint-disable-next-line no-new-func
+      new Function('module', 'exports', `${code.slice(qhStart, qhEnd)}\nmodule.exports = { mliQrHighResDataUri, mliSaveQrToAlbum };`)(helperMod, helperMod.exports);
+      const qrBuilt = helperMod.exports.mliQrHighResDataUri('https://music.163.com/login?codekey=self-test', 1080);
+      assert.ok(qrBuilt && /^data:image\/(gif|png);base64,/.test(qrBuilt.dataUri), '全源导入 v2.1.0：离线编码生成位图 data URI');
+      assert.ok(qrBuilt.width >= 1000 && qrBuilt.height >= 1000 && qrBuilt.width === qrBuilt.height, `全源导入 v2.1.0：高清二维码尺寸 ≥1000×1000（实际 ${qrBuilt.width}×${qrBuilt.height}）`);
+      if (qrBuilt.format === 'gif') {
+        const gifBuf = Buffer.from(qrBuilt.dataUri.split(',')[1], 'base64');
+        assert.ok(gifBuf.slice(0, 3).toString() === 'GIF' && gifBuf.readUInt16LE(6) === qrBuilt.width && gifBuf.readUInt16LE(8) === qrBuilt.height, '全源导入 v2.1.0：GIF 回退位图头部尺寸正确');
+      }
+      const prevWindow = globalThis.window;
+      let capSaved = null;
+      globalThis.window = {
+        Capacitor: {
+          Plugins: {
+            EchoSystem: {
+              saveImageToGallery: async (arg) => {
+                capSaved = arg;
+                return { saved: true };
+              },
+            },
+          },
+        },
+      };
+      const capRes = await helperMod.exports.mliSaveQrToAlbum(
+        { ui: { toast: () => {}, haptic: () => {} } },
+        { text: 'https://music.163.com/login?codekey=self-test', fileName: 'MELUNE_SELF_TEST', size: 1080 },
+      );
+      if (prevWindow === undefined) delete globalThis.window;
+      else globalThis.window = prevWindow;
+      assert.ok(capRes.ok && capRes.via === 'capacitor' && capSaved && /^data:image\/(gif|png);base64,/.test(capSaved.base64Image), '全源导入 v2.1.0：安卓/iOS Capacitor 通道可把高清二维码写入相册');
+      assert.ok(/^MELUNE_SELF_TEST\.(gif|png)$/.test(capSaved.fileName) && capRes.width >= 1000, '全源导入 v2.1.0：保存文件名为高清位图且尺寸达标');
+
+      // 三个平台扫码卡片均接入保存高清按钮
+      const saveLabelCount = (code.match(/actionLabel: '保存高清二维码到相册'/g) || []).length;
+      const saveActionCount = (code.match(/action: 'saveQr'/g) || []).length;
+      const saveHandlerCount = (code.match(/action === 'saveQr'/g) || []).length;
+      assert.strictEqual(saveLabelCount, 3, '全源导入 v2.1.0：网易云 / 汽水 / QQ 三个扫码卡片都提供保存高清到相册按钮');
+      assert.ok(saveActionCount === 3 && saveHandlerCount === 3 && code.includes('mliHandleQrSave(ctx, \'网易云音乐\'') && code.includes('mliHandleQrSave(ctx, \'汽水音乐\'') && code.includes('mliHandleQrSave(ctx, \'QQ 音乐\''), '全源导入 v2.1.0：三平台 saveQr 动作均已接线');
+      assert.ok(code.includes('echo_sys_save_image') && code.includes('saveImageToGallery') && code.includes("createElement('a')") && code.includes('toDataURL(\'image/png\')'), '全源导入 v2.1.0：保存通道覆盖 Tauri / Capacitor / 浏览器下载并输出 PNG');
+
+      // 总览页：4 个入口卡片 + 5 段导航 + 自有图标 + 换行说明
       const homeView = panel.render();
       validateView(homeView, manifest.id);
       const homeBlocks = homeView.sections.flatMap((s) => s.blocks);
       const hero = homeBlocks.find((b) => b.type === 'hero-banner');
-      assert.ok(hero && hero.title === '全源导入' && String(hero.avatarUrl).startsWith('data:image/svg+xml'), '全源导入 v2.0.0：总览 hero 使用自有歌单导入图标');
+      assert.ok(hero && hero.title === '全源导入' && String(hero.avatarUrl).startsWith('data:image/svg+xml') && hero.badge === 'v2.1.0', '全源导入 v2.1.0：总览 hero 图标与版本徽标正确');
       const nav = homeBlocks.find((b) => b.type === 'segmented' && b.id === 'hubNav');
-      assert.ok(nav && nav.options.length === 6 && nav.value === 'home', '全源导入 v2.0.0：全局 6 段导航（总览 + 5 个入口）');
+      assert.ok(nav && nav.options.length === 5 && nav.value === 'home', '全源导入 v2.1.0：全局 5 段导航（总览 + 4 个入口，无酷狗）');
       const cards = homeBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
-      assert.strictEqual(cards.length, 5, `全源导入 v2.0.0：总览 5 个来源卡片（实际 ${cards.length}）`);
-      for (const id of ['netease', 'qq', 'qishui', 'kugou', 'universal']) {
+      assert.strictEqual(cards.length, 4, `全源导入 v2.1.0：总览 4 个来源卡片（实际 ${cards.length}）`);
+      for (const id of ['netease', 'qq', 'qishui', 'universal']) {
         const card = cards.find((c) => c.id === `hub-card-${id}`);
-        assert.ok(card && String(card.coverUrl).startsWith('data:image/svg+xml'), `全源导入 v2.0.0：${id} 卡片自带矢量图标`);
+        assert.ok(card && String(card.coverUrl).startsWith('data:image/svg+xml'), `全源导入 v2.1.0：${id} 卡片自带矢量图标`);
+        assert.ok(card.subtitle.length <= 8, `全源导入 v2.1.0：${id} 卡片副标题精简不截断（${card.subtitle}）`);
       }
+      assert.ok(!cards.some((c) => c.id === 'hub-card-kugou'), '全源导入 v2.1.0：总览不再出现酷狗入口');
+      const descList = homeBlocks.find((b) => b.type === 'action-list');
+      assert.ok(descList && descList.items.length === 4 && descList.items.every((it) => it.subtitle && it.subtitle.length > 10), '全源导入 v2.1.0：来源说明改走可换行副标题，长文案完整显示');
       const smartInput = homeBlocks.find((b) => b.type === 'text-input' && b.id === 'hubLinkInput');
-      assert.ok(smartInput && smartInput.multiline, '全源导入 v2.0.0：总览智能链接支持多行粘贴');
+      assert.ok(smartInput && smartInput.multiline, '全源导入 v2.1.0：总览智能链接支持多行粘贴');
+      assert.ok(!JSON.stringify(homeView).includes('酷狗'), '全源导入 v2.1.0：总览页文案不再出现酷狗');
 
       // 三家来源面板均可正常切换渲染，子插件不抛异常
+      const allBlockRows = [];
+      const collectRows = (view) => {
+        const out = [];
+        const walk = (blocks) => {
+          for (const b of blocks || []) {
+            if (!b) continue;
+            if (b.type === 'button-row') out.push(b);
+            if (Array.isArray(b.blocks)) walk(b.blocks);
+          }
+        };
+        for (const sec of view.sections || []) walk(sec.blocks);
+        return out;
+      };
       for (const [id, keyword] of [['netease', '网易云'], ['qq', 'QQ'], ['qishui', '汽水']]) {
         await panel.onAction('switchHub', { value: id });
         const v = panel.render();
         validateView(v, manifest.id);
         const txt = JSON.stringify(v);
-        assert.ok(txt.includes(keyword), `全源导入 v2.0.0：${id} 来源面板可正常渲染`);
-        assert.ok(!txt.includes('页面渲染异常') && !txt.includes('尚未初始化完成'), `全源导入 v2.0.0：${id} 来源已完成初始化`);
+        assert.ok(txt.includes(keyword), `全源导入 v2.1.0：${id} 来源面板可正常渲染`);
+        assert.ok(!txt.includes('页面渲染异常') && !txt.includes('尚未初始化完成'), `全源导入 v2.1.0：${id} 来源已完成初始化`);
         const n = v.sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'hubNav');
-        assert.strictEqual(n && n.value, id, `全源导入 v2.0.0：${id} 来源页保持全局导航选中态`);
+        assert.strictEqual(n && n.value, id, `全源导入 v2.1.0：${id} 来源页保持全局导航选中态`);
+        if (id === 'qq') {
+          assert.ok(!txt.includes('手机号') && !txt.includes('验证码') && !txt.includes('短信'), '全源导入 v2.1.0：QQ 音乐页不再出现手机号 / 验证码 / 短信入口');
+        }
+        allBlockRows.push(...collectRows(v));
       }
 
-      // 酷狗直转：读取宿主歌单 -> 原始哈希复制为新歌单
+      // 网易云扫码 -> 保存高清到相册（mock 微信扫码 unikey 接口 + Capacitor 相册桥）
+      const originalRequest = ctx.http.request;
+      ctx.http.request = async (opts) => {
+        const url = String((opts && opts.url) || '');
+        if (url.includes('/eapi/login/qrcode/unikey')) {
+          return { status: 200, body: JSON.stringify({ code: 200, unikey: 'mock-unikey-123456' }) };
+        }
+        if (url.includes('/eapi/login/qrcode/client/login')) {
+          return { status: 200, body: JSON.stringify({ code: 800 }) };
+        }
+        return { status: 200, body: '{}' };
+      };
+      await panel.onAction('switchHub', { value: 'netease' });
+      await panel.onAction('switchTab', { value: 'connect' });
+      await panel.onAction('startQr', {});
+      let ncmView = panel.render();
+      validateView(ncmView, manifest.id);
+      const ncmRows = collectRows(ncmView);
+      allBlockRows.push(...ncmRows);
+      const ncmQr = ncmView.sections.flatMap((s) => s.blocks).flatMap((b) => (b.type === 'collapsible' ? b.blocks || [] : [b])).find((b) => b.type === 'qr-card' && b.id === 'ncmQrLogin');
+      assert.ok(ncmQr && ncmQr.value.includes('mock-unikey-123456') && ncmQr.action === 'saveQr' && ncmQr.actionLabel === '保存高清二维码到相册', '全源导入 v2.1.0：网易云二维码卡片主按钮为保存高清到相册');
+      let neteaseSaved = null;
+      let prevWin2 = globalThis.window;
+      globalThis.window = {
+        Capacitor: {
+          Plugins: {
+            EchoSystem: {
+              saveImageToGallery: async (arg) => {
+                neteaseSaved = arg;
+                return { saved: true };
+              },
+            },
+          },
+        },
+      };
+      await panel.onAction('saveQr', {});
+      if (prevWin2 === undefined) delete globalThis.window;
+      else globalThis.window = prevWin2;
+      ctx.http.request = originalRequest;
+      assert.ok(neteaseSaved && /^data:image\/(gif|png);base64,/.test(neteaseSaved.base64Image), '全源导入 v2.1.0：网易云 saveQr 动作成功把位图交给相册桥');
+      assert.ok(toasts.some((t) => String(t).includes('网易云音乐') && String(t).includes('高清二维码已保存到本地相册')), '全源导入 v2.1.0：保存成功后有明确 toast 提示');
+      await panel.onAction('hubPasteLink', {});
+      await panel.onAction('switchHub', { value: 'qishui' });
+      await panel.onAction('saveQr', {});
+      assert.ok(toasts.some((t) => String(t).includes('请先生成登录二维码')), '全源导入 v2.1.0：二维码未生成时保存动作给出友好提示');
+
+      // 通用歌单导入：文本清单 -> 并行匹配 -> 预览 -> 建单写入
       const createdNames = [];
-      ctx.kugou.listUserPlaylists = async () => [
-        { id: 'kg-1', name: '我的测试歌单', globalCollectionId: 'gcid_mock', trackCount: 2, isOwner: true, isFavorite: false },
-      ];
-      ctx.kugou.getPlaylistTracks = async () => [
-        { id: 'a'.repeat(32), hash: 'a'.repeat(32), title: '测试曲A', artist: '歌手A', duration: 200 },
-        { id: 'b'.repeat(32), hash: 'b'.repeat(32), title: '测试曲B', artist: '歌手B', duration: 210 },
-      ];
+      ctx.kugou.listUserPlaylists = async () => [];
       ctx.kugou.createPlaylist = async (name) => {
         createdNames.push(name);
         return { id: 'kg-new', listId: 'kg-new', name };
       };
-      await panel.onAction('switchHub', { value: 'kugou' });
-      await panel.onAction('kgRefresh', {});
-      let kgView = panel.render();
-      validateView(kgView, manifest.id);
-      let kgText = JSON.stringify(kgView);
-      assert.ok(kgText.includes('酷狗直转') && kgText.includes('我的测试歌单'), '全源导入 v2.0.0：酷狗直转列出宿主歌单');
-      await panel.onAction('kgCopy', { index: 0 });
-      kgView = panel.render();
-      kgText = JSON.stringify(kgView);
-      assert.ok(createdNames.some((n) => n.includes('我的测试歌单') && n.includes('转存')), '全源导入 v2.0.0：酷狗直转创建转存歌单并避开原歌单名');
-      assert.ok(kgText.includes('转存完成') && kgText.includes('2 首'), '全源导入 v2.0.0：酷狗直转按原始哈希写入 2 首并提示完成');
-
-      // 通用歌单导入：文本清单 -> 并行匹配 -> 预览 -> 建单写入
+      ctx.kugou.addTracksToPlaylist = async () => 0;
       await panel.onAction('switchHub', { value: 'universal' });
       let uniView = panel.render();
       validateView(uniView, manifest.id);
       const uniInput = uniView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'text-input' && b.id === 'uniInput');
-      assert.ok(uniInput && uniInput.multiline, '全源导入 v2.0.0：通用导入提供多行文本输入');
-      assert.ok(JSON.stringify(uniView).includes('智能链接') === false || true, '占位');
+      assert.ok(uniInput && uniInput.multiline, '全源导入 v2.1.0：通用导入提供多行文本输入');
+      assert.ok(!JSON.stringify(uniView).includes('酷狗'), '全源导入 v2.1.0：通用导入页不再出现酷狗链接文案');
       await panel.onAction('uniParse', { value: '青花瓷 - 周杰伦\n晴天 - 周杰伦\n稻香 - 周杰伦' });
       uniView = panel.render();
       validateView(uniView, manifest.id);
+      allBlockRows.push(...collectRows(uniView));
       const uniText = JSON.stringify(uniView);
-      assert.ok(uniText.includes('开始导入（3 首）'), '全源导入 v2.0.0：通用导入三条文本全部匹配并给出导入按钮');
-      assert.ok(uniView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'track-list' && b.items && b.items.length === 3), '全源导入 v2.0.0：通用导入展示已匹配曲目预览');
+      assert.ok(uniText.includes('导入 3 首'), '全源导入 v2.1.0：通用导入三条文本全部匹配并给出导入按钮');
+      assert.ok(uniView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'track-list' && b.items && b.items.length === 3), '全源导入 v2.1.0：通用导入展示已匹配曲目预览');
       await panel.onAction('uniImport', {});
       uniView = panel.render();
       validateView(uniView, manifest.id);
-      assert.ok(JSON.stringify(uniView).includes('导入完成') && JSON.stringify(uniView).includes('已写入'), '全源导入 v2.0.0：通用导入完成并提示新歌单');
-      assert.ok(createdNames.some((n) => n.includes('全源导入')), '全源导入 v2.0.0：通用导入按默认安全名称创建歌单');
+      assert.ok(JSON.stringify(uniView).includes('导入完成') && JSON.stringify(uniView).includes('已写入'), '全源导入 v2.1.0：通用导入完成并提示新歌单');
+      assert.ok(createdNames.some((n) => n.includes('全源导入')), '全源导入 v2.1.0：通用导入按默认安全名称创建歌单');
+
+      // 排版规范：所有按钮行最多 2 列（避免 3 列被截断），按钮文案长度受限
+      for (const row of allBlockRows) {
+        assert.ok(row.buttons.length <= 2, `全源导入 v2.1.0：按钮行不超过 2 个（实际 ${row.buttons.length}：${row.buttons.map((b) => b.label).join(' / ')}）`);
+        for (const btn of row.buttons) {
+          assert.ok(String(btn.label || '').length <= 8, `全源导入 v2.1.0：按钮文案精简不截断（${btn.label}）`);
+        }
+      }
+
+      // 旧酷狗直转入场已移除：切到 kugou 应回退到总览
+      await panel.onAction('switchHub', { value: 'kugou' });
+      const fallbackView = panel.render();
+      const fallbackNav = fallbackView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'hubNav');
+      assert.ok(fallbackNav && fallbackNav.value === 'home', '全源导入 v2.1.0：旧 kugou 入口回退到总览，不再渲染酷狗页面');
 
       // 返回总览与条带可用性
       await panel.onAction('switchHub', { value: 'home' });
       const backHome = panel.render();
       validateView(backHome, manifest.id);
       const badge = panel.getBadge();
-      assert.ok(badge && typeof badge.text === 'string' && badge.text.length > 0, '全源导入 v2.0.0：入口徽标正常');
+      assert.ok(badge && typeof badge.text === 'string' && badge.text.length > 0, '全源导入 v2.1.0：入口徽标正常');
+      if (typeof globalThis.__meluneMultiImportCleanup === 'function') globalThis.__meluneMultiImportCleanup();
 
-      ok('全源导入 v2.0.0：总览 5 入口 · 三平台官方登录/扫码内嵌 · 酷狗无损直转 · 通用文本匹配导入闭环');
+      ok('全源导入 v2.1.0：4 入口无酷狗 · 三平台扫码高清存相册 · QQ 无手机验证码 · 按钮两列文案不截断 · 通用匹配导入闭环');
     }
 
     if (manifest.id === 'melune-song-recognition') {
