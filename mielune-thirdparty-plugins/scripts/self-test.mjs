@@ -706,7 +706,7 @@ async function main() {
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
       assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.10：插件显示名为四字「插件更新」');
-      assert.strictEqual(manifest.version, '1.1.0', '插件更新 1.1.0：版本号 1.1.0');
+      assert.strictEqual(manifest.version, '1.2.0', '插件更新 1.2.0：版本号 1.2.0');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -1180,66 +1180,140 @@ async function main() {
         if (typeof fPlugin.teardown === 'function') await fPlugin.teardown();
       }
 
-      // —— v1.0.4：去掉「复制源地址」按钮 · 自定义第三方源（添加 / 识别 / 更新比对 / 重复与非法校验 / 移除） ——
+      // —— v1.2.0：自动识别应用内第三方源 · 第三方源列表展示与删除 · 已装插件卸载（二次确认） ——
       {
-        const CUSTOM_URL = 'https://raw.githubusercontent.com/someone/friend-plugins/main/melune-registry.json';
-        const cCtx = makeCtx();
-        cCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
-        cCtx.registryByUrl[THIRDPARTY_URL] = { protocol: 'melune-registry/v1', id: 'tp', name: '第三方', plugins: [] };
-        cCtx.registryByUrl[CUSTOM_URL] = {
-          protocol: 'melune-registry/v1',
-          id: 'friend-plugins',
-          name: '朋友的第三方源',
-          plugins: [
-            { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.2', sha256: SHA('f'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-            { protocol: 'melune-ext/v1', id: 'melune-lyric-plus', name: '歌词增强', version: '1.0.0', sha256: SHA('9'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/l.js' },
+        const HOST_URL = 'https://raw.githubusercontent.com/someone/friend-plugins/main/melune-registry.json';
+        let hostHash = 2166136261;
+        for (const ch of HOST_URL.toLowerCase()) {
+          hostHash ^= ch.charCodeAt(0);
+          hostHash = Math.imul(hostHash, 16777619);
+        }
+        const HOST_ID = 'host-' + (hostHash >>> 0).toString(36);
+        const hostCalls = { removed: [], uninstalled: [] };
+        const hostPlugins = [
+          { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.2', sha256: SHA('f'), permissions: ['ui.panel'], icon: 'layout-grid', category: 'music', downloadUrl: 'https://example.com/a.js' },
+          { protocol: 'melune-ext/v1', id: 'melune-lyric-plus', name: '歌词增强', version: '1.0.0', sha256: SHA('9'), permissions: ['ui.panel'], icon: 'text', category: 'utility', downloadUrl: 'https://example.com/l.js' },
+        ];
+        const hostStore = {
+          installed: [
+            { manifest: { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: SHA('a'), permissions: ['ui.panel'], icon: 'layout-grid', category: 'music' }, enabled: true, registryUrl: HOST_URL, updatedAt: 0 },
+            { manifest: { id: 'melune-updater', name: '插件更新', version: '1.2.0', sha256: SHA('c'), permissions: ['ui.panel'], icon: 'tool', category: 'utility' }, enabled: true, registryUrl: '', updatedAt: 0 },
           ],
+          registries: [
+            { id: 'friend-plugins', name: '朋友的第三方源', url: HOST_URL, addedAt: 1, plugins: hostPlugins },
+            { id: 'haydenxue-melune-plugins', name: '官方插件源', url: OFFICIAL_URL, addedAt: 1, plugins: [] },
+          ],
+          pendingReview: null,
+          getAvailableUpdate: () => null,
+          confirmPendingInstall: async () => true,
+          cancelInstallReview: () => { hostStore.pendingReview = null; },
+          refreshAllRegistries: async () => ({ syncedCount: 1, updatesCount: 0 }),
+          removeRegistry: async (url) => {
+            hostCalls.removed.push(url);
+            const i = hostStore.registries.findIndex((r) => r.url === url);
+            if (i >= 0) hostStore.registries.splice(i, 1);
+          },
+          uninstallPlugin: async (id) => {
+            hostCalls.uninstalled.push(id);
+            const i = hostStore.installed.findIndex((p) => p.manifest && p.manifest.id === id);
+            if (i >= 0) hostStore.installed.splice(i, 1);
+          },
         };
-        const cPlugin = loadPlugin(code, cCtx.ctx);
-        await cPlugin.setup(cCtx.ctx);
-        await new Promise((r) => setTimeout(r, 60));
-        const cPanel = cCtx.getPanel();
-        let cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
-        const cHero = cBlocks.find((b) => b.type === 'hero-banner');
-        assert.ok(cHero && !cHero.secondaryAction, '更新器 1.0.4：主卡片已去掉「复制源地址」按钮');
-        assert.ok(!cBlocks.some((b) => b.action === 'copySources'), '更新器 1.0.4：面板中不再有复制源地址动作');
-        const cInput = cBlocks.find((b) => b.type === 'text-input' && b.action === 'addSource');
-        assert.ok(cInput, '更新器 1.0.4：提供自定义源输入框（text-input / action=addSource）');
-        assert.ok(cBlocks.some((b) => b.type === 'notice' && b.title === '还没有自定义源'), '更新器 1.0.4：未添加自定义源时显示空态提示');
+        const hostApp = { config: { globalProperties: { $pinia: { _s: new Map([['plugins', hostStore]]) } } } };
+        globalThis.document = { getElementById: (id) => (id === 'app' ? { __vue_app__: hostApp } : null) };
+        try {
+          const cCtx = makeCtx();
+          cCtx.ctx.plugins = null;
+          cCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
+          cCtx.registryByUrl[THIRDPARTY_URL] = { protocol: 'melune-registry/v1', id: 'tp', name: '第三方', plugins: [] };
+          cCtx.registryByUrl[HOST_URL] = { protocol: 'melune-registry/v1', id: 'friend-plugins', name: '朋友的第三方源', plugins: hostPlugins };
+          const cPlugin = loadPlugin(code, cCtx.ctx);
+          await cPlugin.setup(cCtx.ctx);
+          await new Promise((r) => setTimeout(r, 60));
+          const cPanel = cCtx.getPanel();
+          let cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          const cHero = cBlocks.find((b) => b.type === 'hero-banner');
+          assert.ok(cHero && !cHero.secondaryAction, '更新器 1.2.0：主卡片保持精简无额外按钮');
+          assert.ok(!cBlocks.some((b) => b.action === 'copySources'), '更新器 1.2.0：面板中不再有复制源地址动作');
+          assert.ok(!cBlocks.some((b) => b.type === 'text-input' && b.action === 'addSource'), '更新器 1.2.0：面板内不再提供添加第三方源输入框（改为自动识别应用内源）');
 
-        // 添加自定义源（raw 链接形态）
-        await cPanel.onAction('addSource', { id: 'customSourceInput', value: CUSTOM_URL });
-        await new Promise((r) => setTimeout(r, 60));
-        cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
-        const srcList = cBlocks.find((b) => b.type === 'action-list' && b.items.some((i) => i.id && i.id.startsWith('src-custom-')));
-        assert.ok(srcList, '更新器 1.0.4：添加自定义源后出现在自定义源列表');
-        assert.ok(cCtx.toasts.some((t) => t.includes('已添加自定义源') && t.includes('朋友的第三方源')), '更新器 1.0.4：添加自定义源成功提示（带源名称）');
-        const savedCs = JSON.parse(cCtx.store.get('updater.sources.v1') || '[]');
-        assert.ok(savedCs.length === 1 && savedCs[0].url === CUSTOM_URL, '更新器 1.0.4：自定义源持久化到本机存储 updater.sources.v1');
-        const cUp = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
-        assert.ok(cUp && cUp.items.find((i) => i.id === 'up-melune-genre-radio').subtitle.includes('1.1.2'), '更新器 1.0.4：自定义源里的插件参与版本比对并被识别为可更新');
-        const cMiss = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-lyric-plus'));
-        assert.ok(cMiss, '更新器 1.0.4：自定义源里本机未装的插件也正常列出');
-        assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '朋友的第三方源' && String(i.subtitle || '').includes('2 条'))), '更新器 1.0.4：源状态区显示自定义源命中条数');
+          // 自动识别应用内源并展示列表：官方源过滤，第三方源显示「应用内」类型与条数
+          let srcList = cBlocks.find((b) => b.type === 'action-list' && b.items.some((i) => i.id === 'src-' + HOST_ID));
+          assert.ok(srcList, '更新器 1.2.0：自动识别应用插件源里添加的第三方源并出现在源列表');
+          const hostItem = srcList && srcList.items.find((i) => i.id === 'src-' + HOST_ID);
+          assert.strictEqual(hostItem.title, '朋友的第三方源', '更新器 1.2.0：源列表显示应用内源的名称');
+          assert.ok(String(hostItem.subtitle || '').includes('应用内添加源') && String(hostItem.subtitle || '').includes('2 条'), '更新器 1.2.0：源列表显示来源类型与命中条数');
+          assert.strictEqual(hostItem.badge, '应用内', '更新器 1.2.0：应用内源带「应用内」徽标');
+          assert.ok(hostItem.secondaryAction && hostItem.secondaryAction.action === 'removeSource' && hostItem.secondaryAction.label === '删除', '更新器 1.2.0：每个第三方源右侧提供「删除」按钮');
+          assert.ok(!srcList.items.some((i) => String(i.title || '').includes('官方')), '更新器 1.2.0：官方默认源不会混入第三方源列表');
+          const builtinItem = srcList.items.find((i) => i.title === '第三方扩展源');
+          assert.ok(builtinItem && builtinItem.badge === '内置', '更新器 1.2.0：内置第三方源仍在第三方源列表展示');
+          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '朋友的第三方源' && String(i.subtitle || '').includes('2 条'))), '更新器 1.2.0：源状态区显示应用内源命中条数');
 
-        // GitHub blob 页地址也能识别成 raw 链接
-        const blobUrl = 'https://github.com/someone/friend-plugins/blob/main/melune-registry.json';
-        await cPanel.onAction('addSource', { id: 'customSourceInput', value: blobUrl });
-        await new Promise((r) => setTimeout(r, 40));
-        assert.ok(cCtx.toasts.some((t) => t.includes('已在列表中')), '更新器 1.0.4：同一注册表的 blob 地址被识别为重复源并提示');
-        // 非法地址提示
-        await cPanel.onAction('addSource', { id: 'customSourceInput', value: '这不是链接' });
-        assert.ok(cCtx.toasts.some((t) => t.includes('地址无法识别')), '更新器 1.0.4：非法地址给出明确提示');
-        // 移除自定义源
-        const srcItem = srcList.items.find((i) => i.id && i.id.startsWith('src-custom-'));
-        assert.ok(srcItem && srcItem.secondaryAction && srcItem.secondaryAction.action === 'removeSource', '更新器 1.0.4：自定义源条目带「移除」按钮');
-        await cPanel.onAction('removeSource', { id: srcItem.secondaryAction.payload.id });
-        await new Promise((r) => setTimeout(r, 60));
-        cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
-        assert.ok(JSON.parse(cCtx.store.get('updater.sources.v1') || '[]').length === 0, '更新器 1.0.4：移除自定义源后存储清空');
-        assert.ok(cBlocks.some((b) => b.type === 'notice' && b.title === '还没有自定义源'), '更新器 1.0.4：移除后回到空态提示');
-        assert.ok(!cBlocks.some((b) => (b.type === 'action-list' || b.type === 'track-list') && b.items.some((i) => i.id === 'up-melune-genre-radio')), '更新器 1.0.4：移除后自定义源不再参与比对');
-        if (typeof cPlugin.teardown === 'function') await cPlugin.teardown();
+          // 应用内源直接参与版本比对与未装列表
+          let cUp = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
+          assert.ok(cUp && cUp.items.find((i) => i.id === 'up-melune-genre-radio').subtitle.includes('1.1.2'), '更新器 1.2.0：应用内源里的插件参与版本比对并被识别为可更新');
+          let cMiss = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-lyric-plus'));
+          assert.ok(cMiss, '更新器 1.2.0：应用内源里本机未装的插件也正常列出');
+
+          // 已装插件列表：整行看日志，右侧按钮改为卸载
+          let installedList = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'log-melune-genre-radio'));
+          assert.ok(installedList, '更新器 1.2.0：已装插件列表正常展示');
+          let genreRow = installedList.items.find((i) => i.id === 'log-melune-genre-radio');
+          assert.strictEqual(genreRow.action, 'viewChangelog', '更新器 1.2.0：已装插件整行点击仍进入更新日志');
+          assert.ok(genreRow.secondaryAction && genreRow.secondaryAction.action === 'uninstall' && genreRow.secondaryAction.label === '卸载', '更新器 1.2.0：宿主持有卸载能力时已装插件右侧显示「卸载」');
+          assert.ok(cBlocks.some((b) => b.type === 'notice' && String(b.text || '').includes('右侧「卸载」')), '更新器 1.2.0：已装分组有卸载操作提示');
+
+          // 两段确认：点卸载 → 出现警告与确认 / 取消按钮，未执行前不调用宿主卸载
+          await cPanel.onAction('uninstall', { id: 'melune-genre-radio' });
+          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          const confirmNotice = cBlocks.find((b) => b.type === 'notice' && b.tone === 'warning' && String(b.title || '').includes('确认卸载'));
+          assert.ok(confirmNotice && String(confirmNotice.title).includes('曲风电台'), '更新器 1.2.0：点卸载先弹出二次确认提示并带插件名');
+          const confirmRow = cBlocks.find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'confirmUninstall'));
+          assert.ok(confirmRow && confirmRow.buttons.some((x) => x.action === 'confirmUninstall' && x.variant === 'danger') && confirmRow.buttons.some((x) => x.action === 'cancelUninstall'), '更新器 1.2.0：确认区提供「确认卸载（危险按钮）」与「取消」');
+          assert.strictEqual(hostCalls.uninstalled.length, 0, '更新器 1.2.0：确认前不会调用宿主卸载');
+
+          await cPanel.onAction('cancelUninstall');
+          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          assert.ok(!cBlocks.some((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'confirmUninstall')), '更新器 1.2.0：点取消后关闭确认区');
+          assert.strictEqual(hostCalls.uninstalled.length, 0, '更新器 1.2.0：取消后不执行卸载');
+
+          // 再次点卸载并确认 → 调用宿主 uninstallPlugin，列表与面板同步
+          await cPanel.onAction('uninstall', { id: 'melune-genre-radio' });
+          await cPanel.onAction('confirmUninstall', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 60));
+          assert.ok(hostCalls.uninstalled.includes('melune-genre-radio'), '更新器 1.2.0：确认卸载后调用宿主 uninstallPlugin');
+          assert.ok(cCtx.toasts.some((t) => t.includes('已卸载插件') && t.includes('曲风电台')), '更新器 1.2.0：卸载成功给出完成提示');
+          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          installedList = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id.startsWith('log-')));
+          assert.ok(installedList && !installedList.items.some((i) => i.id === 'log-melune-genre-radio'), '更新器 1.2.0：卸载后已装列表不再显示该插件');
+          assert.ok(installedList && installedList.items.some((i) => i.id === 'log-melune-updater'), '更新器 1.2.0：其它已装插件保持不受影响');
+
+          // 删除应用内第三方源 → 同步调用宿主 removeRegistry 并移出应用源，同时本插件不再统计
+          await cPanel.onAction('removeSource', { id: hostItem.secondaryAction.payload.id });
+          await new Promise((r) => setTimeout(r, 60));
+          assert.ok(hostCalls.removed.includes(HOST_URL), '更新器 1.2.0：删除应用内源时同步调用宿主 removeRegistry');
+          assert.ok(!hostStore.registries.some((r) => r.url === HOST_URL), '更新器 1.2.0：应用内插件源存储中已移除该源');
+          assert.ok(cCtx.toasts.some((t) => t.includes('已删除第三方源') && t.includes('朋友的第三方源')), '更新器 1.2.0：删除源给出明确提示');
+          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          assert.ok(!cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.id === 'src-' + HOST_ID)), '更新器 1.2.0：删除后源列表不再显示该源');
+          assert.ok(!cBlocks.some((b) => (b.type === 'action-list' || b.type === 'track-list') && b.items.some((i) => i.id === 'miss-melune-lyric-plus' || i.id === 'up-melune-genre-radio')), '更新器 1.2.0：删除后该源插件不再参与版本比对');
+          const hiddenSaved = JSON.parse(cCtx.store.get('updater.hidden-sources.v1') || '[]');
+          assert.ok(hiddenSaved.includes(HOST_URL.toLowerCase()), '更新器 1.2.0：已删除源的隐藏记录持久化到 updater.hidden-sources.v1');
+
+          // 再删除内置第三方源 → 第三方源列表回到空态
+          srcList = cBlocks.find((b) => b.type === 'action-list' && b.items.some((i) => i.id === 'src-thirdparty'));
+          const builtinSrc = srcList && srcList.items.find((i) => i.id === 'src-thirdparty');
+          assert.ok(builtinSrc && builtinSrc.secondaryAction && builtinSrc.secondaryAction.action === 'removeSource', '更新器 1.2.0：内置第三方源也可在列表中删除');
+          await cPanel.onAction('removeSource', { id: builtinSrc.secondaryAction.payload.id });
+          await new Promise((r) => setTimeout(r, 60));
+          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          assert.ok(cBlocks.some((b) => b.type === 'notice' && b.title === '还没有第三方插件源'), '更新器 1.2.0：全部第三方源删除后显示空态提示并引导去应用内添加');
+          assert.ok(!cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => String(i.id || '').startsWith('src-'))), '更新器 1.2.0：第三方源列表清空');
+          if (typeof cPlugin.teardown === 'function') await cPlugin.teardown();
+        } finally {
+          delete globalThis.document;
+        }
       }
 
       // —— v1.0.5：已装插件更新日志（日志列表入口 · 自动发现与解析 · 详情页折叠展示 · 当前已装/可更新标注 · 无日志兜底 · 详情页直接更新） ——
@@ -1400,7 +1474,7 @@ async function main() {
         if (typeof t2Plugin.teardown === 'function') await t2Plugin.teardown();
       }
 
-      ok('插件更新（跨平台 v1.1.0 排版适配）：双源巡检分组 · 手机/桌面双端官方源自动切换 · 单更 / 全更走宿主桥接 · 无桥接降级为源巡检与安装链接闭环 · 直连插件中心一键更新 · Capacitor 手机端深链唤起 · 自动检查开关与自定义间隔 · 有更新即提醒 · 自动静默更新 · 多线路镜像容错 · 自定义第三方源 · 已装插件日志与已是最新合并分组');
+      ok('插件更新（v1.2.0）：自动识别应用内第三方源 · 第三方源列表展示与删除同步 · 已装插件卸载二次确认 · 双源巡检与多线路容错 · 单更 / 全更走宿主桥接 · 直连插件中心一键更新 · 自动检查与静默更新 · 已装插件日志合并分组');
     }
   }
 

@@ -1,5 +1,5 @@
 /**
- * 插件更新（melune-updater）v1.0.10 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
+ * 插件更新（melune-updater）v1.2.0 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -8,8 +8,9 @@
  *     每个源自动多线路容错（同一时刻并发竞速，先到先得）：
  *       上次成功线路 → ghfast 加速 → gh-proxy 加速 → GitHub Raw 直连（带时间戳防缓存）
  *       →（全部失败时兜底）jsDelivr CDN gcore / fastly / cdn
- *  2. 自定义源：面板输入注册表 JSON 链接、GitHub 仓库地址或 blob 文件页地址即可添加；添加时立即探测并保存，
- *     该源里的插件与内置源一样参与「是否更新」版本比对、一键更新与自动检查提醒，可随时移除。
+ *  2. 应用内第三方源自动识别：自动读取宿主插件中心已保存的插件源（应用「我的 → 扩展插件 → 插件源」里添加的第三方源），
+ *     与内置第三方源去重合并后参与巡检、版本比对、一键更新和自动检查；无需在插件内部重复添加。
+ *     面板列出全部已识别第三方源与命中状态，可直接删除；应用内源删除时同步调用宿主 removeRegistry 移出应用。
  *  3. 读取本机已装清单（三层通道，从强到弱，手机端 / 桌面端通用的 Pinia 插件中心直连为主）：
  *       a) 宿主受控桥接 ctx.plugins（宿主打了 host-patch 时优先）
  *       b) 宿主插件中心直连（Pinia `plugins` store，经挂载容器 #app.__vue_app__ 取得）
@@ -17,8 +18,8 @@
  *  4. 版本比对：远端语义版本更高，或同版本 SHA-256 变化（热修复）→ 标为「可更新」。
  *  5. 一键更新：复用宿主自带安装管线（下载 → SHA-256 校验 → 写安装记录 → 热重载），
  *     单插件更新 / 一键全部更新；不手写安装记录、不绕过宿主校验。
- *  6. 已装插件清单 + 更新日志（合并分组）：面板「已装插件 · 已是最新 / 更新日志」一个分组同时承载「已是最新」状态与
- *     更新日志入口（减少下拉），列出本机全部已装插件并按「可更新 / 已最新 / 无源记录」标注，点「查看日志」进入详情页，
+ *  6. 已装插件清单 + 更新日志 + 卸载（合并分组）：列出本机全部已装插件并按「可更新 / 已最新 / 无源记录」标注，
+ *     点条目查看更新日志，右侧可「卸载」本机插件（二次确认后走宿主 uninstallPlugin 卸载管线），
  *     从该插件所属插件源自动发现并解析更新日志（更新日志.md / CHANGELOG.md 等，兼容 GitHub Raw 镜像线路与
  *     manifest.changelogUrl / changelog 字段），按版本倒序折叠展示，标注「当前已装 / 可更新」，可直接在详情页更新。
  *  7. melune:// 安装深链：宿主桥接 / 桌面端 Tauri echo_sys_open_external / 手机端 Capacitor App / Browser / 复制链接 多级降级。
@@ -42,6 +43,7 @@ module.exports = defineMelunePlugin({
     const AUTO_KEY = 'updater.auto.v1';
     const ENDPOINTS_KEY = 'updater.endpoints.v1';
     const CUSTOM_SOURCES_KEY = 'updater.sources.v1';
+    const HIDDEN_SOURCES_KEY = 'updater.hidden-sources.v1';
     const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
     const JSON_HEADERS = { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache' };
@@ -168,6 +170,83 @@ module.exports = defineMelunePlugin({
       },
     ];
 
+    // ---------- 插件源工具：应用内添加的第三方源自动识别 / 去重 / 删除 ----------
+    function urlKey(u) {
+      return String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+    }
+
+    function isOfficialRegistryUrl(url, id) {
+      const clean = urlKey(url);
+      const officialKeys = [urlKey(OFFICIAL_DESKTOP_URL), urlKey(OFFICIAL_MOBILE_URL)];
+      if (officialKeys.indexOf(clean) >= 0) return true;
+      const rid = String(id || '').trim().toLowerCase();
+      return (
+        rid === 'haydenxue-melune-plugins' ||
+        rid === 'xhd2005-melune-plugins' ||
+        rid === 'haydenxue-melune-desktop-plugins' ||
+        rid === 'xhd2005-melune-desktop-plugins'
+      );
+    }
+
+    // 读取应用插件中心里用户自己添加的第三方源（宿主 Pinia plugins store.registries）
+    function readHostRegistries() {
+      const store = findHostPluginsStore();
+      if (!store) return [];
+      const out = [];
+      const seen = {};
+      try {
+        const regs = store.registries;
+        if (!Array.isArray(regs)) return [];
+        regs.forEach((r) => {
+          if (!r || typeof r !== 'object') return;
+          const url = String(r.url || '').trim();
+          if (!/^https:\/\//i.test(url)) return;
+          const rid = String(r.id || '');
+          if (isOfficialRegistryUrl(url, rid)) return;
+          const key = urlKey(url);
+          if (!key || seen[key]) return;
+          seen[key] = true;
+          const name = String(r.name || '').trim() || (key === urlKey(THIRDPARTY_URL) ? '第三方扩展源' : `应用内源 · ${shortUrl(url)}`);
+          out.push({
+            id: `host-${hashText(key)}`,
+            host: true,
+            kind: 'host',
+            registryId: rid,
+            name,
+            registryUrl: url,
+            cachedPlugins: Array.isArray(r.plugins) ? r.plugins : [],
+            addedAt: Number(r.addedAt) || 0,
+          });
+        });
+      } catch (err) { /* ignore */ }
+      return out;
+    }
+
+    // 合并后的全部第三方源：应用内源优先（可同步删除）→ 内置第三方源 → 旧版插件内手动源
+    function thirdPartySources() {
+      const out = [];
+      const seen = {};
+      const add = (src) => {
+        const key = urlKey(src && src.registryUrl);
+        if (!key || seen[key]) return;
+        if (!src.host && hiddenSourceUrls.indexOf(key) >= 0) return;
+        seen[key] = true;
+        out.push(src);
+      };
+      readHostRegistries().forEach(add);
+      for (const s of SOURCES) add(Object.assign({}, s, { kind: 'builtin', builtin: true }));
+      for (const c of customSources) {
+        add({
+          id: c.id || customSourceId(c.url),
+          name: c.name || `旧版手动源 · ${shortUrl(c.url)}`,
+          registryUrl: c.url,
+          custom: true,
+          kind: 'custom',
+        });
+      }
+      return out;
+    }
+
     // ---------- 自定义源工具 ----------
     function hashText(str) {
       const s = String(str || '');
@@ -249,18 +328,10 @@ module.exports = defineMelunePlugin({
       return out;
     }
 
-    // 全部生效源：平台对应的官方源 + 第三方扩展源 + 用户自定义源
+    // 全部生效源：平台对应的官方源 + 应用内第三方源 + 内置第三方源 + 旧版手动源
     function allSources() {
       const out = officialSources().map((s) => Object.assign({}, s));
-      for (const s of SOURCES) out.push(Object.assign({}, s));
-      for (const c of customSources) {
-        out.push({
-          id: c.id || customSourceId(c.url),
-          name: c.name || `自定义源 · ${shortUrl(c.url)}`,
-          registryUrl: c.url,
-          custom: true,
-        });
-      }
+      for (const s of thirdPartySources()) out.push(Object.assign({}, s));
       return out;
     }
 
@@ -270,13 +341,22 @@ module.exports = defineMelunePlugin({
       } catch (err) { /* ignore */ }
     }
 
+    async function persistHiddenSources() {
+      try {
+        await ctx.storage.set(HIDDEN_SOURCES_KEY, hiddenSourceUrls);
+      } catch (err) { /* ignore */ }
+    }
+
     // ---------- 运行态 ----------
     let installed = [];        // 本机已装插件快照（归一化后）
     let remoteMap = {};        // 插件 ID → { manifest, registry, registryUrl, registryName }
     let sourceErrors = [];     // [{ source, message }]
     let sourceStatus = [];     // [{ source, ok, via, count }]
     let lastGoodEndpoints = {}; // { [sourceId]: 上次命中的线路模板 }
-    let customSources = [];    // [{ id, url, name, addedAt }] 用户自定义第三方源
+    let customSources = [];    // [{ id, url, name, addedAt }] 旧版插件内手动源（保留兼容）
+    let hiddenSourceUrls = []; // 已从插件隐藏 / 删除的第三方源 URL（内置源删除后不再自动恢复）
+    let pendingUninstallId = ''; // 待二次确认卸载的插件 ID
+    let uninstallingId = '';     // 正在卸载的插件 ID
     let busy = false;
     let refreshPromise = null;
     let updatingId = '';
@@ -374,11 +454,13 @@ module.exports = defineMelunePlugin({
       const listKey = ['listInstalled', 'getInstalledPlugins', 'listInstalledPlugins'].find((k) => typeof p[k] === 'function');
       const installKey = ['installOrUpdate', 'install', 'installPlugin', 'installPluginManifest'].find((k) => typeof p[k] === 'function');
       const allKey = ['updateAllAvailable', 'updateAll', 'updateAllAvailablePlugins'].find((k) => typeof p[k] === 'function');
-      if (!listKey && !installKey && !allKey) return null;
+      const uninstallKey = ['uninstallPlugin', 'uninstall', 'removeInstalledPlugin', 'removePlugin'].find((k) => typeof p[k] === 'function');
+      if (!listKey && !installKey && !allKey && !uninstallKey) return null;
       return {
         listInstalled: listKey ? () => p[listKey]() : null,
         install: installKey ? (manifest, registryUrl) => p[installKey](manifest, registryUrl) : null,
         updateAll: allKey ? () => p[allKey]() : null,
+        uninstall: uninstallKey ? (id) => p[uninstallKey](id) : null,
       };
     }
 
@@ -521,27 +603,33 @@ module.exports = defineMelunePlugin({
     function channelInfo() {
       const bridge = bridgeNow();
       if (bridge && (bridge.listInstalled || bridge.install || bridge.updateAll)) {
+        const storeFlags = findHostPluginsStore();
         return {
           id: 'bridge',
           label: '宿主受控桥接（ctx.plugins）',
           canList: Boolean(bridge.listInstalled),
           canUpdate: Boolean(bridge.install),
           canUpdateAll: Boolean(bridge.updateAll),
+          canUninstall: Boolean(bridge.uninstall) || Boolean(storeFlags && typeof storeFlags.uninstallPlugin === 'function'),
+          canRemoveSource: Boolean(storeFlags && typeof storeFlags.removeRegistry === 'function'),
         };
       }
-      if (findHostPluginsStore()) {
+      const store = findHostPluginsStore();
+      if (store) {
         return {
           id: 'store',
           label: `${platformLabel()}插件中心直连`,
           canList: true,
           canUpdate: true,
           canUpdateAll: true,
+          canUninstall: typeof store.uninstallPlugin === 'function',
+          canRemoveSource: typeof store.removeRegistry === 'function',
         };
       }
       if (hasKvChannel()) {
-        return { id: 'kv', label: '本机安装记录只读', canList: true, canUpdate: false, canUpdateAll: false };
+        return { id: 'kv', label: '本机安装记录只读', canList: true, canUpdate: false, canUpdateAll: false, canUninstall: false, canRemoveSource: false };
       }
-      return { id: 'none', label: '仅源巡检（未接入宿主）', canList: false, canUpdate: false, canUpdateAll: false };
+      return { id: 'none', label: '仅源巡检（未接入宿主）', canList: false, canUpdate: false, canUpdateAll: false, canUninstall: false, canRemoveSource: false };
     }
 
     function canOpenDeepLink() {
@@ -1025,7 +1113,18 @@ module.exports = defineMelunePlugin({
               const hit = await fetchRegistry(src);
               return { src, reg: hit.json, via: hit.label || '', cached: Boolean(hit.cached), template: hit.template || '', error: '' };
             } catch (err) {
-              return { src, reg: null, via: '', cached: false, template: '', error: String(err && err.message ? err.message : err) || '源不可达' };
+              const errMsg = String(err && err.message ? err.message : err) || '源不可达';
+              // 应用内第三方源：网络暂时不可达时回退宿主插件中心缓存里的插件清单
+              let cachedList = [];
+              try {
+                if (Array.isArray(src.cachedPlugins) && src.cachedPlugins.length) {
+                  cachedList = extractPlugins({ plugins: src.cachedPlugins });
+                }
+              } catch (e) { cachedList = []; }
+              if (cachedList.length) {
+                return { src, reg: { name: src.name, plugins: cachedList }, via: '宿主缓存', cached: false, template: '', error: '' };
+              }
+              return { src, reg: null, via: '', cached: false, template: '', error: errMsg };
             }
           }));
 
@@ -1035,19 +1134,22 @@ module.exports = defineMelunePlugin({
           let endpointChanged = false;
           for (const r of results) {
             if (!r.reg) {
-              nextErrors.push({ source: r.src.name, message: r.error || '源不可达' });
-              nextStatus.push({ source: r.src.name, ok: false, via: '', count: 0 });
+              nextErrors.push({ id: r.src.id, url: r.src.registryUrl, source: r.src.name, message: r.error || '源不可达' });
+              nextStatus.push({ id: r.src.id, url: r.src.registryUrl, kind: r.src.kind || '', source: r.src.name, ok: false, via: '', count: 0 });
               continue;
             }
             let list = [];
             try {
               list = extractPlugins(r.reg);
             } catch (err) {
-              nextErrors.push({ source: r.src.name, message: String(err && err.message ? err.message : err) });
-              nextStatus.push({ source: r.src.name, ok: false, via: '', count: 0 });
+              nextErrors.push({ id: r.src.id, url: r.src.registryUrl, source: r.src.name, message: String(err && err.message ? err.message : err) });
+              nextStatus.push({ id: r.src.id, url: r.src.registryUrl, kind: r.src.kind || '', source: r.src.name, ok: false, via: '', count: 0 });
               continue;
             }
             nextStatus.push({
+              id: r.src.id,
+              url: r.src.registryUrl,
+              kind: r.src.kind || '',
               source: r.src.name,
               ok: true,
               via: r.cached ? `${r.via}（CDN 缓存）` : r.via,
@@ -1256,6 +1358,52 @@ module.exports = defineMelunePlugin({
       await refresh();
     }
 
+    // ---------- 卸载已装插件（宿主管线） ----------
+    async function uninstallInstalled(id) {
+      const targetId = String(id || '').trim();
+      if (!targetId) return;
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
+        return;
+      }
+      const target = installed.find((p) => p.id === targetId) || null;
+      const name = (target && target.name) || targetId;
+      const selfId = String((ctx && ctx.pluginId) || '');
+      busy = true;
+      uninstallingId = targetId;
+      ctx.ui.refreshPanel();
+      let ok = false;
+      try {
+        const bridge = bridgeNow();
+        if (bridge && bridge.uninstall) {
+          await bridge.uninstall(targetId);
+          ok = true;
+        } else {
+          const store = findHostPluginsStore();
+          if (store && typeof store.uninstallPlugin === 'function') {
+            await store.uninstallPlugin(targetId);
+            ok = true;
+          }
+        }
+        if (!ok) {
+          ctx.ui.toast('当前宿主未开放卸载接口，请到「扩展插件」中卸载');
+        } else {
+          pendingUninstallId = '';
+          if (targetId !== selfId) ctx.ui.toast(`已卸载插件：${name}`);
+        }
+      } catch (err) {
+        ctx.ui.toast(`卸载失败：${name}（${String(err && err.message ? err.message : err) || '未知错误'}）`);
+      } finally {
+        busy = false;
+        uninstallingId = '';
+        if (targetId !== selfId) {
+          await refresh();
+        } else {
+          try { ctx.ui.refreshPanel(); } catch (err) { /* ignore */ }
+        }
+      }
+    }
+
     // ---------- 深链 ----------
     function buildInstallLink(registryUrl, pluginId) {
       const reg = String(registryUrl || '').trim();
@@ -1386,20 +1534,59 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    async function removeCustomSource(id) {
-      const key = String(id || '');
-      const idx = customSources.findIndex((c) => c.id === key);
-      if (idx < 0) {
-        ctx.ui.toast('未找到该自定义源');
+    // 删除第三方源：应用内添加的源调用宿主 removeRegistry 同步移出应用；内置 / 旧版手动源写入隐藏列表
+    async function removeThirdPartySource(id) {
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
         return;
       }
-      const removed = customSources.splice(idx, 1)[0];
-      await persistCustomSources();
-      if (removed && lastGoodEndpoints[removed.id]) {
-        delete lastGoodEndpoints[removed.id];
-        try { await ctx.storage.set(ENDPOINTS_KEY, lastGoodEndpoints); } catch (err) { /* ignore */ }
+      const key = String(id || '');
+      const list = thirdPartySources();
+      const src = list.find((s) => s.id === key) || null;
+      if (!src) {
+        ctx.ui.toast('未找到该第三方插件源');
+        return;
       }
-      ctx.ui.toast(`已移除自定义源：${removed && (removed.name || shortUrl(removed.url))}`);
+      const uk = urlKey(src.registryUrl);
+      const label = src.name || shortUrl(src.registryUrl);
+      busy = true;
+      ctx.ui.refreshPanel();
+      let hostRemoved = false;
+      try {
+        const store = findHostPluginsStore();
+        if (store && typeof store.removeRegistry === 'function') {
+          const regs = Array.isArray(store.registries) ? store.registries : [];
+          const inHost = regs.some((r) => r && urlKey(r.url) === uk);
+          if (inHost) {
+            await store.removeRegistry(src.registryUrl);
+            hostRemoved = true;
+          }
+        }
+        const idx = customSources.findIndex((c) => urlKey(c.url) === uk);
+        if (idx >= 0) {
+          customSources.splice(idx, 1);
+          await persistCustomSources();
+        }
+        if (hiddenSourceUrls.indexOf(uk) < 0) {
+          hiddenSourceUrls.push(uk);
+          await persistHiddenSources();
+        }
+        if (lastGoodEndpoints[src.id]) {
+          delete lastGoodEndpoints[src.id];
+          try { await ctx.storage.set(ENDPOINTS_KEY, lastGoodEndpoints); } catch (err) { /* ignore */ }
+        }
+        if (hostRemoved) {
+          ctx.ui.toast(`已删除第三方源：${label}（已同步移出应用插件源）`);
+        } else if (src.host) {
+          ctx.ui.toast(`已从插件隐藏：${label}（当前宿主未开放删除接口，可到扩展中心手动移除）`);
+        } else {
+          ctx.ui.toast(`已删除第三方源：${label}`);
+        }
+      } catch (err) {
+        ctx.ui.toast(`删除第三方源失败：${String(err && err.message ? err.message : err) || '未知错误'}`);
+      } finally {
+        busy = false;
+      }
       await refresh();
     }
 
@@ -1911,6 +2098,43 @@ module.exports = defineMelunePlugin({
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
 
+      if (pendingUninstallId) {
+        const target = installed.find((p) => p.id === pendingUninstallId) || null;
+        const targetName = (target && (target.name || target.id)) || pendingUninstallId;
+        const uninstallingThis = uninstallingId === pendingUninstallId;
+        sections.push({
+          blocks: [
+            {
+              type: 'notice',
+              tone: 'warning',
+              title: `确认卸载「${targetName}」？`,
+              text: '确认后该插件会立即停用并从本机插件列表移除，插件隔离存储不会被清除；卸载后可在扩展中心重新安装。',
+            },
+            {
+              type: 'button-row',
+              buttons: [
+                {
+                  id: 'confirmUninstallBtn',
+                  label: uninstallingThis ? '卸载中…' : '确认卸载',
+                  action: 'confirmUninstall',
+                  payload: { id: pendingUninstallId },
+                  variant: 'danger',
+                  loading: busy && uninstallingThis,
+                  disabled: busy,
+                },
+                {
+                  id: 'cancelUninstallBtn',
+                  label: '取消',
+                  action: 'cancelUninstall',
+                  variant: 'secondary',
+                  disabled: busy,
+                },
+              ],
+            },
+          ],
+        });
+      }
+
       // 2) 自动检查 + 通道状态
       const kvItems = [
         { label: '接入通道', value: shortChannelLabel(chan.id), accent: chan.id === 'bridge' || chan.id === 'store' },
@@ -1982,39 +2206,46 @@ module.exports = defineMelunePlugin({
         ],
       });
 
-      // 3) 自定义源（添加 / 列表 / 移除）
-      const customBlocks = [
-        {
-          type: 'text-input',
-          id: 'customSourceInput',
-          label: '添加第三方插件源',
-          placeholder: '粘贴注册表 JSON 或 GitHub 链接',
-          value: '',
-          submitLabel: '添加源',
-          action: 'addSource',
-          hint: '支持注册表 JSON 链接、GitHub 仓库、blob 文件页与 tree 目录页；添加时立即探测并保存，之后参与更新比对、一键更新与自动检查。',
-          clearable: true,
-        },
-      ];
-      if (customSources.length > 0) {
-        customBlocks.push({
-          type: 'action-list',
-          items: customSources.map((c) => ({
-            id: `src-${c.id}`,
-            title: c.name || '自定义源',
-            subtitle: c.url,
-            secondaryAction: { label: '移除', action: 'removeSource', payload: { id: c.id } },
-          })),
-        });
-      } else {
-        customBlocks.push({
+      // 3) 第三方插件源（自动识别应用插件中心里的第三方源 + 内置源 + 旧版手动源，支持删除）
+      const tpSources = thirdPartySources();
+      const tpBlocks = [];
+      const kindMeta = {
+        host: { short: '应用内', full: '应用内添加源' },
+        builtin: { short: '内置', full: '内置第三方源' },
+        custom: { short: '旧版', full: '旧版手动源' },
+      };
+      if (tpSources.length > 0) {
+        tpBlocks.push({
           type: 'notice',
           tone: 'info',
-          title: '还没有自定义源',
-          text: '可以把别人的第三方插件源加进来：粘贴对方的 melune-registry.json 链接（或 GitHub 仓库 / 文件页面地址）后点「添加源」，该源里的插件会被识别并参与更新比对，随时可点「移除」删掉。',
+          text: '已自动识别并同步应用「扩展插件 → 插件源」里添加的第三方源，无需在本插件内重复添加；点「删除」会同步把应用内该源移除。',
+        });
+        tpBlocks.push({
+          type: 'action-list',
+          items: tpSources.map((src) => {
+            const meta = kindMeta[src.kind] || { short: '第三方', full: '第三方源' };
+            const uk = urlKey(src.registryUrl);
+            const st = sourceStatus.find((x) => x.id === src.id) || sourceStatus.find((x) => urlKey(x.url) === uk);
+            const stat = st ? (st.ok ? `${st.count} 条 · ${st.via || '直连'}` : '不可达') : '待检查';
+            return {
+              id: `src-${src.id}`,
+              title: src.name || shortUrl(src.registryUrl),
+              subtitle: `${meta.full} · ${stat} · ${shortUrl(src.registryUrl)}`,
+              badge: meta.short,
+              badgeTone: src.kind === 'host' ? 'accent' : 'muted',
+              secondaryAction: { label: '删除', action: 'removeSource', payload: { id: src.id } },
+            };
+          }),
+        });
+      } else {
+        tpBlocks.push({
+          type: 'notice',
+          tone: 'info',
+          title: '还没有第三方插件源',
+          text: '在应用「我的 → 扩展插件 → 插件源」添加第三方源后，这里会自动识别并纳入更新检查，不需要在插件内重复添加。',
         });
       }
-      sections.push({ title: '自定义源', blocks: customBlocks });
+      sections.push({ title: '第三方插件源', blocks: tpBlocks });
 
       // 4) 未接入宿主的提示
       if (!canList) {
@@ -2111,11 +2342,16 @@ module.exports = defineMelunePlugin({
       //    本机全部已装插件统一列出：可更新 / 已是最新 / 无源记录，每条都能点「查看日志」打开该插件的更新日志详情页
       if (canList && installed.length > 0) {
         const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-        sections.push({
-          title: '已装插件 · 日志',
-          blocks: [
-            {
-              // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击与右侧「查看日志」按钮均可进入详情页
+        const installedBlocks = [];
+        if (chan.canUninstall) {
+          installedBlocks.push({
+            type: 'notice',
+            tone: 'info',
+            text: '点插件条目可查看更新日志；右侧「卸载」可移除本机插件，确认后立即生效。',
+          });
+        }
+        installedBlocks.push({
+              // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击进入更新日志，右侧按钮按通道能力显示「查看日志 / 卸载」
               type: 'track-list',
               emptyText: '暂无已装插件',
               items: installedSorted.map((p) => {
@@ -2132,7 +2368,9 @@ module.exports = defineMelunePlugin({
                   action: 'viewChangelog',
                   actionLabel: '查看日志',
                   payload,
-                  secondaryAction: { label: '查看日志', action: 'viewChangelog', payload },
+                  secondaryAction: chan.canUninstall
+                    ? { label: uninstallingId === p.id ? '卸载中' : '卸载', action: 'uninstall', payload }
+                    : { label: '查看日志', action: 'viewChangelog', payload },
                 };
                 if (up) {
                   item.badge = '可更新';
@@ -2146,8 +2384,10 @@ module.exports = defineMelunePlugin({
                 }
                 return item;
               }),
-            },
-          ],
+            });
+        sections.push({
+          title: '已装插件 · 日志',
+          blocks: installedBlocks,
         });
       }
 
@@ -2238,12 +2478,26 @@ module.exports = defineMelunePlugin({
           await updateAll();
           return;
         }
+        if (action === 'uninstall') {
+          pendingUninstallId = String(p.id || '').trim();
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (action === 'cancelUninstall') {
+          pendingUninstallId = '';
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (action === 'confirmUninstall') {
+          await uninstallInstalled(String(p.id || pendingUninstallId || '').trim());
+          return;
+        }
         if (action === 'addSource') {
           await addCustomSource(p.value);
           return;
         }
         if (action === 'removeSource') {
-          await removeCustomSource(p.id);
+          await removeThirdPartySource(p.id);
           return;
         }
         if (action === 'openInstallLink') {
@@ -2315,6 +2569,17 @@ module.exports = defineMelunePlugin({
           });
         }
         customSources = nextCustom.slice(0, MAX_CUSTOM_SOURCES);
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedHidden = await ctx.storage.get(HIDDEN_SOURCES_KEY, null);
+      if (Array.isArray(savedHidden)) {
+        const nextHidden = [];
+        for (const u of savedHidden) {
+          const k = urlKey(u);
+          if (k && nextHidden.indexOf(k) < 0) nextHidden.push(k);
+        }
+        hiddenSourceUrls = nextHidden;
       }
     } catch (err) { /* ignore */ }
     try {
