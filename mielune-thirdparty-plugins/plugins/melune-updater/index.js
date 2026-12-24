@@ -309,10 +309,18 @@ module.exports = defineMelunePlugin({
       try {
         const d = new Date(n);
         const pad = (x) => String(x).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       } catch (err) {
         return '—';
       }
+    }
+
+    // 面板简写：kv-grid 单行截断，通道名只留短文案，完整说明放到页面提示里
+    function shortChannelLabel(id) {
+      if (id === 'bridge') return '宿主桥接';
+      if (id === 'store') return '插件中心';
+      if (id === 'kv') return '本机只读';
+      return '仅源巡检';
     }
 
     // ---------- 版本比较 ----------
@@ -1732,16 +1740,16 @@ module.exports = defineMelunePlugin({
       const upItem = cls.updatable.find((u) => u.local.id === id) || null;
       const name = (local && local.name) || (remote && remote.name) || id;
       const subParts = [];
-      if (local) subParts.push(`已装 v${local.version}`);
-      if (remote) subParts.push(`源端 v${remote.version}`);
-      if (entry && entry.registryName) subParts.push(entry.registryName);
+      if (local && remote) subParts.push(`v${local.version} → v${remote.version}`);
+      else if (local) subParts.push(`已装 v${local.version}`);
+      else if (remote) subParts.push(`源端 v${remote.version}`);
       const header = {
         type: 'compact-header',
-        title: `${name} · 更新日志`,
+        title: `${name} · 日志`,
         subtitle: subParts.join(' · ') || '更新日志',
         tone: 'accent',
         coverUrl: pluginCover(remote && (remote.icon || remote.iconUrl || remote.coverUrl) ? remote : (local || remote || {})),
-        backAction: { label: '返回插件更新', action: 'closeChangelog' },
+        backAction: { label: '返回', action: 'closeChangelog' },
       };
       if (remote) header.badge = upItem ? '可更新' : '已是最新';
       const blocks = [header];
@@ -1762,9 +1770,16 @@ module.exports = defineMelunePlugin({
         const kv = [];
         if (local) kv.push({ label: '已装版本', value: `v${local.version}`, accent: true });
         if (remote) kv.push({ label: '源端版本', value: `v${remote.version}`, accent: true });
-        if (entry) kv.push({ label: '插件来源', value: entry.registryName || '—' });
         const author = (remote && remote.author) || (local && local.author) || '';
-        if (author) kv.push({ label: '作者', value: String(author) });
+        const sourceName = (entry && entry.registryName) || '';
+        if (sourceName || author) {
+          blocks.push({
+            type: 'notice',
+            tone: 'info',
+            title: '插件信息',
+            text: [sourceName ? `来源：${sourceName}` : '', author ? `作者：${author}` : ''].filter(Boolean).join(' · '),
+          });
+        }
         if (kv.length > 0) blocks.push({ type: 'kv-grid', columns: 2, items: kv });
         const tagline = (remote && remote.tagline) || (local && local.tagline) || '';
         const desc = (remote && remote.description) || (local && local.description) || '';
@@ -1775,9 +1790,18 @@ module.exports = defineMelunePlugin({
         const kv = [];
         if (local) kv.push({ label: '已装版本', value: `v${local.version}`, accent: true });
         if (remote) kv.push({ label: '源端版本', value: `v${remote.version}`, accent: Boolean(upItem) });
-        if (entry) kv.push({ label: '插件来源', value: entry.registryName || '—' });
-        kv.push({ label: '日志条目', value: `${entries.length} 个版本` });
+        kv.push({ label: '日志条目', value: `${entries.length} 个` });
         blocks.push({ type: 'kv-grid', columns: 2, items: kv });
+        const chAuthor = (remote && remote.author) || (local && local.author) || '';
+        const chSource = (entry && entry.registryName) || '';
+        if (chSource || chAuthor) {
+          blocks.push({
+            type: 'notice',
+            tone: 'info',
+            title: '插件信息',
+            text: [chSource ? `来源：${chSource}` : '', chAuthor ? `作者：${chAuthor}` : ''].filter(Boolean).join(' · '),
+          });
+        }
         const remoteVersion = remote ? String(remote.version || '') : '';
         // 排序：版本号倒序（新到旧）；版本号高于源端当前最新版的异常旧档（如历史回退过的版本号）沉底，避免误导
         const sortedEntries = entries
@@ -1798,7 +1822,7 @@ module.exports = defineMelunePlugin({
           const isLatest = Boolean(remoteVersion) && cmpRemote === 0;
           const isNewer = Boolean(local) && cmpLocal > 0 && (!remoteVersion || cmpRemote <= 0);
           const tag = isCurrent ? '当前已装' : (isNewer ? '可更新' : '');
-          const summary = [en.date, tag].filter(Boolean).join(' · ');
+          const summary = [tag || '旧版', en.date].filter(Boolean).join(' · ');
           const subBlocks = [];
           if (en.summary) subBlocks.push({ type: 'notice', tone: 'info', text: en.summary });
           const paras = en.paragraphs || [];
@@ -1808,12 +1832,11 @@ module.exports = defineMelunePlugin({
             subBlocks.push({ type: 'notice', text: `… 其余 ${paras.length - MAX_PARAS} 条要点已省略，可在插件源仓库查看完整更新日志。` });
           }
           if (subBlocks.length === 0) subBlocks.push({ type: 'notice', text: '该版本未记录详细说明。' });
-          const shortSum = en.summary && en.summary.length > 20 ? `${en.summary.slice(0, 20)}…` : (en.summary || '');
           blocks.push({
             type: 'collapsible',
             id: `cl-${id}-${idx}`,
-            title: `v${en.version}${shortSum ? ` · ${shortSum}` : ''}`,
-            summary: summary || (idx === 0 ? '最新' : ''),
+            title: `v${en.version}`,
+            summary,
             defaultOpen: isCurrent || isLatest || (!local && idx === 0),
             blocks: subBlocks,
           });
@@ -1822,7 +1845,7 @@ module.exports = defineMelunePlugin({
       const buttons = [
         {
           id: 'reloadChangelog',
-          label: v.loading ? '读取中…' : '重新获取更新日志',
+          label: v.loading ? '读取中…' : '重新获取',
           action: 'refreshChangelog',
           payload: { id },
           variant: 'secondary',
@@ -1833,7 +1856,7 @@ module.exports = defineMelunePlugin({
       if (upItem && remote && channelInfo().canUpdate) {
         buttons.unshift({
           id: 'updateFromChangelog',
-          label: busy ? '更新中…' : `更新到 v${remote.version}`,
+          label: busy ? '更新中…' : '更新到新版',
           action: 'updateOne',
           payload: { id },
           variant: 'primary',
@@ -1873,8 +1896,8 @@ module.exports = defineMelunePlugin({
         title: '插件更新',
         avatarUrl: pluginCover({ icon: 'tool', category: 'utility' }),
         subtitle: canList
-          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? `已开启（每 ${describeInterval(autoIntervalMin)}）` : '未开启'}${autoSilent ? ' · 静默更新已开启' : ''}`
-          : `${allSources().length} 个插件源共 ${sourceCount} 条插件条目 · 未接入本机安装记录，仅源巡检`,
+          ? `已装 ${installed.length} 款 · 可更新 ${updatable.length} 款 · 自动检查${autoCheck ? '已开' : '未开'}`
+          : `${allSources().length} 个源 · ${sourceCount} 条条目 · 仅源巡检`,
         tone: updatable.length > 0 ? 'accent' : 'emerald',
         stats,
         primaryAction: {
@@ -1890,29 +1913,32 @@ module.exports = defineMelunePlugin({
 
       // 2) 自动检查 + 通道状态
       const kvItems = [
-        { label: '接入通道', value: chan.label, accent: chan.id === 'bridge' || chan.id === 'store' },
+        { label: '接入通道', value: shortChannelLabel(chan.id), accent: chan.id === 'bridge' || chan.id === 'store' },
         { label: '上次巡检', value: fmtTime(lastCheckedAt) },
-        { label: '自动检查间隔', value: describeInterval(autoIntervalMin), accent: autoCheck },
+        { label: '检查间隔', value: describeInterval(autoIntervalMin), accent: autoCheck },
         { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
         { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
       ];
       if (canList && chan.canUpdate) {
-        kvItems.push({ label: '静默自动更新', value: autoSilent ? '已开启' : '未开启', accent: autoSilent });
+        kvItems.push({ label: '静默更新', value: autoSilent ? '已开启' : '未开启', accent: autoSilent });
       }
       if (lastSilentAt > 0) {
-        kvItems.push({
-          label: '上次静默更新',
-          value: `${fmtTime(lastSilentAt)}${lastSilentUpdated > 0 ? ` · ${lastSilentUpdated} 款` : ''}`,
-        });
+        kvItems.push({ label: '上次静默', value: fmtTime(lastSilentAt) });
       }
-      for (const s of sourceStatus) {
-        kvItems.push({
-          label: s.source,
-          value: s.ok ? `${s.count} 条 · ${s.via || '直连'}` : '不可达',
-          accent: s.ok,
-          muted: !s.ok,
-        });
-      }
+      const sourceStatusBlocks = sourceStatus.length
+        ? [
+            {
+              type: 'action-list',
+              items: sourceStatus.map((s, idx) => ({
+                id: `source-status-${idx}`,
+                title: s.source,
+                subtitle: s.ok ? `${s.count} 条 · ${s.via || '直连'}` : '不可达',
+                badge: s.ok ? '正常' : '异常',
+                badgeTone: s.ok ? 'success' : 'warning',
+              })),
+            },
+          ]
+        : [];
       sections.push({
         title: '自动检查',
         blocks: [
@@ -1920,7 +1946,7 @@ module.exports = defineMelunePlugin({
             type: 'toggle',
             id: 'autoCheck',
             label: '自动检查插件更新',
-            sub: `开启后按下方设定的间隔（当前每 ${describeInterval(autoIntervalMin)}）自动拉取最新版插件清单，只要有新版就立即提醒并在插件入口显示角标`,
+            sub: `按下方间隔（当前每 ${describeInterval(autoIntervalMin)}）自动检查，有新版立即提醒并在入口显示角标。`,
             value: autoCheck,
             action: 'toggleAutoCheck',
           },
@@ -1930,7 +1956,7 @@ module.exports = defineMelunePlugin({
                   type: 'toggle',
                   id: 'autoSilent',
                   label: '自动静默更新',
-                  sub: '自动检查扫描到新版插件后直接后台静默更新：下载 → SHA-256 校验 → 写入安装记录 → 热重载全部由宿主完成，不弹窗、不打断当前使用，只在面板记录上次静默更新时间与数量',
+                  sub: '发现新版后后台自动完成下载、校验、安装与热重载，不弹窗、不打断使用。',
                   value: autoSilent,
                   action: 'toggleAutoSilent',
                 },
@@ -1940,11 +1966,11 @@ module.exports = defineMelunePlugin({
             type: 'text-input',
             id: 'autoIntervalInput',
             label: '自定义自动拉取间隔',
-            placeholder: '例如 30分钟、2小时、1天；也可直接填分钟数（如 60）',
+            placeholder: '例：30分钟 / 2小时 / 1天',
             value: String(autoIntervalMin),
             submitLabel: '保存间隔',
             action: 'setAutoInterval',
-            hint: `当前每 ${describeInterval(autoIntervalMin)} 自动检查一次，可填 1 分钟 ~ 7 天之间任意时间；支持「30分钟 / 2小时 / 1天」写法，保存后立即按新间隔重新计时。`,
+            hint: `当前每 ${describeInterval(autoIntervalMin)} 检查一次，可填 1 分钟 ~ 7 天，保存后立即重新计时。`,
             clearable: false,
           },
           {
@@ -1952,6 +1978,7 @@ module.exports = defineMelunePlugin({
             columns: 2,
             items: kvItems,
           },
+          ...sourceStatusBlocks,
         ],
       });
 
@@ -1961,11 +1988,11 @@ module.exports = defineMelunePlugin({
           type: 'text-input',
           id: 'customSourceInput',
           label: '添加第三方插件源',
-          placeholder: '粘贴注册表 JSON 链接，或 GitHub 仓库 / 文件页面地址',
+          placeholder: '粘贴注册表 JSON 或 GitHub 链接',
           value: '',
           submitLabel: '添加源',
           action: 'addSource',
-          hint: '支持 raw.githubusercontent.com 的索引 JSON 链接、github.com 仓库地址、blob 文件页与 tree 目录地址（需 melune-registry/v1 格式，含 plugins 数组）。添加时立即探测并保存，之后该源插件与内置源一起参与「是否更新」比对、一键更新和自动检查提醒。',
+          hint: '支持注册表 JSON 链接、GitHub 仓库、blob 文件页与 tree 目录页；添加时立即探测并保存，之后参与更新比对、一键更新与自动检查。',
           clearable: true,
         },
       ];
@@ -1976,8 +2003,6 @@ module.exports = defineMelunePlugin({
             id: `src-${c.id}`,
             title: c.name || '自定义源',
             subtitle: c.url,
-            badge: '自定义源',
-            badgeTone: 'accent',
             secondaryAction: { label: '移除', action: 'removeSource', payload: { id: c.id } },
           })),
         });
@@ -2033,33 +2058,32 @@ module.exports = defineMelunePlugin({
               const name = u.local.name || u.manifest.name || u.local.id;
               const isUpdating = updatingId === u.local.id;
               const subtitle = u.newer
-                ? `v${u.local.version} → v${u.manifest.version} · ${u.registryName}`
-                : `v${u.local.version} 同版本热修复 · ${u.registryName}`;
+                ? `v${u.local.version} → v${u.manifest.version}`
+                : `v${u.local.version} · 同版热修复`;
               const item = {
                 id: `up-${u.local.id}`,
                 title: name,
                 subtitle,
                 artist: subtitle,
                 coverUrl: pluginCover(u.manifest || u.local),
-                badge: isUpdating ? '更新中' : (u.newer ? '可升级' : '热修复'),
-                badgeTone: 'warning',
               };
               if (chan.canUpdate) {
                 const payload = { id: u.local.id };
-                const label = isUpdating ? '更新中…' : '更新';
+                const label = isUpdating ? '更新中' : '更新';
                 item.action = 'updateOne';
                 item.payload = payload;
-                item.actionLabel = label;
+                item.actionLabel = isUpdating ? '更新中…' : '更新';
                 item.variant = 'primary';
                 item.disabled = busy || isUpdating;
                 item.secondaryAction = { label, action: 'updateOne', payload };
               } else {
-                const label = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+                const fullLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+                const shortLabel = canOpenDeepLink() ? '安装' : '复制';
                 const payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
                 item.action = 'openInstallLink';
                 item.payload = payload;
-                item.actionLabel = label;
-                item.secondaryAction = { label, action: 'openInstallLink', payload };
+                item.actionLabel = fullLabel;
+                item.secondaryAction = { label: shortLabel, action: 'openInstallLink', payload };
               }
               return item;
             }),
@@ -2071,7 +2095,7 @@ module.exports = defineMelunePlugin({
             buttons: [
               {
                 id: 'updateAll',
-                label: busy ? '正在更新…' : `一键更新全部（${updatable.length} 款）`,
+                label: busy ? '更新中…' : `全部更新（${updatable.length}）`,
                 action: 'updateAll',
                 variant: 'primary',
                 loading: busy,
@@ -2088,7 +2112,7 @@ module.exports = defineMelunePlugin({
       if (canList && installed.length > 0) {
         const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
         sections.push({
-          title: '已装插件 · 已是最新 / 更新日志',
+          title: '已装插件 · 日志',
           blocks: [
             {
               // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击与右侧「查看日志」按钮均可进入详情页
@@ -2097,9 +2121,7 @@ module.exports = defineMelunePlugin({
               items: installedSorted.map((p) => {
                 const entry = remoteMap[p.id];
                 const up = updatable.find((u) => u.local.id === p.id);
-                let subtitle = `已装 v${p.version}`;
-                if (entry) subtitle += ` · 源端 v${entry.manifest.version}${up ? ' · 可更新' : ' · 已是最新'}`;
-                else subtitle += ' · 未在插件源找到记录';
+                const subtitle = entry ? `v${p.version} → v${entry.manifest.version}` : `v${p.version} · 无源`;
                 const payload = { id: p.id };
                 const item = {
                   id: `log-${p.id}`,
@@ -2133,13 +2155,13 @@ module.exports = defineMelunePlugin({
       if (missing.length > 0) {
         const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
         sections.push({
-          title: canList ? '源端可安装（本机未装）' : '源仓库条目',
+          title: canList ? '源端可安装' : '源仓库条目',
           blocks: [
             {
               type: 'track-list',
               items: missing.map((u) => {
                 const name = u.manifest.name || u.manifest.id;
-                const subtitle = `v${u.manifest.version} · ${u.registryName}`;
+                const subtitle = `v${u.manifest.version}`;
                 const payload = { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name };
                 return {
                   id: `miss-${u.manifest.id}`,
@@ -2147,12 +2169,12 @@ module.exports = defineMelunePlugin({
                   coverUrl: pluginCover(u.manifest),
                   subtitle,
                   artist: subtitle,
-                  badge: '未安装',
+                  badge: '未装',
                   badgeTone: 'muted',
                   action: 'openInstallLink',
                   actionLabel: linkLabel,
                   payload,
-                  secondaryAction: { label: linkLabel, action: 'openInstallLink', payload },
+                  secondaryAction: { label: linkLabel === '打开安装窗' ? '安装' : '复制', action: 'openInstallLink', payload },
                 };
               }),
             },
@@ -2163,12 +2185,12 @@ module.exports = defineMelunePlugin({
       // 8) 未在源端找到记录
       if (canList && unknown.length > 0) {
         sections.push({
-          title: '未在源端找到记录',
+          title: '无源记录插件',
           blocks: [
             {
               type: 'track-list',
               items: unknown.map((u) => {
-                const subtitle = `v${u.local.version} · 所有插件源均无此插件`;
+                const subtitle = `v${u.local.version} · 无源`;
                 const payload = { id: u.local.id };
                 return {
                   id: `unk-${u.local.id}`,
@@ -2176,7 +2198,7 @@ module.exports = defineMelunePlugin({
                   coverUrl: pluginCover(u.local),
                   subtitle,
                   artist: subtitle,
-                  badge: '无源记录',
+                  badge: '无源',
                   badgeTone: 'muted',
                   action: 'viewChangelog',
                   actionLabel: '查看日志',
