@@ -1,5 +1,5 @@
 /**
- * 插件更新（melune-updater）v1.0.9 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
+ * 插件更新（melune-updater）v1.0.10 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -50,50 +50,56 @@ module.exports = defineMelunePlugin({
     const CHANGELOG_FILE_NAMES = ['更新日志.md', 'CHANGELOG.md', 'changelog.md'];
 
     // ---------- 已装插件图标：读取本机 / 源端清单的 icon + category，生成与宿主一致的渐变图标 ----------
+    // 与宿主 pluginUiMeta.ts 一致的 Tabler 图标路径（tool 为小扳手，避免被误画成耳机）
     const PLUGIN_ICON_PATHS = {
-      'layout-grid': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
-      music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
-      'wave-sine': '<path d="M2 12c2.5 0 2.5-6 5-6s2.5 12 5 12 2.5-6 5-6 2.5 6 5 6"/>',
-      tool: '<path d="M7 10h6v4H7z"/><path d="M10 10V7a4 4 0 0 1 8 0v3"/><path d="M10 14v3a4 4 0 0 0 8 0v-3"/>',
-      download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
-      devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><path d="M9 14v4"/><rect x="16" y="9" width="6" height="11" rx="1.5"/>',
-      headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="2" y="14" width="5" height="7" rx="2"/><rect x="17" y="14" width="5" height="7" rx="2"/>',
-      sparkles: '<path d="m12 3 1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15v4"/><path d="M17 17h4"/>',
-      moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
-      'playlist-add': '<path d="M4 6h11"/><path d="M4 11h8"/><path d="M4 16h8"/><path d="M17 13v6"/><path d="M14 16h6"/>',
-      microphone: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
-      'users-group': '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15 14a5 5 0 0 1 6 4"/>',
-      'calendar-check': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/><path d="m9 16 2 2 4-4"/>',
-      wand: '<path d="m15 4 5 5"/><path d="M3 21 15 9"/><path d="m14 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
-      puzzle: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13v7"/><path d="M13 16.5h7"/>',
+      "layout-grid": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm10 0a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1zM4 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm10 0a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z\"/>",
+      "calendar-check": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M11.5 21H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6M16 3v4M8 3v4m-4 4h16m-5 8l2 2l4-4\"/>",
+      "users-group": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M10 13a2 2 0 1 0 4 0a2 2 0 0 0-4 0m-2 8v-1a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1M15 5a2 2 0 1 0 4 0a2 2 0 0 0-4 0m2 5h2a2 2 0 0 1 2 2v1M5 5a2 2 0 1 0 4 0a2 2 0 0 0-4 0m-2 8v-1a2 2 0 0 1 2-2h2\"/>",
+      "microphone": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M15 12.9A5 5 0 1 0 11.098 9M15 12.9l-3.902-3.899l-7.513 8.584a2 2 0 1 0 2.827 2.83z\"/>",
+      "download": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5l5-5m-5-7v12\"/>",
+      "devices": "<g fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\"><path d=\"M13 9a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1z\"/><path d=\"M18 8V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h9m3-9h2\"/></g>",
+      "headphones": "<g fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\"><path d=\"M4 15a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm11 0a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2z\"/><path d=\"M4 15v-3a8 8 0 0 1 16 0v3\"/></g>",
+      "playlist-add": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M19 8H5m0 4h9m-3 4H5m10 0h6m-3-3v6\"/>",
+      "moon": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z\"/>",
+      "wand": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M6 21L21 6l-3-3L3 18zm9-15l3 3M9 3a2 2 0 0 0 2 2a2 2 0 0 0-2 2a2 2 0 0 0-2-2a2 2 0 0 0 2-2m10 10a2 2 0 0 0 2 2a2 2 0 0 0-2 2a2 2 0 0 0-2-2a2 2 0 0 0 2-2\"/>",
+      "sparkles": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2-2a2 2 0 0 1-2-2a2 2 0 0 1-2 2m0-12a2 2 0 0 1 2 2a2 2 0 0 1 2-2a2 2 0 0 1-2-2a2 2 0 0 1-2 2M9 18a6 6 0 0 1 6-6a6 6 0 0 1-6-6a6 6 0 0 1-6 6a6 6 0 0 1 6 6\"/>",
+      "wave-sine": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M21 12h-2c-.894 0-1.662-.857-1.761-2c-.296-3.45-.749-6-2.749-6s-2.5 3.582-2.5 8s-.5 8-2.5 8s-2.452-2.547-2.749-6c-.1-1.147-.867-2-1.763-2h-2\"/>",
+      "music": "<g fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\"><path d=\"M3 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0m10 0a3 3 0 1 0 6 0a3 3 0 0 0-6 0\"/><path d=\"M9 17V4h10v13M9 8h10\"/></g>",
+      "tool": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M7 10h3V7L6.5 3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1-3 3l-6-6a6 6 0 0 1-8-8z\"/>",
+      "puzzle": "<path fill=\"none\" stroke=\"#ffffff\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 7h3a1 1 0 0 0 1-1V5a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-1a2 2 0 0 0-4 0v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a2 2 0 0 0 0-4H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1\"/>",
     };
     const PLUGIN_ICON_GRADIENTS = {
-      'layout-grid': ['#6366f1', '#ec4899'],
-      'calendar-check': ['#3456be', '#5d82ff'],
-      'users-group': ['#3456be', '#6366f1'],
-      microphone: ['#f43f5e', '#fb7185'],
-      download: ['#0ea5e9', '#6366f1'],
-      devices: ['#007aff', '#5856d6'],
-      headphones: ['#a855f7', '#ec4899'],
-      'playlist-add': ['#fa243c', '#ff6b4a'],
-      moon: ['#312e81', '#6366f1'],
-      wand: ['#8b5cf6', '#ec4899'],
-      sparkles: ['#8b5cf6', '#ec4899'],
-      'wave-sine': ['#0ea5e9', '#3456be'],
-      music: ['#0ea5e9', '#3456be'],
-      tool: ['#10b981', '#0d9488'],
-      puzzle: ['#10b981', '#0d9488'],
+      "layout-grid": ["#6366f1", "#ec4899"],
+      "calendar-check": ["#3456be", "#5d82ff"],
+      "users-group": ["#ff6b4a", "#ff375f"],
+      "microphone": ["#f43f5e", "#fb7185"],
+      "download": ["#0ea5e9", "#6366f1"],
+      "devices": ["#007aff", "#5856d6"],
+      "headphones": ["#a855f7", "#ec4899"],
+      "playlist-add": ["#fa243c", "#ff6b4a"],
+      "moon": ["#312e81", "#6366f1"],
+      "wand": ["#8b5cf6", "#ec4899"],
+      "sparkles": ["#0ea5e9", "#3456be"],
+      "wave-sine": ["#0ea5e9", "#3456be"],
+      "music": ["#0ea5e9", "#3456be"],
+      "tool": ["#10b981", "#0d9488"],
+      "puzzle": ["#10b981", "#0d9488"],
     };
     const pluginCoverCache = {};
     function pluginCover(manifest) {
       const m = manifest && typeof manifest === 'object' ? manifest : {};
       const direct = String(m.iconUrl || m.coverUrl || m.logo || '').trim();
       if (/^(https?:|data:image)/i.test(direct)) return direct;
-      const iconKey = String(m.icon || '').trim().toLowerCase();
+      const rawIconKey = String(m.icon || '').trim().toLowerCase();
+      const iconKey = rawIconKey === 'microphone-2' || rawIconKey === 'karaoke' ? 'microphone'
+        : rawIconKey === 'mosaic' ? 'layout-grid'
+        : rawIconKey === 'listen-together' ? 'headphones'
+        : rawIconKey;
       const category = String(m.category || 'utility').trim().toLowerCase();
       const cacheKey = `${iconKey}|${category}`;
       if (pluginCoverCache[cacheKey]) return pluginCoverCache[cacheKey];
       let grad = PLUGIN_ICON_GRADIENTS[iconKey];
+      if (iconKey === 'sparkles' && category === 'lyrics') grad = ['#8b5cf6', '#ec4899'];
       if (!grad) {
         if (category === 'audio') grad = ['#0ea5e9', '#3456be'];
         else if (category === 'account') grad = ['#3456be', '#6366f1'];
@@ -2021,29 +2027,39 @@ module.exports = defineMelunePlugin({
       if (canList && updatable.length > 0) {
         const blocks = [
           {
-            type: 'action-list',
+            // track-list 是宿主少数支持 coverUrl 的列表块：每行都能显示对应插件的真实图标
+            type: 'track-list',
             items: updatable.map((u) => {
               const name = u.local.name || u.manifest.name || u.local.id;
               const isUpdating = updatingId === u.local.id;
+              const subtitle = u.newer
+                ? `v${u.local.version} → v${u.manifest.version} · ${u.registryName}`
+                : `v${u.local.version} 同版本热修复 · ${u.registryName}`;
               const item = {
                 id: `up-${u.local.id}`,
                 title: name,
-                subtitle: u.newer
-                  ? `v${u.local.version} → v${u.manifest.version} · ${u.registryName}`
-                  : `v${u.local.version} 同版本热修复 · ${u.registryName}`,
+                subtitle,
+                artist: subtitle,
+                coverUrl: pluginCover(u.manifest || u.local),
                 badge: isUpdating ? '更新中' : (u.newer ? '可升级' : '热修复'),
                 badgeTone: 'warning',
               };
               if (chan.canUpdate) {
+                const payload = { id: u.local.id };
+                const label = isUpdating ? '更新中…' : '更新';
                 item.action = 'updateOne';
-                item.payload = { id: u.local.id };
-                item.actionLabel = isUpdating ? '更新中…' : '更新';
+                item.payload = payload;
+                item.actionLabel = label;
                 item.variant = 'primary';
                 item.disabled = busy || isUpdating;
+                item.secondaryAction = { label, action: 'updateOne', payload };
               } else {
+                const label = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+                const payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
                 item.action = 'openInstallLink';
-                item.payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
-                item.actionLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+                item.payload = payload;
+                item.actionLabel = label;
+                item.secondaryAction = { label, action: 'openInstallLink', payload };
               }
               return item;
             }),
@@ -2075,21 +2091,26 @@ module.exports = defineMelunePlugin({
           title: '已装插件 · 已是最新 / 更新日志',
           blocks: [
             {
-              type: 'action-list',
+              // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击与右侧「查看日志」按钮均可进入详情页
+              type: 'track-list',
+              emptyText: '暂无已装插件',
               items: installedSorted.map((p) => {
                 const entry = remoteMap[p.id];
                 const up = updatable.find((u) => u.local.id === p.id);
                 let subtitle = `已装 v${p.version}`;
                 if (entry) subtitle += ` · 源端 v${entry.manifest.version}${up ? ' · 可更新' : ' · 已是最新'}`;
                 else subtitle += ' · 未在插件源找到记录';
+                const payload = { id: p.id };
                 const item = {
                   id: `log-${p.id}`,
                   title: p.name || p.id,
-                  coverUrl: pluginCover(entry ? entry.manifest : p),
+                  coverUrl: pluginCover(entry ? (entry.manifest && (entry.manifest.icon || entry.manifest.iconUrl || entry.manifest.coverUrl) ? entry.manifest : p) : p),
                   subtitle,
+                  artist: subtitle,
                   action: 'viewChangelog',
                   actionLabel: '查看日志',
-                  payload: { id: p.id },
+                  payload,
+                  secondaryAction: { label: '查看日志', action: 'viewChangelog', payload },
                 };
                 if (up) {
                   item.badge = '可更新';
@@ -2115,19 +2136,23 @@ module.exports = defineMelunePlugin({
           title: canList ? '源端可安装（本机未装）' : '源仓库条目',
           blocks: [
             {
-              type: 'action-list',
+              type: 'track-list',
               items: missing.map((u) => {
                 const name = u.manifest.name || u.manifest.id;
+                const subtitle = `v${u.manifest.version} · ${u.registryName}`;
+                const payload = { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name };
                 return {
                   id: `miss-${u.manifest.id}`,
                   title: name,
                   coverUrl: pluginCover(u.manifest),
-                  subtitle: `v${u.manifest.version} · ${u.registryName}`,
+                  subtitle,
+                  artist: subtitle,
                   badge: '未安装',
                   badgeTone: 'muted',
                   action: 'openInstallLink',
                   actionLabel: linkLabel,
-                  payload: { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name },
+                  payload,
+                  secondaryAction: { label: linkLabel, action: 'openInstallLink', payload },
                 };
               }),
             },
@@ -2141,14 +2166,24 @@ module.exports = defineMelunePlugin({
           title: '未在源端找到记录',
           blocks: [
             {
-              type: 'action-list',
-              items: unknown.map((u) => ({
-                id: `unk-${u.local.id}`,
-                title: u.local.name,
-                subtitle: `v${u.local.version} · 所有插件源均无此插件`,
-                badge: '无源记录',
-                badgeTone: 'muted',
-              })),
+              type: 'track-list',
+              items: unknown.map((u) => {
+                const subtitle = `v${u.local.version} · 所有插件源均无此插件`;
+                const payload = { id: u.local.id };
+                return {
+                  id: `unk-${u.local.id}`,
+                  title: u.local.name || u.local.id,
+                  coverUrl: pluginCover(u.local),
+                  subtitle,
+                  artist: subtitle,
+                  badge: '无源记录',
+                  badgeTone: 'muted',
+                  action: 'viewChangelog',
+                  actionLabel: '查看日志',
+                  payload,
+                  secondaryAction: { label: '查看日志', action: 'viewChangelog', payload },
+                };
+              }),
             },
           ],
         });
