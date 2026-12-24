@@ -1,0 +1,36 @@
+name: sync-mli-210
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-mli-210.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download files from release staging
+        run: |
+          set -euo pipefail
+          B="https://nnzzf-101-126-50-144.run.pinggy-free.link"
+          curl -fL --retry 3 --retry-delay 2 "$B/bundle.zip" -o bundle.zip
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97.md" -o "mielune-thirdparty-plugins/更新日志.md"
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/README.md" -o mielune-thirdparty-plugins/README.md
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/melune-registry.json" -o mielune-thirdparty-plugins/melune-registry.json
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/plugins/melune-multi-import/index.js" -o mielune-thirdparty-plugins/plugins/melune-multi-import/index.js
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json" -o mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/plugins/melune-multi-import/icon.png" -o mielune-thirdparty-plugins/plugins/melune-multi-import/icon.png
+          curl -fL --retry 3 --retry-delay 2 "$B/mielune-thirdparty-plugins/scripts/self-test.mjs" -o mielune-thirdparty-plugins/scripts/self-test.mjs
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bundle.zip "mielune-thirdparty-plugins/更新日志.md" mielune-thirdparty-plugins/README.md mielune-thirdparty-plugins/melune-registry.json mielune-thirdparty-plugins/plugins/melune-multi-import/index.js mielune-thirdparty-plugins/plugins/melune-multi-import/melune-plugin.json mielune-thirdparty-plugins/plugins/melune-multi-import/icon.png mielune-thirdparty-plugins/scripts/self-test.mjs
+          git commit -m "全源导入 v2.1.0：移除酷狗直转 / 扫码存高清二维码 / QQ 去手机验证码 / 排版优化 [skip ci]"
+          git push origin HEAD:main
