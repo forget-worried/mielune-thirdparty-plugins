@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   sync:
-    if: github.event.head_commit.message == 'trigger sync round 65'
+    if: contains(github.event.head_commit.message, 'trigger sync round 65')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
