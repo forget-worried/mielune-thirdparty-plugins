@@ -203,7 +203,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState };
+  return { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState };
 }
 
 async function main() {
@@ -214,7 +214,7 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState } = await runPlugin(dir);
+    const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState } = await runPlugin(dir);
 
     if (manifest.id === 'melune-genre-radio') {
       const orderOf = (view) =>
@@ -331,13 +331,19 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.2.1', '曲风电台：版本号 1.2.1');
+      assert.strictEqual(manifest.version, '1.3.0', '曲风电台：版本号 1.3.0');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
       assert.strictEqual(sessionSnap.genreId, 'guofeng', '曲风电台 1.1.4：会话快照记录当前频道');
       assert.strictEqual(sessionSnap.mode, 'familiar', '曲风电台 1.1.4：会话快照记录当前听歌模式');
       assert.strictEqual(sessionSnap.queue.length, 120, '曲风电台 1.1.4：会话快照保留完整 120 首队列');
+      assert.strictEqual(typeof sessionSnap.paused, 'boolean', '曲风电台 1.3.0：会话快照记录播放中 / 已暂停状态');
+      assert.strictEqual(typeof sessionSnap.index, 'number', '曲风电台 1.3.0：会话快照记录队列位置');
+      // 顶部主卡片副标题显示当前播放分类 + 当前曲目
+      const heroBeforeHot = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
+      assert.ok(heroBeforeHot && /分类：国风/.test(heroBeforeHot.subtitle), '曲风电台 1.3.0：顶部副标题显示当前播放分类');
+      assert.ok(heroBeforeHot && /正在播放|已暂停/.test(heroBeforeHot.subtitle), '曲风电台 1.3.0：顶部副标题保留播放状态');
 
       // 模拟热更新：不调用旧 teardown 直接加载新实例，宿主仍在播放上一实例队列里的歌
       const hot = makeCtx();
@@ -357,24 +363,106 @@ async function main() {
       assert.ok(hotSeg && hotSeg.value === 'familiar', '曲风电台 1.1.4：热更新后自动恢复听歌模式');
       const hotKv = hotBlocks.find((b) => b.type === 'kv-grid');
       assert.ok(hotKv && hotKv.items.some((i) => i.label === '本轮队列' && String(i.value).includes('120 首')), '曲风电台 1.1.4：热更新后恢复本轮 120 首队列');
+      const hotHero = hotBlocks.find((b) => b.type === 'hero-banner');
+      assert.ok(hotHero && /分类：国风/.test(hotHero.subtitle), '曲风电台 1.3.0：热更新恢复后主卡片仍显示当前分类');
+      assert.ok(code.includes('LIVE_INSTANCE_KEY') && code.includes('lifecycle.generation') && code.includes('takeSnapshot'), '曲风电台 1.3.0：全局实例注册表 / 代际校验 / 同步快照移交在位');
       // 旧实例已被全局热更新钩子销毁：旧回调触发 null 也不应该再续播 / 抢占队列
       if (trackHandler()) trackHandler()(null);
       await new Promise((r) => setTimeout(r, 220));
       assert.strictEqual(played.length, oldPlayedCount, '曲风电台 1.1.4：热更新后旧实例回调失效，不再操作播放队列');
+      // 旧面板若被宿主缓存，点击操作必须被代际校验拦截，不得写入旧闭包或抢占队列
+      await panel.onAction('replayGenre', { id: 'guofeng' });
+      assert.strictEqual(played.length, oldPlayedCount, '曲风电台 1.3.0：旧实例面板操作自动失效');
+      // 旧 teardown 晚到也不得误杀已接管的新实例
+      plugin.teardown();
       // 新实例无需卸载重装即可直接换一批
       await hotPanel.onAction('replayGenre', { id: 'guofeng' });
       assert.strictEqual(hot.played.length, 1, '曲风电台 1.1.4：热更新后新实例可直接换一批，无需卸载重装');
       assert.strictEqual(hot.played[0].length, 120, '曲风电台 1.1.4：热更新后新实例队列仍满 120 首');
 
+      // 连续第二次热更新（仍不调用旧 teardown）：代际号递增，上一新实例也立即失效
+      const hot2 = makeCtx();
+      for (const [k, v] of hot.store.entries()) hot2.store.set(k, v);
+      hot2.playerState.current = hot.playerState.current;
+      hot2.playerState.playing = true;
+      const hot2Plugin = loadPlugin(code, hot2.ctx);
+      await hot2Plugin.setup(hot2.ctx);
+      const hot2Panel = hot2.getPanel();
+      const hot2View = hot2Panel.render();
+      const hot2Blocks = hot2View.sections.flatMap((s) => s.blocks);
+      const hot2Items = hot2Blocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const hot2Active = hot2Items.find((i) => i.id === 'genre-guofeng');
+      assert.ok(hot2Active && hot2Active.badge === '播放中', '曲风电台 1.3.0：连续热更新后仍恢复播放中');
+      const hot2Hero = hot2Blocks.find((b) => b.type === 'hero-banner');
+      assert.ok(hot2Hero && /正在播放 · 分类：国风/.test(hot2Hero.subtitle), '曲风电台 1.3.0：连续热更新后主卡片显示播放中与分类');
+      const hotPlayedBefore = hot.played.length;
+      hot.trackHandler()(null);
+      await new Promise((r) => setTimeout(r, 220));
+      assert.strictEqual(hot.played.length, hotPlayedBefore, '曲风电台 1.3.0：连续热更新后上一实例回调不再抢占队列');
+      assert.ok(hot.store.has('session.v2'), '曲风电台 1.3.0：上一实例残留回调不会误清空会话快照');
+
+      // 留一份 hot2 的快照副本，后面用于验证「暂停态 + 宿主无当前曲目」的恢复路径
+      await new Promise((r) => setTimeout(r, 30));
+      const hot2StoreCopy = new Map(hot2.store);
+      const pauseSnap = JSON.parse(hot2StoreCopy.get('session.v2'));
+      pauseSnap.paused = true;
+      pauseSnap.index = 5;
+      pauseSnap.nowPlaying = '暂停恢复测试曲';
+      const pausedStoreMap = new Map(hot2StoreCopy);
+      pausedStoreMap.set('session.v2', JSON.stringify(pauseSnap));
+
+      // 模拟宿主真实热更新顺序：先 unload 调旧 teardown，再加载新实例；且故意去掉存储里的 session.v2，
+      // 验证同步交接槽在 teardown 先行时仍能无损移交会话，而不是依赖可能竞态的异步落盘
+      const hostReload = makeCtx();
+      for (const [k, v] of hot2StoreCopy.entries()) {
+        if (k !== 'session.v2') hostReload.store.set(k, v);
+      }
+      hostReload.playerState.current = hot2.playerState.current;
+      hostReload.playerState.playing = true;
+      hot2Plugin.teardown();
+      const hostReloadPlugin = loadPlugin(code, hostReload.ctx);
+      await hostReloadPlugin.setup(hostReload.ctx);
+      const hostReloadPanel = hostReload.getPanel();
+      const hostReloadBlocks = hostReloadPanel.render().sections.flatMap((s) => s.blocks);
+      const hostReloadItems = hostReloadBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const hostReloadActive = hostReloadItems.find((i) => i.id === 'genre-guofeng');
+      assert.ok(hostReloadActive && hostReloadActive.badge === '播放中', '曲风电台 1.3.0：teardown 先行时也通过交接槽恢复播放中');
+      const hostReloadHero = hostReloadBlocks.find((b) => b.type === 'hero-banner');
+      assert.ok(hostReloadHero && /正在播放 · 分类：国风/.test(hostReloadHero.subtitle), '曲风电台 1.3.0：teardown 先行恢复后主卡片显示播放中与分类');
+      const hostReloadKv = hostReloadBlocks.find((b) => b.type === 'kv-grid');
+      assert.ok(hostReloadKv && hostReloadKv.items.some((i) => i.label === '本轮队列' && String(i.value).includes('120 首')), '曲风电台 1.3.0：teardown 先行恢复后队列仍为 120 首');
+
       // 切到外部曲目：清除「播放中」徽标并保留上次频道的记忆高亮
-      hot.playerState.current = { hash: 'external-999', title: '外部歌曲' };
-      hot.trackHandler()({ hash: 'external-999', title: '外部歌曲' });
-      const afterView = hotPanel.render();
+      hostReload.playerState.current = { hash: 'external-999', title: '外部歌曲' };
+      hostReload.trackHandler()({ hash: 'external-999', title: '外部歌曲' });
+      const afterView = hostReloadPanel.render();
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
       assert.ok(afterActive.coverUrl.includes('5B8DEF'), '曲风电台：上次频道保留记忆高亮');
-      assert.strictEqual(hot.store.has('session.v2'), false, '曲风电台 1.1.4：切到外部曲目后清理会话快照');
+      assert.strictEqual(hostReload.store.has('session.v2'), false, '曲风电台 1.1.4：切到外部曲目后清理会话快照');
+
+      // 已暂停状态恢复：宿主当前曲目为空时也必须按 session.v2 恢复暂停态、队列与当前曲目
+      hostReloadPlugin.teardown();
+      const paused = makeCtx();
+      for (const [k, v] of pausedStoreMap.entries()) paused.store.set(k, v);
+      paused.playerState.current = null;
+      paused.playerState.playing = false;
+      const pausedPlugin = loadPlugin(code, paused.ctx);
+      await pausedPlugin.setup(paused.ctx);
+      const pausedPanel = paused.getPanel();
+      const pausedView = pausedPanel.render();
+      const pausedBlocks = pausedView.sections.flatMap((s) => s.blocks);
+      const pausedItems = pausedBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const pausedActive = pausedItems.find((i) => i.id === 'genre-guofeng');
+      assert.ok(pausedActive && pausedActive.badge === '已暂停', '曲风电台 1.3.0：从快照恢复「已暂停」状态');
+      const pausedHero = pausedBlocks.find((b) => b.type === 'hero-banner');
+      assert.ok(pausedHero && /已暂停 · 分类：国风 · 暂停恢复测试曲/.test(pausedHero.subtitle), '曲风电台 1.3.0：暂停恢复后副标题显示已暂停 / 分类 / 当前曲目');
+      const pausedKv = pausedBlocks.find((b) => b.type === 'kv-grid');
+      assert.ok(pausedKv && pausedKv.items.some((i) => i.label === '本轮队列' && String(i.value).includes('120 首')), '曲风电台 1.3.0：暂停恢复后队列仍为 120 首');
+      pausedPlugin.teardown();
+      // 清理本测试实例留下的全局交接槽，避免影响后续「无会话重启」场景
+      delete globalThis.__meluneGenreRadioHandoff_v1;
 
       // 模拟重启：新实例读取本机存储，上次频道标注「上次」并保留强调色高亮
       const restored = makeCtx();
