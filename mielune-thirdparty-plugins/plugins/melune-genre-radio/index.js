@@ -1,5 +1,11 @@
-// melune-genre-radio v1.2.0 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.3.0 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.3.0：顶部主卡片显示当前播放分类；热更新自愈再加固
+//   - 顶部主卡片副标题：已暂停 / 正在播放 · 分类：当前频道 · 当前曲目；
+//   - 全局实例注册表 LIVE_INSTANCE_KEY + 全局代际号：新实例第一步同步强杀旧实例、旧定时器、旧回调与旧全局槽；
+//   - 宿主先 teardown 再 setup 时通过同步交接槽移交 session.v2 快照（频道 / 模式 / 轮次 / 队列 / 播放中或已暂停 / 当前曲目）；
+//   - 旧实例残留回调、异步续写、onTrackChange 与旧面板动作全部因代际校验自动失效；旧 teardown 晚到也不误伤新实例。
 //
 // v1.2.0：选曲质量重做 + 热更新自愈加固 + 三端排版优化
 //   1) 每个频道优先读取对应主题的公开热门歌单（只读 GET，不登录不上传），取热门歌单前若干首，
@@ -359,48 +365,124 @@ function songText(song) {
   return `${song.title || ''} ${song.artist || ''} ${song.album || ''}`.toLowerCase();
 }
 
-let moduleTickTimer = null;
-let moduleFastTimer = null;
-let moduleRetryTimer = null;
 let moduleDispose = null;
+// 旧版本遗留的全局槽位：升级到 v1.3.0 时一并清理，避免旧版实例残留
+const LEGACY_LIVE_KEYS = ['__meluneGenreRadioLive_v2', '__meluneGenreRadioLive_v1'];
+const LEGACY_DISPOSE_KEYS = ['__meluneGenreRadioHotDispose_v0'];
+const GEN_COUNTER_KEY = '__meluneGenreRadioGen_v1';
+// 热更新同步交接槽：宿主先 teardown 旧实例、再 setup 新实例时，新实例仍能同步拿到最新 session.v2 快照
+const HANDOFF_KEY = '__meluneGenreRadioHandoff_v1';
+
+// 强杀任意版本实例登记的定时器（兼容新版 Map 与旧版 Set 两种结构）
+function killTimerStore(timers) {
+  if (!timers || typeof timers.forEach !== 'function') return;
+  try {
+    timers.forEach((value, key) => {
+      const meta = value && typeof value === 'object' ? value : null;
+      const id = meta && 'id' in meta ? meta.id : key !== undefined ? key : value;
+      try { clearTimeout(id); } catch (err) { /* ignore */ }
+      try { clearInterval(id); } catch (err) { /* ignore */ }
+      if (meta && typeof meta.resolve === 'function') {
+        try { meta.resolve(); } catch (err) { /* ignore */ }
+      }
+    });
+    if (typeof timers.clear === 'function') timers.clear();
+  } catch (err) {
+    // ignore
+  }
+}
+
+// 销毁旧实例：先拿同步快照 → 调旧 dispose → 再对定时器 / 清理函数做二次兜底清扫
+function neutralizeInstance(inst, reason) {
+  if (!inst) return null;
+  let snap = null;
+  try {
+    if (typeof inst.takeSnapshot === 'function') snap = inst.takeSnapshot();
+    else if (inst.snapshot && typeof inst.snapshot === 'object') snap = inst.snapshot;
+  } catch (err) {
+    snap = null;
+  }
+  try {
+    if (typeof inst.dispose === 'function') inst.dispose(reason || 'superseded');
+  } catch (err) {
+    // ignore
+  }
+  killTimerStore(inst.timers);
+  try {
+    if (inst.cleanups && typeof inst.cleanups.forEach === 'function') {
+      inst.cleanups.forEach((fn) => {
+        try { if (typeof fn === 'function') fn(); } catch (err) { /* ignore */ }
+      });
+      if (typeof inst.cleanups.clear === 'function') inst.cleanups.clear();
+    }
+  } catch (err) {
+    // ignore
+  }
+  return snap && typeof snap === 'object' ? snap : null;
+}
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
-    // ---- v1.2.0 热更新 / 重载自愈：全局实例注册表 + 统一计时器回收 ----
-    // 无论宿主是否调用旧 teardown，新实例启动时都会先销毁上一份代码里的旧实例、旧定时器与旧全局槽，
-    // 并通过「全局只认当前实例」的代际校验让旧实例的回调 / 异步续写全部失效，避免新旧实例并存抢队列。
-    const lifecycle = { timers: new Set(), alive: true, dispose: null };
+    // ---- v1.3.0 热更新 / 重载自愈：全局实例注册表 LIVE_INSTANCE_KEY + 代际校验 + 统一计时器回收 ----
+    // 无论宿主是否调用旧 teardown：新实例第一步就同步销毁上一份代码的旧实例（旧定时器 / 旧回调 / 旧全局清理槽），
+    // 并先把旧实例的 session.v2 快照同步接过来再走异步存储，避免新旧实例并存抢播放队列。
+    const g = typeof globalThis !== 'undefined' ? globalThis : {};
+    let carriedSnapshot = null;
+    let generation = 1;
     try {
-      const g = typeof globalThis !== 'undefined' ? globalThis : null;
-      if (g) {
-        const prevLive = g[LIVE_INSTANCE_KEY];
-        if (prevLive && typeof prevLive.dispose === 'function') {
-          try { prevLive.dispose(); } catch (err) { /* ignore */ }
-        }
-        if (prevLive && prevLive.timers && typeof prevLive.timers.forEach === 'function') {
-          prevLive.timers.forEach((t) => {
-            try { clearTimeout(t); clearInterval(t); } catch (err) { /* ignore */ }
-          });
-          try { prevLive.timers.clear(); } catch (err) { /* ignore */ }
-        }
-        const prevGlobalDispose = g[GLOBAL_DISPOSE_KEY];
-        if (typeof prevGlobalDispose === 'function' && prevGlobalDispose !== (prevLive && prevLive.dispose)) {
-          try { prevGlobalDispose(); } catch (err) { /* ignore */ }
-        }
-        if (prevLive) {
-          try { delete g[LIVE_INSTANCE_KEY]; } catch (err) { g[LIVE_INSTANCE_KEY] = null; }
+      const prevLive = g[LIVE_INSTANCE_KEY];
+      if (prevLive && prevLive.trackHandler && ctx.player && typeof ctx.player.offTrackChange === 'function') {
+        try { ctx.player.offTrackChange(prevLive.trackHandler); } catch (err) { /* ignore */ }
+      }
+      carriedSnapshot = neutralizeInstance(prevLive, 'superseded');
+      if (!carriedSnapshot) {
+        // 宿主走正常热更新流程时，旧实例的 teardown 已先执行并清掉 LIVE_INSTANCE_KEY：从交接槽同步取快照
+        const handoff = g[HANDOFF_KEY];
+        if (handoff && handoff.snapshot && Number(handoff.at) && Date.now() - Number(handoff.at) < 30000) {
+          carriedSnapshot = handoff.snapshot;
         }
       }
+      try { delete g[HANDOFF_KEY]; } catch (err) { g[HANDOFF_KEY] = null; }
+      const prevGlobalDispose = g[GLOBAL_DISPOSE_KEY];
+      if (typeof prevGlobalDispose === 'function' && (!prevLive || prevGlobalDispose !== prevLive.dispose)) {
+        try { prevGlobalDispose(); } catch (err) { /* ignore */ }
+      }
+      for (const key of LEGACY_LIVE_KEYS) {
+        if (g[key]) {
+          neutralizeInstance(g[key], 'legacy');
+          try { delete g[key]; } catch (err) { g[key] = null; }
+        }
+      }
+      for (const key of LEGACY_DISPOSE_KEYS) {
+        if (typeof g[key] === 'function') {
+          try { g[key](); } catch (err) { /* ignore */ }
+        }
+      }
+      generation = (Number(g[GEN_COUNTER_KEY]) || 0) + 1;
+      g[GEN_COUNTER_KEY] = generation;
+      if (g[LIVE_INSTANCE_KEY] === prevLive) {
+        // 旧实例 dispose 时通常已清空；这里再确保不会留下悬空引用
+        try { delete g[LIVE_INSTANCE_KEY]; } catch (err) { g[LIVE_INSTANCE_KEY] = null; }
+      }
     } catch (err) {
-      // ignore
+      generation += 1;
     }
     if (moduleDispose) {
-      try { moduleDispose(); } catch (err) { /* ignore */ }
+      try { moduleDispose('re-setup'); } catch (err) { /* ignore */ }
       moduleDispose = null;
     }
-    if (moduleTickTimer) { clearInterval(moduleTickTimer); moduleTickTimer = null; }
-    if (moduleFastTimer) { clearInterval(moduleFastTimer); moduleFastTimer = null; }
-    if (moduleRetryTimer) { clearTimeout(moduleRetryTimer); moduleRetryTimer = null; }
+
+    const lifecycle = {
+      key: 'melune-genre-radio',
+      generation,
+      alive: true,
+      timers: new Map(),
+      cleanups: new Set(),
+      snapshot: carriedSnapshot || null,
+      dispose: null,
+      globalDispose: null,
+      takeSnapshot: null,
+    };
 
     // ---- 状态 ----
     let savedGenreId = '';
@@ -423,6 +505,10 @@ module.exports = defineMelunePlugin({
     let fastNullStreak = 0;
     let retryDelayMs = 2500;
     let poolSourceLabel = '热门歌单';
+    let sessionPersistTimer = null;
+    let tickTimer = null;
+    let fastTimer = null;
+    let retryTimer = null;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // `genreId:mode:round` -> { at, items, source }
@@ -435,33 +521,49 @@ module.exports = defineMelunePlugin({
     let listenMode = 'default'; // 默认 / 熟悉 / 新鲜
     let disposed = false;
 
+    // 代际校验：只有「全局注册表仍指向本实例 且 代际号未变 且 未被 dispose」才算存活
     function isAlive() {
-      if (disposed) return false;
+      if (disposed || !lifecycle.alive) return false;
       try {
-        const g = typeof globalThis !== 'undefined' ? globalThis : null;
         const cur = g ? g[LIVE_INSTANCE_KEY] : null;
-        if (cur && cur !== lifecycle) return false;
+        return Boolean(cur && cur === lifecycle && cur.generation === generation && lifecycle.generation === generation);
       } catch (err) {
-        // ignore
+        return false;
       }
-      return true;
     }
 
-    // 所有实例级定时器统一登记，dispose 时即使旧模块变量丢失也能全部清干净
+    function runGuarded(fn, label) {
+      if (!isAlive()) return;
+      try {
+        fn();
+      } catch (err) {
+        try { ctx.log('warn', `${label}异常：${(err && err.message) || err}`); } catch (e) { /* ignore */ }
+      }
+    }
+
+    // 所有实例级定时器（预取、队尾快检、重试、界面刷新、延迟落盘、等待轮询）统一登记在 lifecycle.timers，dispose 时全部回收
+    function clearRegisteredTimer(id) {
+      if (!id) return;
+      const meta = lifecycle.timers.get(id);
+      try { clearTimeout(id); } catch (err) { /* ignore */ }
+      try { clearInterval(id); } catch (err) { /* ignore */ }
+      lifecycle.timers.delete(id);
+      if (meta && typeof meta.resolve === 'function') {
+        try { meta.resolve(); } catch (err) { /* ignore */ }
+      }
+    }
     function instSetTimeout(fn, ms) {
       let id = null;
       id = setTimeout(() => {
         lifecycle.timers.delete(id);
         if (!isAlive()) return;
-        try { fn(); } catch (err) { try { ctx.log('warn', `定时任务异常：${(err && err.message) || err}`); } catch (e) { /* ignore */ } }
+        runGuarded(fn, '定时任务');
       }, ms);
-      lifecycle.timers.add(id);
+      lifecycle.timers.set(id, { id, kind: 'timeout', resolve: null });
       return id;
     }
     function instClearTimeout(id) {
-      if (!id) return;
-      try { clearTimeout(id); } catch (err) { /* ignore */ }
-      lifecycle.timers.delete(id);
+      clearRegisteredTimer(id);
     }
     function instSetInterval(fn, ms) {
       let id = null;
@@ -471,54 +573,112 @@ module.exports = defineMelunePlugin({
           lifecycle.timers.delete(id);
           return;
         }
-        try { fn(); } catch (err) { try { ctx.log('warn', `周期任务异常：${(err && err.message) || err}`); } catch (e) { /* ignore */ } }
+        runGuarded(fn, '周期任务');
       }, ms);
-      lifecycle.timers.add(id);
+      lifecycle.timers.set(id, { id, kind: 'interval', resolve: null });
       return id;
     }
     function instClearInterval(id) {
-      if (!id) return;
-      try { clearInterval(id); } catch (err) { /* ignore */ }
-      lifecycle.timers.delete(id);
+      clearRegisteredTimer(id);
+    }
+    function instDelay(ms) {
+      return new Promise((resolve) => {
+        let id = null;
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        id = setTimeout(() => {
+          lifecycle.timers.delete(id);
+          done();
+        }, ms);
+        lifecycle.timers.set(id, { id, kind: 'delay', resolve: done });
+      });
     }
 
-    function disposeInstance() {
+    function disposeInstance(reason) {
       if (disposed) return;
+      try {
+        lifecycle.snapshot = snapshotSession();
+      } catch (err) {
+        lifecycle.snapshot = null;
+      }
+      const finalSnap = lifecycle.snapshot;
       disposed = true;
       lifecycle.alive = false;
+      // 代际立即作废：旧实例已排队的回调 / 异步续写 / onTrackChange 全部自动失效
+      lifecycle.generation = -1;
+      sessionSeq += 1;
+      fastWatcherToken += 1;
+      switchToken += 1;
       try {
-        lifecycle.timers.forEach((t) => {
-          try { clearTimeout(t); clearInterval(t); } catch (err) { /* ignore */ }
+        lifecycle.timers.forEach((meta, key) => {
+          const id = meta && typeof meta === 'object' && 'id' in meta ? meta.id : key;
+          try { clearTimeout(id); } catch (err) { /* ignore */ }
+          try { clearInterval(id); } catch (err) { /* ignore */ }
+          if (meta && typeof meta.resolve === 'function') {
+            try { meta.resolve(); } catch (err) { /* ignore */ }
+          }
         });
         lifecycle.timers.clear();
       } catch (err) {
         // ignore
       }
       try {
-        const g = typeof globalThis !== 'undefined' ? globalThis : null;
-        if (g && g[LIVE_INSTANCE_KEY] === lifecycle) g[LIVE_INSTANCE_KEY] = null;
-        if (g && g[GLOBAL_DISPOSE_KEY] === disposeInstance) g[GLOBAL_DISPOSE_KEY] = null;
+        lifecycle.cleanups.forEach((fn) => {
+          try { if (typeof fn === 'function') fn(); } catch (err) { /* ignore */ }
+        });
+        lifecycle.cleanups.clear();
       } catch (err) {
-        // 忽略
+        // ignore
       }
-      sessionSeq += 1;
-      fastWatcherToken += 1;
-      switchToken += 1;
-      stopFastWatcher();
-      clearRetryTimer();
-      if (moduleTickTimer) { clearInterval(moduleTickTimer); moduleTickTimer = null; }
-      if (moduleFastTimer) { clearInterval(moduleFastTimer); moduleFastTimer = null; }
-      if (moduleRetryTimer) { clearTimeout(moduleRetryTimer); moduleRetryTimer = null; }
+      try {
+        // 只清理属于自己的全局槽位，旧 teardown 若晚到也不会误伤新实例
+        if (g && g[LIVE_INSTANCE_KEY] === lifecycle) {
+          try { delete g[LIVE_INSTANCE_KEY]; } catch (err) { g[LIVE_INSTANCE_KEY] = null; }
+        }
+        if (g && g[GLOBAL_DISPOSE_KEY] === lifecycle.globalDispose) {
+          try { delete g[GLOBAL_DISPOSE_KEY]; } catch (err) { g[GLOBAL_DISPOSE_KEY] = null; }
+        }
+        if (g) {
+          if (finalSnap) g[HANDOFF_KEY] = { at: Date.now(), snapshot: finalSnap };
+          else {
+            try { delete g[HANDOFF_KEY]; } catch (err) { g[HANDOFF_KEY] = null; }
+          }
+        }
+      } catch (err) {
+        // ignore
+      }
+      // 兜底落盘：即使宿主不调用 teardown，新实例也已同步取走 takeSnapshot()；这里再写一份到本机存储
+      try {
+        if (ctx.storage && typeof ctx.storage.set === 'function') {
+          if (finalSnap) {
+            Promise.resolve(ctx.storage.set(STORAGE_SESSION, finalSnap)).catch(() => {});
+          } else if (typeof ctx.storage.remove === 'function') {
+            Promise.resolve(ctx.storage.remove(STORAGE_SESSION)).catch(() => {});
+          }
+        }
+      } catch (err) {
+        // ignore
+      }
     }
     lifecycle.dispose = disposeInstance;
+    lifecycle.globalDispose = () => disposeInstance('global-slot');
+    lifecycle.takeSnapshot = () => {
+      try {
+        return snapshotSession() || lifecycle.snapshot || null;
+      } catch (err) {
+        return lifecycle.snapshot || null;
+      }
+    };
     moduleDispose = disposeInstance;
     try {
-      if (typeof globalThis !== 'undefined') {
-        globalThis[LIVE_INSTANCE_KEY] = lifecycle;
-        globalThis[GLOBAL_DISPOSE_KEY] = disposeInstance;
-      }
+      g[LIVE_INSTANCE_KEY] = lifecycle;
+      g[GLOBAL_DISPOSE_KEY] = lifecycle.globalDispose;
     } catch (err) {
-      // 忽略
+      // ignore
     }
 
     function pushedTextKey(song) {
@@ -534,12 +694,15 @@ module.exports = defineMelunePlugin({
     // ---- 启动恢复 ----
     try {
       const restored = await ctx.storage.get(STORAGE_KEY, '');
+      if (!isAlive()) return;
       if (restored && genreById(String(restored))) savedGenreId = String(restored);
     } catch (err) {
       ctx.log('warn', `读取上次频道失败：${(err && err.message) || err}`);
     }
+    if (!isAlive()) return;
     try {
       const savedRounds = await ctx.storage.get(STORAGE_ROUND, null);
+      if (!isAlive()) return;
       if (savedRounds && typeof savedRounds === 'object') {
         Object.keys(savedRounds).forEach((k) => {
           const n = Number(savedRounds[k]);
@@ -549,8 +712,10 @@ module.exports = defineMelunePlugin({
     } catch (err) {
       // 忽略
     }
+    if (!isAlive()) return;
     try {
       const savedRecent = await ctx.storage.get(STORAGE_RECENT, null);
+      if (!isAlive()) return;
       if (Array.isArray(savedRecent)) {
         recentHashes = new Set(savedRecent.map(String));
       } else if (savedRecent && typeof savedRecent === 'object') {
@@ -560,14 +725,17 @@ module.exports = defineMelunePlugin({
     } catch (err) {
       // 忽略
     }
+    if (!isAlive()) return;
     try {
       const savedMode = await ctx.storage.get(STORAGE_MODE, 'default');
+      if (!isAlive()) return;
       if (MODE_META[String(savedMode)]) listenMode = String(savedMode);
     } catch (err) {
       // 忽略
     }
 
     async function persistGenre(id) {
+      if (!isAlive()) return;
       try {
         await ctx.storage.set(STORAGE_KEY, id);
       } catch (err) {
@@ -576,11 +744,13 @@ module.exports = defineMelunePlugin({
     }
 
     async function persistRounds() {
+      if (!isAlive()) return;
       try {
         const obj = {};
         rounds.forEach((v, k) => {
           obj[k] = v;
         });
+        if (!isAlive()) return;
         await ctx.storage.set(STORAGE_ROUND, obj);
       } catch (err) {
         // 忽略
@@ -588,6 +758,7 @@ module.exports = defineMelunePlugin({
     }
 
     async function rememberPushed(songs) {
+      if (!isAlive()) return;
       songs.forEach((s) => {
         if (!s) return;
         const key = String(s.hash || s.id || '');
@@ -598,6 +769,7 @@ module.exports = defineMelunePlugin({
       // 会话内存不裁剪；仅落盘时按上限裁剪旧条目，避免本机存储无限膨胀
       const hArr = [...recentHashes].slice(-PERSIST_CAP);
       const tArr = [...recentTexts].slice(-PERSIST_CAP);
+      if (!isAlive()) return;
       try {
         await ctx.storage.set(STORAGE_RECENT, { h: hArr, t: tArr });
       } catch (err) {
@@ -606,6 +778,7 @@ module.exports = defineMelunePlugin({
     }
 
     async function persistMode() {
+      if (!isAlive()) return;
       try {
         await ctx.storage.set(STORAGE_MODE, listenMode);
       } catch (err) {
@@ -613,15 +786,20 @@ module.exports = defineMelunePlugin({
       }
     }
 
-    // ---- 热更新会话快照：让新实例接上仍在播放的队列与频道状态 ----
+    // ---- 热更新会话快照：让新实例接上正在播放 / 已暂停的频道、模式、轮次、队列与播放状态 ----
     function snapshotSession() {
       if (!playingGenreId || !queueList.length) return null;
+      const idx = Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1);
+      const cur = queueList[idx];
       return {
         v: 2,
         at: Date.now(),
         genreId: playingGenreId,
         mode: listenMode,
         round: rounds.get(playingGenreId) || 1,
+        paused: Boolean(playingPaused),
+        index: idx,
+        nowPlaying: nowPlayingLabel || (cur ? `${cur.title || ''}${cur.artist ? ' · ' + cur.artist : ''}` : ''),
         queue: queueList.slice(0, POOL_TARGET).map((s) => ({
           id: s.id || s.hash || '',
           hash: s.hash || '',
@@ -638,7 +816,9 @@ module.exports = defineMelunePlugin({
       if (!isAlive()) return;
       try {
         const snap = snapshotSession();
+        if (!isAlive()) return;
         if (!snap) {
+          try { if (g && g[HANDOFF_KEY]) delete g[HANDOFF_KEY]; } catch (err) { /* ignore */ }
           if (ctx.storage && typeof ctx.storage.remove === 'function') await ctx.storage.remove(STORAGE_SESSION);
           else await ctx.storage.set(STORAGE_SESSION, null);
           return;
@@ -649,11 +829,34 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    // 播放中切歌 / 暂停恢复时轻量防抖落盘（定时器统一登记，dispose 时回收）
+    function schedulePersistSession() {
+      if (!isAlive()) return;
+      if (sessionPersistTimer) {
+        instClearTimeout(sessionPersistTimer);
+        sessionPersistTimer = null;
+      }
+      sessionPersistTimer = instSetTimeout(() => {
+        sessionPersistTimer = null;
+        if (!isAlive()) return;
+        void persistSession();
+      }, 260);
+    }
+
     async function restoreSession() {
       if (!isAlive()) return;
+      // 同步移交的会话快照必须与存储里的上次频道一致，避免「清理插件数据」后又被内存快照恢复
+      if (carriedSnapshot && String(carriedSnapshot.genreId || '') !== savedGenreId) carriedSnapshot = null;
+      let snap = carriedSnapshot;
+      if (!snap) {
+        try {
+          snap = await ctx.storage.get(STORAGE_SESSION, null);
+        } catch (err) {
+          snap = null;
+        }
+      }
+      if (!isAlive() || !snap || typeof snap !== 'object' || !snap.genreId) return;
       try {
-        const snap = await ctx.storage.get(STORAGE_SESSION, null);
-        if (!isAlive() || !snap || typeof snap !== 'object' || !snap.genreId) return;
         const genre = genreById(String(snap.genreId));
         if (!genre) return;
         const savedQueue = Array.isArray(snap.queue) ? snap.queue.map(normalizeSong).filter(Boolean) : [];
@@ -666,7 +869,8 @@ module.exports = defineMelunePlugin({
         }
         const curHash = trackHashOf(cur);
         const hashes = new Set(savedQueue.map((s) => String(s.hash || s.id)));
-        if (!curHash || !hashes.has(curHash)) return;
+        // 宿主此刻若正在播外部曲目（不在快照队列里），不恢复电台状态，交给正常外部曲目逻辑处理
+        if (cur && curHash && !hashes.has(curHash)) return;
         let playing = false;
         try {
           playing = ctx.player && typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
@@ -675,23 +879,40 @@ module.exports = defineMelunePlugin({
         }
         if (MODE_META[String(snap.mode)]) listenMode = String(snap.mode);
         queueList = savedQueue.slice(0, POOL_TARGET);
-        queueIndex = Math.max(0, queuePositionOf(cur));
         lastQueueCount = queueList.length;
         currentHashes = hashes;
         playingGenreId = genre.id;
         savedGenreId = genre.id;
-        playingPaused = !playing;
-        if (cur && cur.title) nowPlayingLabel = `${cur.title}${cur.artist ? ' · ' + cur.artist : ''}`;
+        if (curHash && hashes.has(curHash)) {
+          queueIndex = Math.max(0, queuePositionOf(cur));
+          playingPaused = !playing;
+          if (cur && cur.title) nowPlayingLabel = `${cur.title}${cur.artist ? ' · ' + cur.artist : ''}`;
+        } else {
+          const savedIdx = Number(snap.index);
+          queueIndex = Number.isFinite(savedIdx) ? Math.min(Math.max(0, Math.floor(savedIdx)), queueList.length - 1) : 0;
+          // 宿主当前没有曲目（刚重载完尚未接上播放器）：按快照恢复暂停态，避免 4s tick 误判队列播完而自动换轮
+          playingPaused = snap.paused === true || !playing;
+          const fallbackTrack = queueList[queueIndex];
+          nowPlayingLabel =
+            String(snap.nowPlaying || '') ||
+            (fallbackTrack ? `${fallbackTrack.title}${fallbackTrack.artist ? ' · ' + fallbackTrack.artist : ''}` : '');
+          if (!playingPaused) {
+            // 快照标记播放中但宿主播放器还没接上：先按暂停展示，等宿主状态变化后再校正
+            playingPaused = true;
+          }
+        }
         const savedRound = Number(snap.round);
         if (Number.isFinite(savedRound) && savedRound > 0) {
           rounds.set(genre.id, Math.max(rounds.get(genre.id) || 0, savedRound));
         }
+        lifecycle.snapshot = snapshotSession();
       } catch (err) {
         // 忽略：无快照按普通启动处理
       }
     }
 
     await restoreSession();
+    if (!isAlive()) return;
 
     // ---- 候选池 ----
     async function runLimited(tasks, limit) {
@@ -925,6 +1146,7 @@ module.exports = defineMelunePlugin({
     }
 
     async function loadCuratedPlaylists(genre) {
+      if (!isAlive()) return [];
       const cached = netPlaylistCache.get(genre.id);
       if (cached && Date.now() - cached.at < NET_CACHE_MS && cached.playlists.length) return cached.playlists;
       const rawQueries = (NET_QUERIES[genre.id] || []).concat(genre.kw || []).filter(Boolean);
@@ -945,6 +1167,7 @@ module.exports = defineMelunePlugin({
         const q = queries[i];
         const url = `${NET_API_BASE}/api/search/get/web?s=${encodeURIComponent(q)}&type=1000&limit=${NET_SEARCH_LIMIT}&offset=0`;
         const data = await netGetJson(url);
+        if (!isAlive()) return [];
         const raw = data && data.result && Array.isArray(data.result.playlists) ? data.result.playlists : [];
         if (raw.length) {
           rawList = raw;
@@ -988,6 +1211,7 @@ module.exports = defineMelunePlugin({
       if (!id) return [];
       if (netPlaylistTracksCache.has(id)) return netPlaylistTracksCache.get(id);
       const data = await netGetJson(`${NET_API_BASE}/api/v6/playlist/detail?id=${encodeURIComponent(id)}`);
+      if (!isAlive()) return [];
       const pl = data && data.playlist;
       let ids = [];
       if (pl && Array.isArray(pl.trackIds)) {
@@ -1016,6 +1240,7 @@ module.exports = defineMelunePlugin({
         const batch = unique.slice(i, i + NET_TRACK_BATCH);
         const url = `${NET_API_BASE}/api/song/detail?ids=${encodeURIComponent('[' + batch.join(',') + ']')}`;
         const data = await netGetJson(url);
+        if (!isAlive()) return [];
         const songs = data && Array.isArray(data.songs) ? data.songs : [];
         songs.forEach((t) => {
           if (!t || !t.id) return;
@@ -1107,6 +1332,7 @@ module.exports = defineMelunePlugin({
           }),
           8,
         );
+        if (!isAlive()) return [];
         for (const s of results) {
           if (!s) continue;
           const h = String(s.hash || s.id || '');
@@ -1132,6 +1358,7 @@ module.exports = defineMelunePlugin({
         useList.map((pl) => () => loadPlaylistTrackIds(pl.id)),
         3,
       );
+      if (!isAlive()) return [];
       const streams = [];
       useList.forEach((pl, i) => {
         const ids = idLists[i] || [];
@@ -1239,7 +1466,8 @@ module.exports = defineMelunePlugin({
     async function waitLoadingIdle(maxMs) {
       const deadline = Date.now() + (maxMs || 15000);
       while (isAlive() && loadingGenre && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 120));
+        await instDelay(120);
+        if (!isAlive()) return;
       }
     }
 
@@ -1260,16 +1488,16 @@ module.exports = defineMelunePlugin({
     function stopFastWatcher() {
       fastWatcherToken += 1;
       fastNullStreak = 0;
-      if (moduleFastTimer) {
-        instClearInterval(moduleFastTimer);
-        moduleFastTimer = null;
+      if (fastTimer) {
+        instClearInterval(fastTimer);
+        fastTimer = null;
       }
     }
 
     function clearRetryTimer() {
-      if (moduleRetryTimer) {
-        instClearTimeout(moduleRetryTimer);
-        moduleRetryTimer = null;
+      if (retryTimer) {
+        instClearTimeout(retryTimer);
+        retryTimer = null;
       }
     }
 
@@ -1303,12 +1531,16 @@ module.exports = defineMelunePlugin({
     // 队尾 250ms 快检：只在本轮最后 3 首启用，播完立刻续上下一轮；平时不增加定时开销
     function startFastWatcher() {
       if (!playingGenreId) return;
-      if (moduleFastTimer) return;
+      if (fastTimer) return;
       const token = ++fastWatcherToken;
       fastNullStreak = 0;
-      moduleFastTimer = instSetInterval(() => {
+      fastTimer = instSetInterval(() => {
         if (!isAlive() || token !== fastWatcherToken) return;
         if (!playingGenreId || switchingRound) return;
+        if (playingPaused) {
+          fastNullStreak = 0;
+          return;
+        }
         let cur = null;
         let playing = false;
         try {
@@ -1343,8 +1575,8 @@ module.exports = defineMelunePlugin({
       clearRetryTimer();
       const delay = retryDelayMs;
       retryDelayMs = Math.min(10000, Math.round(retryDelayMs * 1.6));
-      moduleRetryTimer = instSetTimeout(() => {
-        moduleRetryTimer = null;
+      retryTimer = instSetTimeout(() => {
+        retryTimer = null;
         if (!isAlive() || !playingGenreId || playingGenreId !== genreId || switchingRound) return;
         void handleQueueEnded();
       }, delay);
@@ -1352,7 +1584,7 @@ module.exports = defineMelunePlugin({
 
     // 队列播完：优先直接消费已预取的下一轮 120 首（毫秒级衔接）；没预取到就现场拉取，失败自动重试
     async function handleQueueEnded() {
-      if (!isAlive() || !playingGenreId || switchingRound) return;
+      if (!isAlive() || !playingGenreId || switchingRound || playingPaused) return;
       const genre = genreById(playingGenreId);
       if (!genre) return;
       const seq = sessionSeq;
@@ -1542,8 +1774,10 @@ module.exports = defineMelunePlugin({
     }
 
     if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
-      ctx.player.onTrackChange((track) => {
-        if (!isAlive()) return;
+      const handlerGen = generation;
+      const trackHandler = (track) => {
+        // 旧实例注册在宿主的 onTrackChange 可能无法反注册：这里用代际 + 全局注册表双重校验让它立即失效
+        if (!isAlive() || handlerGen !== generation || handlerGen !== lifecycle.generation) return;
         if (!track) {
           // 队列播完的即时通道：只有上一首确实是队尾才立刻尝试续播，避开切歌瞬态 null
           if (playingGenreId && !switchingRound && queueList.length && queueIndex >= queueList.length - 1) {
@@ -1567,17 +1801,21 @@ module.exports = defineMelunePlugin({
             // 播到后段就提前在后台预取下一轮 120 首；最后 3 首启动 250ms 快检
             if (queueList.length && queueIndex >= queueList.length - 15) ensureTailPrefetch();
             if (queueList.length && queueIndex >= queueList.length - 3) startFastWatcher();
+            schedulePersistSession();
             refresh();
           }
           return;
         }
         // 被外部曲目替换：退态并保留上次频道记忆（换轮瞬间忽略）
         if (playingGenreId && !switchingRound) exitGenreState();
-      });
+      };
+      lifecycle.trackHandler = trackHandler;
+      const offTrack = ctx.player.onTrackChange(trackHandler);
+      if (typeof offTrack === 'function') lifecycle.cleanups.add(offTrack);
     }
 
     function startTick() {
-      moduleTickTimer = instSetInterval(() => {
+      tickTimer = instSetInterval(() => {
         if (!isAlive() || !playingGenreId) return;
         let playing = true;
         let cur = null;
@@ -1589,6 +1827,8 @@ module.exports = defineMelunePlugin({
         }
         const h = trackHashOf(cur);
         if (!cur) {
+          // 已暂停且宿主没有当前曲目：保持暂停态，不自动换轮 / 不自动续播
+          if (playingPaused) return;
           // 队列已播完：优先消费预取池并瞬间接续下一轮 120 首（内部有 switchingRound 防重入）
           ensureTailPrefetch();
           void handleQueueEnded();
@@ -1604,9 +1844,11 @@ module.exports = defineMelunePlugin({
         if (queueList.length && queueIndex >= queueList.length - 15) ensureTailPrefetch();
         if (queueList.length && queueIndex >= queueList.length - 3) startFastWatcher();
         const nextPaused = !playing;
-        if (nextPaused !== playingPaused) {
+        const nextLabel = cur && cur.title ? `${cur.title}${cur.artist ? ' · ' + cur.artist : ''}` : nowPlayingLabel;
+        if (nextPaused !== playingPaused || nextLabel !== nowPlayingLabel) {
           playingPaused = nextPaused;
-          if (cur && cur.title) nowPlayingLabel = `${cur.title}${cur.artist ? ' · ' + cur.artist : ''}`;
+          nowPlayingLabel = nextLabel;
+          schedulePersistSession();
           refresh();
         }
       }, TICK_MS);
@@ -1649,11 +1891,18 @@ module.exports = defineMelunePlugin({
               }
             : null;
 
+        const activeTrackRaw = activeGenre && queueList.length
+          ? queueList[Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1)]
+          : null;
+        const activeTrackLabel =
+          nowPlayingLabel ||
+          (activeTrackRaw ? `${activeTrackRaw.title || ''}${activeTrackRaw.artist ? ' · ' + activeTrackRaw.artist : ''}` : '') ||
+          '等待播放';
         const hero = {
           type: 'hero-banner',
           title: '曲风电台',
           subtitle: activeGenre
-            ? (playingPaused ? '已暂停 · ' : '正在播放 · ') + (nowPlayingLabel || activeGenre.label)
+            ? `${playingPaused ? '已暂停' : '正在播放'} · 分类：${activeGenre.label} · ${activeTrackLabel}`
             : `${GENRES.length} 种心情曲风 · 选频道即用本机曲库开播`,
           badge: activeGenre ? (playingPaused ? '已暂停' : '播放中') : lastGenre ? '上次' : `${GENRES.length} 频道`,
           tone: 'accent',
@@ -1795,7 +2044,7 @@ module.exports = defineMelunePlugin({
               type: 'collapsible',
               id: 'radioHelp',
               title: '模式与选曲说明',
-              summary: 'v1.2.0',
+              summary: 'v1.3.0',
               defaultOpen: false,
               blocks: [
                 {
@@ -1816,7 +2065,7 @@ module.exports = defineMelunePlugin({
                 {
                   type: 'notice',
                   title: '热更新与状态恢复',
-                  text: '插件更新或重载时，新实例会自动回收旧实例的定时器、预取任务与回调，并恢复当前频道、听歌模式、队列与播放状态，无需卸载重装。',
+                  text: '插件更新或重载时，新实例会先回收旧实例的定时器、预取任务、回调与旧全局槽，并同步接管会话快照，恢复当前频道、听歌模式、轮次、120 首队列与播放中 / 已暂停状态；顶部主卡片同步显示当前播放分类。无需卸载重装。',
                 },
               ],
             },
@@ -1827,12 +2076,15 @@ module.exports = defineMelunePlugin({
       },
 
       async onAction(action, payload) {
+        // 旧实例面板（宿主若缓存）触发的操作一律忽略，避免旧闭包覆盖新实例状态 / 存储
+        if (!isAlive()) return;
         if (action === 'switchMode') {
           const next = String((payload && payload.value) || 'default');
           const nextMode = MODE_META[next] ? next : 'default';
           const changed = nextMode !== listenMode;
           listenMode = nextMode;
           await persistMode();
+          if (!isAlive()) return;
           if (!changed) {
             refresh();
             return;
@@ -1841,6 +2093,7 @@ module.exports = defineMelunePlugin({
           const targetId = playingGenreId || savedGenreId;
           if (targetId && genreById(targetId)) {
             await waitLoadingIdle();
+            if (!isAlive()) return;
             toast(`已切换${MODE_META[listenMode].label}模式，正在按新模式重新选曲…`, 1800);
             refresh();
             await playGenre(targetId);
@@ -1874,31 +2127,30 @@ module.exports = defineMelunePlugin({
       },
     });
 
-    // 热更新 / 重载后主动刷新一次面板，避免宿主缓存旧界面
+    // 热更新 / 重载后主动刷新两次面板（立即一次 + 两次延迟兜底），避免宿主缓存旧界面
+    if (!isAlive()) return;
+    refresh();
     instSetTimeout(refresh, 60);
-    instSetTimeout(refresh, 500);
+    instSetTimeout(refresh, 600);
+    // 恢复出的会话再回写一次快照，覆盖旧实例可能仍在路上的延迟写入
+    if (playingGenreId) {
+      void persistSession();
+      instSetTimeout(() => {
+        if (isAlive()) void persistSession();
+      }, 900);
+    }
   },
 
   teardown() {
+    // 宿主调用旧 teardown：只销毁当前模块闭包对应的实例，绝不误伤已接管的新实例
     if (moduleDispose) {
+      const fn = moduleDispose;
+      moduleDispose = null;
       try {
-        moduleDispose();
+        fn('teardown');
       } catch (err) {
         // 忽略
       }
-      moduleDispose = null;
-    }
-    if (moduleTickTimer) {
-      clearInterval(moduleTickTimer);
-      moduleTickTimer = null;
-    }
-    if (moduleFastTimer) {
-      clearInterval(moduleFastTimer);
-      moduleFastTimer = null;
-    }
-    if (moduleRetryTimer) {
-      clearTimeout(moduleRetryTimer);
-      moduleRetryTimer = null;
     }
   },
 });
