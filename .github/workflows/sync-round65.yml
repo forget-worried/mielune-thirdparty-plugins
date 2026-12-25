@@ -1,3 +1,4 @@
+# round65 sync (selftest included)
 name: sync-round65
 on:
   push:
@@ -22,7 +23,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then echo "No changes"; else git commit -m "chore: sync genre-radio v1.3.0 [skip ci]" && git push; fi
+          if git diff --cached --quiet; then echo "No changes"; else git commit -m "chore: sync genre-radio v1.3.0 selftest [skip ci]" && git push; fi
       - name: Repack bundle zip
         run: |
           python3 - <<'PY'
