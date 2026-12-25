@@ -8,7 +8,7 @@
 //   2) 热更新 / 重载自愈升级为全局实例注册表 + 统一计时器回收 + 实例代际校验：旧实例的定时器、
 //      预取任务、回调与异步续写全部立即失效，新实例自动接管；播放中的队列与状态会从轻量快照恢复，
 //      更新后不需要卸载重装即可直接使用。
-//   3) 面板排版重做：按钮文案精简、频道卡片改 2 列、所有长说明改用可换行提示块，
+//   3) 面板排版重做：按钮文案精简、频道卡片统一 3 列、所有长说明改用可换行提示块，
 //      状态格子只保留短值，手机端与电脑端文字均完整可读不截断。
 //
 // v1.1.5：选曲质量大修：44 个频道全部改为精选热门歌手 / 风格代表艺人池，严格过滤伴奏 / DJ / 灰歌。
@@ -1733,7 +1733,7 @@ module.exports = defineMelunePlugin({
           if (!items.length) continue;
           sections.push({
             title: q ? `${group.title} · 命中 ${items.length}` : group.title,
-            blocks: [{ type: 'media-grid', columns: 2, emptyText: '暂无频道', items }],
+            blocks: [{ type: 'media-grid', columns: 3, emptyText: '暂无频道', items }],
           });
         }
 

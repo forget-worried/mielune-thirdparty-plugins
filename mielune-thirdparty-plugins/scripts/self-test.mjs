@@ -262,7 +262,9 @@ async function main() {
       // 切回熟悉模式，方便后续断言面板状态
       await panel.onAction('switchMode', { value: 'familiar' });
       const radioView = panel.render();
-      const radioItems = radioView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
+      const radioGrids = radioView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid');
+      assert.ok(radioGrids.length >= 1 && radioGrids.every((g) => g.columns === 3), '曲风电台 1.2.1：频道列表全部 3 列布局（电脑端不再双列放大）');
+      const radioItems = radioGrids.flatMap((b) => b.items);
       const activeItem = radioItems.find((i) => i.id === 'genre-guofeng');
       const idleItem = radioItems.find((i) => i.id === 'genre-chill');
       assert.ok(activeItem && activeItem.badge === '播放中', '曲风电台：选中频道标注播放中');
@@ -329,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.2.0', '曲风电台：版本号 1.2.0');
+      assert.strictEqual(manifest.version, '1.2.1', '曲风电台：版本号 1.2.1');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
