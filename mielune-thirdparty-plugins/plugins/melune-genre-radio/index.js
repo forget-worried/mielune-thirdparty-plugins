@@ -1,5 +1,15 @@
-// melune-genre-radio v1.5.2 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.5.3 — 曲风电台 (melune-ext/v1)
 // 44 个汽水音乐同款听歌模式；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.5.3：打游戏频道重做 —— 只放高燃游戏战歌 / 电竞燃曲 / 史诗 BGM / 电音燃曲
+//   - 移除周杰伦、林俊杰、邓紫棋、五月天等综合流行歌手与「歌名命中一个燃字」的宽松匹配，
+//     避免普通流行歌 / 抒情歌混进打游戏频道；
+//   - 改为专属高燃艺人池：Two Steps From Hell、Thomas Bergersen、Mark Petrie、Epic Score、
+//     Audiomachine、League of Legends、Vicetone、Elektronomia、Jim Yosef、Hinkik、Tobu、
+//     TheFatRat、K-391、Alan Walker、Warriyo、Lost Sky、NEFFEX、徐梦圆、音律姬等；
+//   - 主题词改为 游戏战歌 / 高燃 / 战歌 / 燃曲 / 电竞 / 史诗战歌 / Phonk / 逆战 / 孤勇者 等；
+//     歌单别名收紧到 游戏战歌 / 高燃 / 燃曲 / 电竞战歌 / 开黑 / 游戏BGM，不再用泛化的「游戏」；
+//   - 游戏频道允许 Remix 与带燃系标签的「纯音乐」战歌 BGM，钢琴版 / 吉他版 / 安静纯音乐仍拦截。
 //
 // v1.5.2：DJ 模式选曲重做 + 12 个频道图标对齐
 //   - DJ 模式移除周杰伦 / 凤凰传奇 / 大张伟等综合流行歌手，避免整库流行歌混入；改为只保留
@@ -141,7 +151,7 @@ const GENRES = [
   {"id": "library", "label": "图书馆", "group": "scene", "kw": ["图书馆", "阅读", "自习"], "aliases": ["图书馆", "阅读", "看书", "自习", "书卷"], "artists": ["班得瑞", "久石让", "坂本龙一", "理查德·克莱德曼", "林海", "石进", "羽肿", "三亩地", "岸部真明", "押尾光太郎", "陈致逸", "HOYO-MiX", "雅尼", "恩雅", "神秘园", "宗次郎", "喜多郎", "乔治·温斯顿", "凯文·科恩", "马克西姆"], "terms": ["图书馆", "阅读", "看书", "自习", "安静", "纯音乐"]},
   {"id": "focus", "label": "专注模式", "group": "scene", "kw": ["专注", "学习", "工作", "lofi"], "aliases": ["专注", "专注模式", "学习", "工作", "办公", "study", "lofi", "lo-fi", "自习室"], "artists": ["班得瑞", "久石让", "坂本龙一", "理查德·克莱德曼", "林海", "石进", "羽肿", "三亩地", "岸部真明", "押尾光太郎", "陈致逸", "HOYO-MiX", "雅尼", "恩雅", "神秘园", "宗次郎", "喜多郎", "乔治·温斯顿", "凯文·科恩", "马克西姆"], "terms": ["专注", "学习", "工作", "纯音乐", "白噪音", "轻音乐"]},
   {"id": "cleaning", "label": "打扫", "group": "scene", "kw": ["打扫", "家务", "大扫除"], "aliases": ["打扫", "家务", "清洁", "大扫除", "做家务", "整理"], "artists": ["周杰伦", "孙燕姿", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "大张伟", "凤凰传奇", "五月天", "告五人", "旺福", "徐良", "汪苏泷", "许嵩", "周深", "毛不易", "刘惜君", "张远", "陆虎", "王栎鑫"], "artistFitAll": true, "fit": ["快乐", "开心", "轻快", "元气", "活力", "阳光", "夏天", "一起", "打扫", "生活", "美好", "微笑", "节奏"], "terms": ["打扫", "家务", "轻快", "快乐", "活力"]},
-  {"id": "gaming", "label": "打游戏", "group": "scene", "kw": ["游戏", "战歌", "电竞"], "aliases": ["游戏", "打游戏", "战歌", "电竞", "游戏战歌", "燃曲", "开黑"], "artists": ["周杰伦", "林俊杰", "邓紫棋", "五月天", "八三夭", "告五人", "汪苏泷", "许嵩", "张杰", "潘玮柏", "王力宏", "陶喆", "蔡依林", "王心凌", "张韶涵", "大张伟", "凤凰传奇", "队长", "颜人中"], "artistFitAll": true, "fit": ["战歌", "燃曲", "逆战", "无畏", "战斗", "荣耀", "王者", "热血", "出击", "超神", "满级", "燃爆", "游戏", "电竞", "能量", "火力"], "terms": ["战歌", "游戏", "热血", "电竞", "燃"]},
+  {"id": "gaming", "label": "打游戏", "group": "scene", "kw": ["游戏战歌", "高燃", "战歌", "电竞"], "aliases": ["游戏战歌", "战歌", "高燃", "燃曲", "电竞", "电竞战歌", "开黑", "打游戏", "游戏bgm", "高燃bgm", "燃向", "燃系", "激燃"], "artists": ["Two Steps From Hell", "Thomas Bergersen", "Mark Petrie", "Epic Score", "Audiomachine", "Immediate Music", "Brand X Music", "Really Slow Motion", "Approaching Nirvana", "League of Legends", "Riot Games", "英雄联盟", "王者荣耀", "Vicetone", "Elektronomia", "Jim Yosef", "Hinkik", "Tobu", "TheFatRat", "K-391", "Alan Walker", "Avicii", "Marshmello", "Warriyo", "Unknown Brain", "Lost Sky", "Diamond Eyes", "NEFFEX", "Axel Johansson", "Deaf Kev", "Distrion", "Alex Skrindo", "Janji", "Culture Code", "Mendum", "Clarx", "Ship Wrek", "Razihel", "徐梦圆", "音律姬", "Funky Phonk", "DJ啊智", "DJ阿智", "GTR7", "少一点心事", "幻音坊", "伊甸YIDIAN", "DJ真相"], "fit": ["战歌", "高燃", "燃曲", "超燃", "燃爆", "燃", "热血", "史诗", "激燃", "燃向", "游戏", "电竞", "开黑", "逆战", "荣耀", "王者", "英雄", "战斗", "出击", "冲锋", "觉醒", "沸腾", "胜利", "火力", "能量", "unstoppable", "warrior", "victory", "legend", "hero", "battle", "fight", "power", "ignite", "stronger", "rise", "awaken", "fire", "激昂", "澎湃", "炸裂"], "terms": ["游戏战歌", "战歌", "高燃", "燃曲", "电竞", "史诗战歌", "激燃", "燃向", "游戏BGM", "高燃BGM", "Phonk", "电音战歌", "逆战", "孤勇者", "王者荣耀", "英雄联盟", "和平精英"], "allowRemix": true},
   {"id": "ktv", "label": "KTV必点", "group": "scene", "kw": ["KTV", "必点", "合唱"], "aliases": ["ktv", "ktv必点", "必点", "合唱", "聚会", "对唱金曲"], "artists": ["周杰伦", "林俊杰", "陈奕迅", "张学友", "王力宏", "陶喆", "邓紫棋", "孙燕姿", "梁静茹", "蔡依林", "王心凌", "张韶涵", "田馥甄", "蔡健雅", "戴佩妮", "徐佳莹", "毛不易", "汪苏泷", "许嵩", "凤凰传奇"], "terms": ["KTV", "必点", "合唱"]},
   {"id": "travel", "label": "旅行", "group": "scene", "kw": ["旅行", "出发", "风景"], "aliases": ["旅行", "出发", "公路旅行", "在路上", "风景", "自驾游", "旅游"], "artists": ["许巍", "汪峰", "朴树", "李健", "赵雷", "宋冬野", "马頔", "好妹妹", "房东的猫", "陈粒", "告五人", "五月天", "逃跑计划", "痛仰", "新裤子", "万能青年旅店", "周杰伦", "孙燕姿", "梁静茹", "田馥甄"], "artistFitAll": true, "fit": ["旅行", "远方", "出发", "路上", "公路", "自由", "流浪", "世界", "风景", "天空", "飞行", "山海", "向往", "海边", "阳光"], "terms": ["旅行", "出发", "远方", "公路", "风景"]},
   {"id": "kids", "label": "儿歌", "group": "scene", "kw": ["儿歌", "童谣", "亲子"], "aliases": ["儿歌", "童谣", "儿童", "亲子", "宝宝"], "artists": ["宝宝巴士", "贝乐虎", "儿歌多多", "兔小贝", "碰碰狐", "巴塔木儿歌", "巧虎", "洪恩儿歌", "小伴龙", "智慧树", "鞠萍", "董浩", "月亮姐姐", "红果果", "绿泡泡", "金龟子", "小鹿姐姐"], "terms": ["儿歌", "童谣", "亲子"]},
@@ -189,7 +199,7 @@ const NET_QUERIES = {
   library: ["图书馆", "阅读", "自习"],
   focus: ["专注", "学习", "工作", "lofi"],
   cleaning: ["打扫", "家务", "大扫除"],
-  gaming: ["游戏战歌", "电竞", "游戏"],
+  gaming: ["游戏战歌", "高燃战歌", "电竞战歌", "游戏燃曲"],
   ktv: ["KTV必点", "KTV", "合唱"],
   travel: ["旅行", "出发", "公路旅行"],
   kids: ["儿歌", "童谣", "亲子"],
@@ -1176,7 +1186,14 @@ module.exports = defineMelunePlugin({
       if (song.isGray) return true;
       if (BAD_TITLE_RE.test(text)) return true;
       if (genre.id !== 'dj' && CAR_TITLE_RE.test(text)) return true;
-      if (!INSTRUMENTAL_GENRE_IDS.has(genre.id) && INSTRUMENTAL_OK_RE.test(text)) return true;
+      if (!INSTRUMENTAL_GENRE_IDS.has(genre.id)) {
+        if (/(钢琴版|吉他版|八音盒|乐器版)/i.test(text)) return true;
+        if (INSTRUMENTAL_OK_RE.test(text)) {
+          // v1.5.3：游戏频道放行「游戏战歌 / 高燃纯音乐」这类燃系 BGM，但安静纯音乐仍拦截
+          const gamingOk = genre.id === 'gaming' && /纯音乐/i.test(text) && /(战歌|高燃|燃|史诗|游戏|电竞|激燃|燃爆|超燃|逆战|热血)/i.test(text);
+          if (!gamingOk) return true;
+        }
+      }
       if (!genre.allowRemix && REMIX_RE.test(text)) return true;
       if (isWrongForGenre(song, genre)) return true;
       const dur = Number(song.duration || 0);

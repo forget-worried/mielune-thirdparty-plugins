@@ -331,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.2', '曲风电台：版本号 1.5.2');
+      assert.strictEqual(manifest.version, '1.5.3', '曲风电台：版本号 1.5.3');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -758,6 +758,52 @@ async function main() {
       assert.ok(String(iconMap.get('japanese') || '').includes('m5 8 6 6'), '曲风电台 1.5.2：日语改用语言符号图标');
       assert.ok(String(iconMap.get('cleaning') || '').includes('m16 22-1-4'), '曲风电台 1.5.2：打扫改用清洁刷图标');
       djPlugin.teardown();
+
+      // v1.5.3：打游戏频道必须高燃，不混入综合流行歌与安静纯音乐
+      const gameCtx = makeCtx();
+      gameCtx.ctx.network = { getJson: async () => ({}) };
+      const gameQueries = [];
+      gameCtx.ctx.kugou.searchSongs = async (q, page = 1) => {
+        const pg = Number(page) || 1;
+        gameQueries.push(q);
+        const songs = [];
+        const push = (id, title, artist, album = '游戏战歌') => songs.push({ id, hash: id, title, artist, album, duration: 220, coverUrl: '' });
+        if (['周杰伦', '林俊杰', '邓紫棋', '五月天', '汪苏泷', '许嵩'].includes(q)) {
+          push(`${q}-pop`, '等你下课', q, '流行');
+          return { songs };
+        }
+        if (q === 'Two Steps From Hell') {
+          for (let i = 0; i < 30; i += 1) push(`tsfh-${pg}-${i}`, `Victory ${pg}${i}`, 'Two Steps From Hell', 'Battlecry');
+          return { songs };
+        }
+        if (q === 'Vicetone') {
+          for (let i = 0; i < 30; i += 1) push(`vic-${pg}-${i}`, `Nevada ${pg}${i}`, 'Vicetone', 'Nevada');
+          return { songs };
+        }
+        if (q === '游戏战歌' || q === '战歌' || q === '高燃' || q === '燃曲' || q === '电竞' || q === '史诗战歌' || q === '激燃' || q === '燃向' || q === '游戏BGM' || q === '高燃BGM' || q === '电音战歌' || q === '逆战' || q === '孤勇者' || q === '王者荣耀' || q === '英雄联盟' || q === '和平精英' || q === 'Phonk') {
+          for (let i = 0; i < 30; i += 1) {
+            push(`game-${q}-${pg}-${i}`, `${q}高燃战歌${pg}${i}`, `战歌歌手${i}`);
+          }
+          push(`game-piano-${q}-${pg}`, `${q}钢琴版`, '钢琴歌手');
+          push(`game-calm-${q}-${pg}`, '安静纯音乐', '安静歌手');
+          return { songs };
+        }
+        return { songs };
+      };
+      const gamePlugin = loadPlugin(code, gameCtx.ctx);
+      await gamePlugin.setup(gameCtx.ctx);
+      const gamePanel = gameCtx.getPanel();
+      await gamePanel.onAction('playGenre', { id: 'gaming' });
+      const gameQueue = gameCtx.played[gameCtx.played.length - 1] || [];
+      assert.strictEqual(gameQueue.length, 120, '曲风电台 1.5.3：打游戏频道重做后仍满 120 首');
+      assert.ok(!gameQueries.includes('周杰伦') && !gameQueries.includes('林俊杰') && !gameQueries.includes('邓紫棋') && !gameQueries.includes('五月天'), '曲风电台 1.5.3：打游戏频道不再检索周杰伦 / 林俊杰 / 邓紫棋 / 五月天等综合流行歌手');
+      assert.ok(!gameQueue.some((s) => s.title === '等你下课'), '曲风电台 1.5.3：普通流行情歌不混入打游戏频道');
+      assert.ok(gameQueue.some((s) => s.artist === 'Two Steps From Hell' && /Victory/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含史诗战歌 Victory');
+      assert.ok(gameQueue.some((s) => s.artist === 'Vicetone' && /Nevada/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含高燃电音 Nevada');
+      assert.ok(gameQueue.some((s) => /高燃战歌/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含高燃战歌曲目');
+      assert.ok(!gameQueue.some((s) => /钢琴版/.test(String(s.title || '')) || s.title === '安静纯音乐'), '曲风电台 1.5.3：钢琴版与安静纯音乐不混入打游戏频道');
+      assert.ok(code.includes('Two Steps From Hell') && code.includes('Vicetone') && code.includes('游戏战歌'), '曲风电台 1.5.3：打游戏高燃艺人池与战歌搜索词在位');
+      gamePlugin.teardown();
 
       // 全 44 频道逐一开播：默认模拟曲库下每个频道都能满 120 首
       const allCtx = makeCtx();
