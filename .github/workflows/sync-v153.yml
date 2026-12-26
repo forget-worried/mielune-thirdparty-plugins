@@ -1,5 +1,4 @@
 name: sync-v153
-# trigger v1.5.3 sync
 on:
   workflow_dispatch:
   push:
@@ -12,17 +11,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download and sync v1.5.3 bundle
+      - name: Download and extract bundle
         run: |
-          set -e
-          curl -fsSL --retry 3 -o /tmp/bundle.zip 'https://aka.doubaocdn.com/s/CORbqLM5HW'
-          rm -rf /tmp/x && mkdir -p /tmp/x
-          unzip -q -o /tmp/bundle.zip -d /tmp/x
-          cp -a '/tmp/x/弥音插件整合包-2026-12-27/.' mielune-thirdparty-plugins/
+          curl -fsSL "https://aka.doubaocdn.com/s/D3JKlO4e4L" -o /tmp/bundle.zip
+          unzip -q /tmp/bundle.zip -d /tmp/bundle
+          rsync -a --delete "/tmp/bundle/弥音插件整合包-2026-12-27/" "mielune-thirdparty-plugins/"
           cp /tmp/bundle.zip bundle.zip
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
-          git commit -m '曲风电台 v1.5.3：打游戏频道高燃重做'
+          git diff --cached --quiet || git commit -m "曲风电台 v1.5.3：打游戏高燃重做与 44 个分类图标全套换新"
           git push
