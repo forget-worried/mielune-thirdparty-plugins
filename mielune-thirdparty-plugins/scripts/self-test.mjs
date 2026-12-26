@@ -331,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.1', '曲风电台：版本号 1.5.1');
+      assert.strictEqual(manifest.version, '1.5.2', '曲风电台：版本号 1.5.2');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -700,6 +700,64 @@ async function main() {
       assert.ok(code.includes('buildKeywordFallbackPool') && code.includes('INSTRUMENTAL_GENRE_IDS') && code.includes('INSTRUMENTAL_OK_RE'), '曲风电台 1.5.1：器乐标题放行 / 关键词兜底补池逻辑在位');
       const oneKv = onePlPanel.render().sections.flatMap((sec) => sec.blocks).find((b) => b.type === 'kv-grid');
       onePlPlugin.teardown();
+
+      // v1.5.2：DJ模式选曲重做 + 图标去重对齐
+      const djCtx = makeCtx();
+      djCtx.ctx.network = { getJson: async () => ({}) };
+      const djQueries = [];
+      djCtx.ctx.kugou.searchSongs = async (q, page = 1) => {
+        const pg = Number(page) || 1;
+        djQueries.push(q);
+        const songs = [];
+        if (q === '周杰伦' || q === '凤凰传奇' || q === '大张伟') {
+          songs.push({ id: `${q}-pop`, hash: `${q}-pop`, title: '普通流行歌', artist: q, album: '流行', duration: 220, coverUrl: '' });
+          return { songs };
+        }
+        if (q === 'Alan Walker') {
+          for (let i = 0; i < 5; i += 1) songs.push({ id: `aw-${pg}-${i}`, hash: `aw-${pg}-${i}`, title: `Faded ${pg}${i}`, artist: 'Alan Walker', album: 'Different World', duration: 200, coverUrl: '' });
+          return { songs };
+        }
+        if (q === 'DJ阿卓') {
+          for (let i = 0; i < 5; i += 1) songs.push({ id: `az-${pg}-${i}`, hash: `az-${pg}-${i}`, title: `沦陷 (DJ阿卓版)${pg}${i}`, artist: '王靖雯', album: 'DJ热歌', duration: 210, coverUrl: '' });
+          return { songs };
+        }
+        const isDjTerm = ['DJ', 'DJ版', 'DJ舞曲', 'DJ热歌', 'DJ remix', '舞曲', '劲爆舞曲', '夜店舞曲', '车载DJ', '慢摇', '蹦迪', 'DJ小鱼儿', 'DJ R7', 'DJ名龙', 'DJAh', 'DJ阿智', 'DJ伟然'].includes(q);
+        if (isDjTerm) {
+          const cnt = ['DJ版', '慢摇', '车载DJ'].includes(q) ? (q === 'DJ版' ? 5 : 30) : 0;
+          for (let i = 0; i < cnt; i += 1) {
+            let title = `${q}热曲${pg}${i}`;
+            if (q === 'DJ版') title = `热门歌曲 (DJ版)${pg}${i}`;
+            if (q === '慢摇') title = `DJ慢摇版热曲${pg}${i}`;
+            if (q === '车载DJ') title = `车载DJ热曲${pg}${i}`;
+            songs.push({ id: `dj-${q}-${pg}-${i}`, hash: `dj-${q}-${pg}-${i}`, title, artist: `DJ歌手${i}`, album: 'DJ舞曲', duration: 210, coverUrl: '' });
+          }
+          return { songs };
+        }
+        return { songs };
+      };
+      const djPlugin = loadPlugin(code, djCtx.ctx);
+      await djPlugin.setup(djCtx.ctx);
+      const djPanel = djCtx.getPanel();
+      await djPanel.onAction('playGenre', { id: 'dj' });
+      const djQueue = djCtx.played[djCtx.played.length - 1] || [];
+      assert.strictEqual(djQueue.length, 120, '曲风电台 1.5.2：DJ模式重建后仍满 120 首');
+      assert.ok(!djQueries.includes('周杰伦') && !djQueries.includes('凤凰传奇') && !djQueries.includes('大张伟'), '曲风电台 1.5.2：DJ模式不再检索周杰伦 / 凤凰传奇 / 大张伟等综合流行歌手');
+      assert.ok(!djQueue.some((s) => ['周杰伦', '凤凰传奇', '大张伟'].includes(s.artist) || s.title === '普通流行歌'), '曲风电台 1.5.2：DJ模式不再混入普通流行歌');
+      assert.ok(djQueue.some((s) => /DJ版/.test(String(s.title || ''))), '曲风电台 1.5.2：DJ模式包含 DJ版 混音曲目');
+      assert.ok(djQueue.some((s) => s.artist === 'Alan Walker'), '曲风电台 1.5.2：DJ模式保留电音 / DJ 制作人作品');
+      assert.ok(djQueue.some((s) => s.artist === '王靖雯' && /DJ阿卓版/.test(String(s.title || ''))), '曲风电台 1.5.2：DJ 名称写在歌名里的混音曲目可正常收录');
+      assert.ok(djQueue.some((s) => /慢摇|车载DJ/.test(String(s.title || ''))), '曲风电台 1.5.2：DJ频道放行车载 / 慢摇类 DJ 曲目');
+      assert.ok(code.includes('CAR_TITLE_RE') && code.includes("genre.id !== 'dj' && CAR_TITLE_RE"), '曲风电台 1.5.2：车载 / 慢摇仅对 DJ 频道放行，其它频道继续拦截');
+
+      const iconBlock = code.slice(code.indexOf('const ICONS = {'), code.indexOf('};', code.indexOf('const ICONS = {')));
+      const iconEntries = [...iconBlock.matchAll(/"([a-z0-9]+)":\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => [m[1], JSON.parse('"' + m[2] + '"')]);
+      const iconMap = new Map(iconEntries);
+      assert.strictEqual(new Set(iconEntries.map((e) => e[1])).size, iconEntries.length, '曲风电台 1.5.2：全部频道图标互不重复（消除摇滚/民谣、KTV/说唱、打扫/K-pop 重复）');
+      assert.ok(String(iconMap.get('seaside') || '').includes('q2.5 2 5 0'), '曲风电台 1.5.2：海边改用海浪图标');
+      assert.ok(String(iconMap.get('rock') || '').includes('ellipse cx="12" cy="9"'), '曲风电台 1.5.2：摇滚改用架子鼓图标');
+      assert.ok(String(iconMap.get('japanese') || '').includes('m5 8 6 6'), '曲风电台 1.5.2：日语改用语言符号图标');
+      assert.ok(String(iconMap.get('cleaning') || '').includes('m16 22-1-4'), '曲风电台 1.5.2：打扫改用清洁刷图标');
+      djPlugin.teardown();
 
       // 全 44 频道逐一开播：默认模拟曲库下每个频道都能满 120 首
       const allCtx = makeCtx();
