@@ -331,7 +331,8 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.3.1', '曲风电台：版本号 1.3.1');
+      assert.strictEqual(manifest.version, '1.3.2', '曲风电台：版本号 1.3.2');
+      assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.3.2：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
@@ -913,7 +914,7 @@ async function main() {
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
       assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.10：插件显示名为四字「插件更新」');
-      assert.strictEqual(manifest.version, '1.2.2', '插件更新 1.2.2：版本号 1.2.2');
+      assert.strictEqual(manifest.version, '1.2.3', '插件更新 1.2.3：版本号 1.2.3');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -1818,7 +1819,67 @@ async function main() {
         }
       }
 
-      ok('插件更新（v1.2.2）：更新历史 · 失败保护与重试 · 旧版备份与恢复 · 忽略版本 · 自有插件源与第三方源 · 已装插件点击即卸载 · 双源巡检与日志')
+      // —— v1.2.3：源端可安装条目点击「安装」直接走宿主校验安装管线 ——
+      {
+        const installCalls = [];
+        const mStore = {
+          installed: [],
+          registries: [{ id: 'tp', url: THIRDPARTY_URL }],
+          pendingReview: null,
+          getAvailableUpdate: () => null,
+          refreshAllRegistries: async () => ({ syncedCount: 1, updatesCount: 0 }),
+          requestInstallReview(manifest, registryUrl, registryName) {
+            this.pendingReview = { manifest: Object.assign({}, manifest), registryUrl: registryUrl || '', registryName: registryName || '', isUpdate: this.installed.some((p) => p.manifest && p.manifest.id === manifest.id) };
+          },
+          confirmPendingInstall: async () => {
+            const req = mStore.pendingReview;
+            await new Promise((r) => setTimeout(r, 5));
+            if (!req || !req.manifest) return false;
+            installCalls.push(req);
+            mStore.installed.unshift({ manifest: Object.assign({}, req.manifest), enabled: true, registryUrl: req.registryUrl || '', updatedAt: Date.now() });
+            return true;
+          },
+          cancelInstallReview: () => { mStore.pendingReview = null; },
+        };
+        const mApp = { config: { globalProperties: { $pinia: { _s: new Map([['plugins', mStore]]) } } } };
+        globalThis.document = { getElementById: (id) => (id === 'app' ? { __vue_app__: mApp } : null) };
+        try {
+          const mCtx = makeCtx();
+          mCtx.ctx.plugins = null;
+          mCtx.ctx.http.getText = async () => { throw new Error('404'); };
+          mCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
+          mCtx.registryByUrl[THIRDPARTY_URL] = {
+            protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
+            plugins: [
+              { protocol: 'melune-ext/v1', id: 'melune-new-plugin', name: '新插件', version: '2.0.0', sha256: SHA('e'), permissions: ['ui.panel'], icon: 'package', category: 'utility', downloadUrl: 'https://example.com/new.js' },
+            ],
+          };
+          const mPlugin = loadPlugin(code, mCtx.ctx);
+          await mPlugin.setup(mCtx.ctx);
+          await new Promise((r) => setTimeout(r, 60));
+          const mPanel = mCtx.getPanel();
+          let mView = mPanel.render();
+          validateView(mView, manifest.id);
+          const missList1 = mView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-new-plugin'));
+          assert.ok(missList1 && missList1.items.find((i) => i.id === 'miss-melune-new-plugin').action === 'installMissing', '插件更新 1.2.3：源端可安装条目在直连宿主时提供「安装」直装动作，不再只跳深链');
+          assert.ok(!missList1.items.find((i) => i.id === 'miss-melune-new-plugin').actionLabel.includes('安装窗'), '插件更新 1.2.3：直连宿主时按钮文案为「安装」');
+          await mPanel.onAction('installMissing', { id: 'melune-new-plugin' });
+          await new Promise((r) => setTimeout(r, 80));
+          assert.ok(installCalls.length === 1 && installCalls[0].manifest.id === 'melune-new-plugin', '插件更新 1.2.3：点击安装直接调用宿主校验安装管线');
+          assert.ok(mStore.installed.some((p) => p.manifest && p.manifest.id === 'melune-new-plugin'), '插件更新 1.2.3：安装成功后新插件写入宿主已装列表');
+          assert.ok(mCtx.toasts.some((t) => String(t).includes('已安装：新插件')), '插件更新 1.2.3：安装成功给出完成提示');
+          const mHist = JSON.parse(mCtx.store.get('updater.history.v1') || '[]');
+          assert.ok(mHist[0] && mHist[0].action === 'install' && mHist[0].ok === true && mHist[0].pluginId === 'melune-new-plugin', '插件更新 1.2.3：插件安装结果写入更新历史');
+          mView = mPanel.render();
+          const missList2 = mView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-new-plugin'));
+          assert.ok(!missList2, '插件更新 1.2.3：安装完成后该插件从源端可安装列表移出');
+          if (typeof mPlugin.teardown === 'function') await mPlugin.teardown();
+        } finally {
+          delete globalThis.document;
+        }
+      }
+
+      ok('插件更新（v1.2.3）：插件内直接安装 · 更新历史 · 失败保护与重试 · 旧版备份与恢复 · 忽略版本 · 自有插件源与第三方源 · 已装插件点击即卸载 · 双源巡检与日志')
     }
   }
 

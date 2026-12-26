@@ -1,5 +1,9 @@
-// melune-genre-radio v1.3.1 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.3.2 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.3.2：修复宿主报「插件「melune-genre-radio」未获得权限：player.control」——
+//   宿主按插件清单 permissions（不是 hostPermissions）授予运行时权限，本版把 player.control
+//   正式加入 permissions；播放状态读取、队列播放 / 暂停与睡眠定时控制恢复，其余功能全部保留。
 //
 // v1.3.0：顶部主卡片显示当前播放分类；热更新自愈再加固
 //   - 顶部主卡片副标题：已暂停 / 正在播放 · 分类：当前频道 · 当前曲目；

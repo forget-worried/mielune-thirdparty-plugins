@@ -1,5 +1,5 @@
 /**
- * 插件更新（melune-updater）v1.2.1 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
+ * 插件更新（melune-updater）v1.2.3 · melune-ext/v1 · 适配手机端与桌面端（跨平台）
  * 作者：忘忧 · 许可：MIT
  *
  * 能力总览：
@@ -889,6 +889,7 @@ module.exports = defineMelunePlugin({
     // ---------- 更新历史 / 旧版备份 / 忽略版本（v1.2.2） ----------
     function historyActionLabel(action) {
       if (action === 'update') return '手动更新';
+      if (action === 'install') return '安装插件';
       if (action === 'silent') return '静默更新';
       if (action === 'rollback') return '旧版恢复';
       if (action === 'ignore') return '忽略版本';
@@ -1421,14 +1422,21 @@ module.exports = defineMelunePlugin({
       try {
         // 走宿主自带的「审阅 → 确认」安装链路：确认函数内部调用 installVerifiedManifest
         // （下载代码 → 强制 SHA-256 校验 → 写入安装记录 → 热重载），全程由宿主校验，不手写安装记录。
-        store.pendingReview = {
-          manifest: Object.assign({}, item.manifest),
-          registryUrl: item.registryUrl || '',
-          registryName: item.registryName || '',
-          isUpdate: true,
-        };
+        const manifestCopy = Object.assign({}, item.manifest);
+        const registryUrl = item.registryUrl || '';
+        const registryName = item.registryName || '';
+        if (typeof store.requestInstallReview === 'function') {
+          store.requestInstallReview(manifestCopy, registryUrl, registryName);
+        } else {
+          store.pendingReview = {
+            manifest: manifestCopy,
+            registryUrl,
+            registryName,
+            isUpdate: installed.some((p) => p && p.id === manifestCopy.id),
+          };
+        }
         const task = store.confirmPendingInstall();
-        // confirmPendingInstall 在同步阶段已捕获 pendingReview，这里立刻收起审阅弹窗 → 点更新即更新
+        // confirmPendingInstall 在同步阶段已捕获 pendingReview，这里立刻收起审阅弹窗 → 点更新 / 安装即完成
         if (typeof store.cancelInstallReview === 'function') {
           try {
             store.cancelInstallReview();
@@ -1516,6 +1524,70 @@ module.exports = defineMelunePlugin({
       // 无直更通道：唤起 / 复制安装深链，由宿主自己的审阅安装流程完成
       await openInstallLink(item.registryUrl, localId, name);
       recordHistory({ action: 'update', pluginId: localId, name, fromVersion, toVersion, ok: true, message: '已唤起安装深链，等待宿主完成', via: 'melune://' });
+    }
+
+    // 源端可安装插件：直连宿主可用时，点击「安装」直接走宿主校验安装管线，不再只跳深链
+    async function installMissing(id) {
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
+        return;
+      }
+      const targetId = String(id || '').trim();
+      const { missing } = classify();
+      const item = missing.find((m) => m && m.manifest && String(m.manifest.id || '') === targetId);
+      if (!item) {
+        ctx.ui.toast('当前没有该插件的可安装版本，请先点「立即检查更新」');
+        return;
+      }
+      const name = item.manifest.name || targetId;
+      const toVersion = String(item.manifest.version || '');
+      if (!channelInfo().canUpdate) {
+        await openInstallLink(item.registryUrl, targetId, name);
+        return;
+      }
+      busy = true;
+      updatingId = targetId;
+      ctx.ui.refreshPanel();
+      let ok = false;
+      let reason = '';
+      let via = '';
+      try {
+        const bridge = bridgeNow();
+        if (bridge && bridge.install) {
+          via = '宿主桥接';
+          const res = await bridge.install(item.manifest, item.registryUrl);
+          ok = res !== false && (!res || res.ok !== false);
+          if (!ok) reason = (res && (res.reason || res.error)) || '宿主安装返回失败';
+        } else if (findHostPluginsStore()) {
+          via = '宿主校验管线';
+          const r = await installThroughHostStore(item);
+          ok = Boolean(r && r.ok);
+          if (!ok) reason = (r && r.reason) || '宿主校验未通过或安装被拒绝';
+        } else {
+          reason = '当前宿主未开放直接安装通道';
+        }
+      } catch (err) {
+        reason = String(err && err.message ? err.message : err) || '安装异常';
+      } finally {
+        busy = false;
+        updatingId = '';
+      }
+      recordHistory({
+        action: 'install',
+        pluginId: targetId,
+        name,
+        fromVersion: '',
+        toVersion,
+        ok,
+        message: ok ? '已安装并热重载' : reason,
+        via,
+      });
+      if (ok) {
+        ctx.ui.toast(`已安装：${name} v${toVersion}`);
+      } else {
+        ctx.ui.toast(`安装失败：${name}（${reason || '未知原因'}）`);
+      }
+      await refresh();
     }
 
     async function updateAll() {
@@ -2887,6 +2959,25 @@ module.exports = defineMelunePlugin({
                 const name = u.manifest.name || u.manifest.id;
                 const subtitle = `v${u.manifest.version}`;
                 const payload = { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name };
+                if (chan.canUpdate) {
+                  const isInstalling = updatingId === u.manifest.id;
+                  const directPayload = { id: u.manifest.id };
+                  return {
+                    id: `miss-${u.manifest.id}`,
+                    title: name,
+                    coverUrl: pluginCover(u.manifest),
+                    subtitle,
+                    artist: subtitle,
+                    badge: '未装',
+                    badgeTone: 'muted',
+                    action: 'installMissing',
+                    actionLabel: isInstalling ? '安装中…' : '安装',
+                    payload: directPayload,
+                    variant: 'primary',
+                    disabled: busy || isInstalling,
+                    secondaryAction: { label: isInstalling ? '安装中' : '安装', action: 'installMissing', payload: directPayload },
+                  };
+                }
                 return {
                   id: `miss-${u.manifest.id}`,
                   title: name,
@@ -3059,6 +3150,10 @@ module.exports = defineMelunePlugin({
         }
         if (action === 'updateOne') {
           await updateOne(String(p.id || ''));
+          return;
+        }
+        if (action === 'installMissing') {
+          await installMissing(String(p.id || ''));
           return;
         }
         if (action === 'updateAll') {
