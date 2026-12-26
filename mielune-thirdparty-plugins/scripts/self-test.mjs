@@ -753,10 +753,15 @@ async function main() {
       const iconEntries = [...iconBlock.matchAll(/"([a-z0-9]+)":\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => [m[1], JSON.parse('"' + m[2] + '"')]);
       const iconMap = new Map(iconEntries);
       assert.strictEqual(new Set(iconEntries.map((e) => e[1])).size, iconEntries.length, '曲风电台 1.5.2：全部频道图标互不重复（消除摇滚/民谣、KTV/说唱、打扫/K-pop 重复）');
-      assert.ok(String(iconMap.get('seaside') || '').includes('q2.5 2 5 0'), '曲风电台 1.5.2：海边改用海浪图标');
-      assert.ok(String(iconMap.get('rock') || '').includes('ellipse cx="12" cy="9"'), '曲风电台 1.5.2：摇滚改用架子鼓图标');
-      assert.ok(String(iconMap.get('japanese') || '').includes('m5 8 6 6'), '曲风电台 1.5.2：日语改用语言符号图标');
-      assert.ok(String(iconMap.get('cleaning') || '').includes('m16 22-1-4'), '曲风电台 1.5.2：打扫改用清洁刷图标');
+      assert.ok(String(iconMap.get('seaside') || '').includes('M13 8c0-2.76'), '曲风电台 1.5.3：海边改用椰树图标');
+      assert.ok(String(iconMap.get('rock') || '').includes('m12.172 11.828'), '曲风电台 1.5.3：摇滚改用电吉他图标');
+      assert.ok(String(iconMap.get('japanese') || '').includes('m5 8 6 6'), '曲风电台 1.5.3：日语改用语言符号图标');
+      assert.ok(String(iconMap.get('cleaning') || '').includes('M13.5 10.5'), '曲风电台 1.5.3：打扫改用扫帚图标');
+      assert.ok(String(iconMap.get('gaming') || '').includes('M12 15V9'), '曲风电台 1.5.3：打游戏改用街机摇杆图标');
+      assert.ok(String(iconMap.get('chill') || '').includes('M19 9V6a2 2 0 0 0-2-2H7'), '曲风电台 1.5.3：Chill 放松改用单人沙发图标');
+      assert.ok(String(iconMap.get('lucky') || '').includes('M4.02 12a2.827'), '曲风电台 1.5.3：好运改用四叶草图标');
+      assert.ok(String(iconMap.get('romantic') || '').includes('M17 10h-1a4 4 0 1 1 4-4'), '曲风电台 1.5.3：浪漫情歌改用玫瑰图标');
+      assert.ok(String(iconMap.get('classical') || '').includes('M10 18v-7'), '曲风电台 1.5.3：古典改用古典建筑图标');
       djPlugin.teardown();
 
       // v1.5.3：打游戏频道必须高燃，不混入综合流行歌与安静纯音乐
@@ -780,12 +785,18 @@ async function main() {
           for (let i = 0; i < 30; i += 1) push(`vic-${pg}-${i}`, `Nevada ${pg}${i}`, 'Vicetone', 'Nevada');
           return { songs };
         }
-        if (q === '游戏战歌' || q === '战歌' || q === '高燃' || q === '燃曲' || q === '电竞' || q === '史诗战歌' || q === '激燃' || q === '燃向' || q === '游戏BGM' || q === '高燃BGM' || q === '电音战歌' || q === '逆战' || q === '孤勇者' || q === '王者荣耀' || q === '英雄联盟' || q === '和平精英' || q === 'Phonk') {
+        if (q === 'Alan Walker') {
+          push('aw-faded', 'Faded', 'Alan Walker', 'Different World');
+          push('aw-ignite', 'Ignite 高燃', 'Alan Walker', 'Battle');
+          return { songs };
+        }
+        if (['游戏战歌', '战歌', '高燃', '燃曲', '超燃', '燃爆', '电竞', '史诗战歌', '激燃', '燃向', '游戏BGM', '高燃BGM', '电竞BGM', '战斗BGM', '高燃电音', '电音战歌', '逆战', '王者荣耀', '英雄联盟', '和平精英', 'Phonk', 'Drift Phonk'].includes(q)) {
           for (let i = 0; i < 30; i += 1) {
             push(`game-${q}-${pg}-${i}`, `${q}高燃战歌${pg}${i}`, `战歌歌手${i}`);
           }
           push(`game-piano-${q}-${pg}`, `${q}钢琴版`, '钢琴歌手');
           push(`game-calm-${q}-${pg}`, '安静纯音乐', '安静歌手');
+          push(`game-soft-${q}-${pg}`, `${q}高燃抒情慢歌`, '伤感歌手');
           return { songs };
         }
         return { songs };
@@ -801,8 +812,9 @@ async function main() {
       assert.ok(gameQueue.some((s) => s.artist === 'Two Steps From Hell' && /Victory/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含史诗战歌 Victory');
       assert.ok(gameQueue.some((s) => s.artist === 'Vicetone' && /Nevada/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含高燃电音 Nevada');
       assert.ok(gameQueue.some((s) => /高燃战歌/.test(String(s.title || ''))), '曲风电台 1.5.3：打游戏频道包含高燃战歌曲目');
-      assert.ok(!gameQueue.some((s) => /钢琴版/.test(String(s.title || '')) || s.title === '安静纯音乐'), '曲风电台 1.5.3：钢琴版与安静纯音乐不混入打游戏频道');
-      assert.ok(code.includes('Two Steps From Hell') && code.includes('Vicetone') && code.includes('游戏战歌'), '曲风电台 1.5.3：打游戏高燃艺人池与战歌搜索词在位');
+      assert.ok(!gameQueue.some((s) => /钢琴版/.test(String(s.title || '')) || s.title === '安静纯音乐' || /抒情/.test(String(s.title || ''))), '曲风电台 1.5.3：钢琴版、安静纯音乐与抒情慢歌不混入打游戏频道');
+      assert.ok(gameQueue.some((s) => /Ignite/.test(String(s.title || ''))) && !gameQueue.some((s) => s.title === 'Faded'), '曲风电台 1.5.3：混合艺人 Alan Walker 只放行高燃曲目，慢歌 Faded 被排除');
+      assert.ok(code.includes('GAMING_SOFT_RE') && code.includes('fitArtists') && code.includes('Two Steps From Hell') && code.includes('Vicetone') && code.includes('游戏战歌'), '曲风电台 1.5.3：打游戏高燃艺人池 / 混合艺人主题词校验 / 软歌拦截在位');
       gamePlugin.teardown();
 
       // 全 44 频道逐一开播：默认模拟曲库下每个频道都能满 120 首
