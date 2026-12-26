@@ -1,0 +1,26 @@
+name: sync-v154
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-v154.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and apply bundle
+        run: |
+          curl -fL "https://aka.doubaocdn.com/s/0FSn34tzsE" -o /tmp/bundle.zip
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q /tmp/bundle.zip -d /tmp/pkg
+          SRC=$(find /tmp/pkg -maxdepth 1 -mindepth 1 -type d | head -1)
+          echo "SRC=$SRC"
+          rsync -a "$SRC"/ ./
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Sync v1.5.4 / v1.2.4" || echo "no changes"
+          git push
