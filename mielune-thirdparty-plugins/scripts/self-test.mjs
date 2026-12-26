@@ -331,8 +331,8 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.3.2', '曲风电台：版本号 1.3.2');
-      assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.3.2：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
+      assert.strictEqual(manifest.version, '1.4.0', '曲风电台：版本号 1.4.0');
+      assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
@@ -531,28 +531,6 @@ async function main() {
       assert.ok(curKv && curKv.items.some((i) => i.label === '选曲来源' && i.value === '热门歌单'), '曲风电台 1.2.0：面板显示选曲来源为热门歌单');
       assert.ok(code.includes('ctx.network.getJson') && code.includes('loadCuratedPlaylists'), '曲风电台 1.2.0：通过宿主受控网络读取公开热门歌单，失败自动回退精选歌手池');
 
-      // v1.3.1：队列操作 · 睡眠定时 · 热更新诊断
-      const qView0 = curPanel.render();
-      const qRows = qView0.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'button-row');
-      const qRow = qRows.find((b) => b.buttons.some((x) => x.action === 'nextTrack'));
-      assert.ok(qRow && ['nextTrack', 'removeTrack', 'dislikeTrack', 'copyTrack'].every((a) => qRow.buttons.some((x) => x.action === a)), '曲风电台 1.3.1：当前队列提供下一首 / 移除当前 / 不喜欢 / 复制歌名操作');
-      const qList = qView0.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.action === 'jumpTrack'));
-      assert.ok(qList && qList.items.length > 0, '曲风电台 1.3.1：队列条目可点击跳播');
-      const playedBeforeNext = cur.played.length;
-      await curPanel.onAction('nextTrack');
-      assert.ok(cur.played.length > playedBeforeNext, '曲风电台 1.3.1：下一首立即切歌并送入播放队列');
-      const qCountBeforeRemove = cur.played[cur.played.length - 1].length;
-      await curPanel.onAction('removeTrack');
-      const qAfterRemoveLen = cur.played[cur.played.length - 1].length;
-      assert.strictEqual(qAfterRemoveLen, Math.max(0, qCountBeforeRemove - 1), '曲风电台 1.3.1：移除当前曲后队列少一首并续播下一首');
-      await curPanel.onAction('dislikeTrack');
-      const qAfterDislikeLen = cur.played[cur.played.length - 1].length;
-      assert.ok(qAfterDislikeLen < qAfterRemoveLen, '曲风电台 1.3.1：不喜欢会移除当前曲并降权，队列继续播放');
-      await curPanel.onAction('jumpTrack', { index: 5 });
-      assert.ok(cur.toasts.some((t) => String(t).includes('已跳到第 6 首')), '曲风电台 1.3.1：点击队列条目跳到指定歌曲');
-      const copyBefore = cur.toasts.length;
-      await curPanel.onAction('copyTrack');
-      assert.ok(cur.toasts.slice(copyBefore).some((t) => String(t).includes('已复制：')), '曲风电台 1.3.1：复制当前歌名 / 歌手');
       await curPanel.onAction('setSleepPreset', { value: '15' });
       const sleepSaved = JSON.parse(cur.store.get('sleep.v1') || '{}');
       assert.ok(sleepSaved.until > Date.now() + 10 * 60000, '曲风电台 1.3.1：15 分钟睡眠定时写入本机存储');
@@ -575,7 +553,106 @@ async function main() {
       assert.ok(cur.toasts.slice(reclaimBefore).some((t) => String(t).includes('已强制接管')), '曲风电台 1.3.1：强制重新接管可执行并给出反馈');
       assert.ok(code.includes('diagView') && code.includes('forceReclaim') && code.includes('setSleepMinutes'), '曲风电台 1.3.1：诊断 / 强制接管 / 睡眠定时逻辑在位');
 
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道满 120 首 · 模式切换即时换歌/原位保持/持久化记忆/取色适配/换一批双份可达`);
+
+      // v1.4.0：分类规则重做｜当前队列功能已彻底移除
+      const qView0 = curPanel.render();
+      const qBlocks0 = qView0.sections.flatMap((s) => s.blocks);
+      const qButtons0 = qBlocks0.filter((b) => b.type === 'button-row').flatMap((b) => b.buttons || []);
+      const removedQueueActions = ['nextTrack', 'removeTrack', 'dislikeTrack', 'copyTrack', 'jumpTrack'];
+      assert.ok(!qButtons0.some((b) => removedQueueActions.includes(b.action)), '曲风电台 1.4.0：面板不再提供下一首 / 移除 / 不喜欢 / 复制歌名按钮');
+      assert.ok(!qBlocks0.some((b) => b.type === 'track-list' && (b.items || []).some((i) => i.action === 'jumpTrack')), '曲风电台 1.4.0：队列条目不再可点击跳播');
+      assert.ok(!qView0.sections.some((sec) => /当前队列/.test(String(sec.title || ''))), '曲风电台 1.4.0：面板不再渲染当前队列区域');
+      assert.ok(!/nextTrack|removeTrack|dislikeTrack|copyTrack|jumpTrack|当前队列|persistDislike|isDisliked|markDisliked|queueCurrent|applyQueue/.test(code), '曲风电台 1.4.0：当前队列 / 不喜欢相关代码已从底层删除干净');
+      assert.ok(code.includes("ctx.storage.remove('dislike.v1')"), '曲风电台 1.4.0：启动时清理旧版不喜欢存储键');
+      assert.ok(code.includes('playlistAliasScore') && code.includes('playlistRejectedForGenre') && code.includes('artistFitAll') && code.includes('fitArtists') && code.includes('isWrongForGenre'), '曲风电台 1.4.0：歌单别名校验 / 综合歌手主题词校验 / 频道错类过滤逻辑在位');
+      assert.ok(!code.includes('playlistRelevantToQuery'), '曲风电台 1.4.0：旧的宽松歌单相关性判断已移除');
+      const curItems = qView0.sections.flatMap((sec) => sec.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items || []);
+      assert.strictEqual(curItems.length, 44, '曲风电台 1.4.0：仍保持 44 个频道');
+      assert.ok(curItems.some((i) => i.id === 'genre-mandopop' && i.title === '华语流行'), '曲风电台 1.4.0：新增华语流行频道');
+      assert.ok(!curItems.some((i) => i.id === 'genre-slow08'), '曲风电台 1.4.0：移除不改变播放速度的沉浸 0.8x');
+      assert.ok(curItems.some((i) => i.id === 'genre-douyin' && i.title === '抖音热歌'), '曲风电台 1.4.0：抖音漫游更名为抖音热歌');
+      assert.ok(curItems.some((i) => i.id === 'genre-oldies' && i.title === '怀旧经典'), '曲风电台 1.4.0：怀旧老歌更名为怀旧经典');
+
+      // v1.4.0 行为级验证：综合歌手的普通流行歌不得混入国风 / 深夜 EMO；主题词命中的作品正常收录
+      const strict = makeCtx();
+      strict.ctx.network = { getJson: async () => ({}) };
+      strict.ctx.kugou.searchSongs = async (q, page = 1) => {
+        const pg = Number(page) || 1;
+        const songs = [];
+        const push = (id, title, artist, album) => songs.push({ id, hash: id, title, artist, album, duration: 220, coverUrl: '' });
+        if (q === '周杰伦') {
+          push('jay-dao', '稻香', '周杰伦', '魔杰座');
+          push('jay-cry', '说好不哭', '周杰伦', '说好不哭');
+        } else if (q === '音阙诗听') {
+          push('yq-mang', '芒种', '音阙诗听', '芒种');
+        } else if (['国风', '古风', '中国风', '戏腔', '江湖'].includes(q)) {
+          for (let i = 0; i < 30; i += 1) push(`gf-${q}-${pg}-${i}`, `${q}主题曲${pg}${i}`, `国风歌手${i}`, '国风');
+        } else if (['深夜', '失眠', '孤单', '伤感', 'emo'].includes(q)) {
+          for (let i = 0; i < 30; i += 1) push(`emo-${q}-${pg}-${i}`, `${q}主题曲${pg}${i}`, `深夜歌手${i}`, '深夜');
+        }
+        return { songs };
+      };
+      const strictPlugin = loadPlugin(code, strict.ctx);
+      await strictPlugin.setup(strict.ctx);
+      const strictPanel = strict.getPanel();
+      await strictPanel.onAction('playGenre', { id: 'guofeng' });
+      const gfQueue = strict.played[strict.played.length - 1] || [];
+      assert.strictEqual(gfQueue.length, 120, '曲风电台 1.4.0：国风频道在严格规则下仍满 120 首');
+      assert.ok(gfQueue.some((s) => s.title === '芒种' && s.artist === '音阙诗听'), '曲风电台 1.4.0：国风专属歌手作品正常收录');
+      assert.ok(!gfQueue.some((s) => s.artist === '周杰伦' && (s.title === '稻香' || s.title === '说好不哭')), '曲风电台 1.4.0：周杰伦普通流行歌不再被整库塞进国风');
+      await strictPanel.onAction('playGenre', { id: 'emo' });
+      const emoQueue = strict.played[strict.played.length - 1] || [];
+      assert.ok(emoQueue.some((s) => s.title === '说好不哭'), '曲风电台 1.4.0：歌名命中主题词的周杰伦作品可进入深夜 EMO');
+      assert.ok(!emoQueue.some((s) => s.title === '稻香'), '曲风电台 1.4.0：未命中主题词的周杰伦作品被深夜 EMO 排除');
+
+      // 歌单名未命中频道别名时，即使歌单播放量很高也不采用
+      const badPl = makeCtx();
+      badPl.ctx.network = {
+        getJson: async (url) => {
+          if (url.includes('/api/search/get/web')) {
+            return { result: { playlists: [{ id: 7001, name: '华语经典100首', description: '国风 古风 伤感 全部都有', playCount: 99999999, trackCount: 99 }] } };
+          }
+          if (url.includes('/api/v6/playlist/detail')) return { playlist: { trackIds: [{ id: 7001 }] } };
+          if (url.includes('/api/song/detail')) return { songs: [{ id: 7001, name: '稻香', artists: [{ name: '周杰伦' }] }] };
+          return {};
+        },
+      };
+      badPl.ctx.kugou.searchSongs = async (q, page = 1) => {
+        const pg = Number(page) || 1;
+        const songs = [];
+        if (['国风', '古风', '中国风', '戏腔', '江湖'].includes(q)) {
+          for (let i = 0; i < 30; i += 1) songs.push({ id: `b-${q}-${pg}-${i}`, hash: `b-${q}-${pg}-${i}`, title: `${q}主题曲${pg}${i}`, artist: `国风歌手${i}`, album: '国风', duration: 220, coverUrl: '' });
+        }
+        return { songs };
+      };
+      const badPlPlugin = loadPlugin(code, badPl.ctx);
+      await badPlPlugin.setup(badPl.ctx);
+      const badPlPanel = badPl.getPanel();
+      await badPlPanel.onAction('playGenre', { id: 'guofeng' });
+      assert.ok(!badPl.queries.some((q) => /^稻香 周杰伦$/.test(String(q))), '曲风电台 1.4.0：歌单名未命中频道别名时不再回查该歌单曲目');
+      const badPlQueue = badPl.played[badPl.played.length - 1] || [];
+      assert.ok(badPlQueue.length === 120 && !badPlQueue.some((s) => s.title === '稻香'), '曲风电台 1.4.0：无关高播歌单被拒绝后仍用频道主题池正常开播');
+      badPlPlugin.teardown();
+
+      // 全 44 频道逐一开播：默认模拟曲库下每个频道都能满 120 首
+      const allCtx = makeCtx();
+      const allPlugin = loadPlugin(code, allCtx.ctx);
+      await allPlugin.setup(allCtx.ctx);
+      const allPanel = allCtx.getPanel();
+      const allItems = allPanel.render().sections.flatMap((sec) => sec.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items || []);
+      let filledChannels = 0;
+      for (const item of allItems) {
+        const gid = String(item.id || '').replace(/^genre-/, '');
+        const before = allCtx.played.length;
+        await allPanel.onAction('playGenre', { id: gid });
+        const last = allCtx.played[allCtx.played.length - 1];
+        if (allCtx.played.length > before && last && last.length === 120) filledChannels += 1;
+      }
+      assert.strictEqual(allItems.length, 44, '曲风电台 1.4.0：全量开播测试覆盖 44 个频道');
+      assert.strictEqual(filledChannels, 44, '曲风电台 1.4.0：44 个频道在严格分类规则下均满 120 首');
+      allPlugin.teardown();
+
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道实测满 120 首 · 分类严格校验 · 当前队列已清除 · 模式切换/热更新/睡眠定时/取色适配/换一批双份可达`);
     }
 
     if (manifest.id === 'melune-multi-import') {
