@@ -331,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.4.0', '曲风电台：版本号 1.4.0');
+      assert.strictEqual(manifest.version, '1.5.0', '曲风电台：版本号 1.5.0');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -567,11 +567,21 @@ async function main() {
       assert.ok(code.includes('playlistAliasScore') && code.includes('playlistRejectedForGenre') && code.includes('artistFitAll') && code.includes('fitArtists') && code.includes('isWrongForGenre'), '曲风电台 1.4.0：歌单别名校验 / 综合歌手主题词校验 / 频道错类过滤逻辑在位');
       assert.ok(!code.includes('playlistRelevantToQuery'), '曲风电台 1.4.0：旧的宽松歌单相关性判断已移除');
       const curItems = qView0.sections.flatMap((sec) => sec.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items || []);
-      assert.strictEqual(curItems.length, 44, '曲风电台 1.4.0：仍保持 44 个频道');
-      assert.ok(curItems.some((i) => i.id === 'genre-mandopop' && i.title === '华语流行'), '曲风电台 1.4.0：新增华语流行频道');
-      assert.ok(!curItems.some((i) => i.id === 'genre-slow08'), '曲风电台 1.4.0：移除不改变播放速度的沉浸 0.8x');
-      assert.ok(curItems.some((i) => i.id === 'genre-douyin' && i.title === '抖音热歌'), '曲风电台 1.4.0：抖音漫游更名为抖音热歌');
-      assert.ok(curItems.some((i) => i.id === 'genre-oldies' && i.title === '怀旧经典'), '曲风电台 1.4.0：怀旧老歌更名为怀旧经典');
+      assert.strictEqual(curItems.length, 44, '曲风电台 1.5.0：仍保持 44 个频道');
+      assert.ok(!curItems.some((i) => i.id === 'genre-mandopop'), '曲风电台 1.5.0：移除汽水音乐没有的华语流行，腾出唯一分类名额');
+      assert.ok(!curItems.some((i) => i.id === 'genre-slow08'), '曲风电台 1.5.0：不含非曲风项沉浸 0.8x');
+      assert.ok(curItems.some((i) => i.id === 'genre-library' && i.title === '图书馆'), '曲风电台 1.5.0：图书馆独立成频道');
+      assert.ok(curItems.some((i) => i.id === 'genre-focus' && i.title === '专注模式'), '曲风电台 1.5.0：拆出独立的专注模式频道');
+      assert.ok(curItems.some((i) => i.id === 'genre-fitness' && i.title === '动感健身'), '曲风电台 1.5.0：运动健身对齐为动感健身');
+      assert.ok(curItems.some((i) => i.id === 'genre-night' && i.title === '夜晚'), '曲风电台 1.5.0：晚安夜听对齐为夜晚');
+      assert.ok(curItems.some((i) => i.id === 'genre-douyin' && i.title === '抖音漫游'), '曲风电台 1.5.0：抖音热歌对齐为抖音漫游');
+      assert.ok(curItems.some((i) => i.id === 'genre-oldies' && i.title === '怀旧老歌'), '曲风电台 1.5.0：怀旧经典对齐为怀旧老歌');
+      assert.ok(curItems.some((i) => i.id === 'genre-ktv' && i.title === 'KTV必点'), '曲风电台 1.5.0：KTV 必点对齐为 KTV必点');
+      assert.ok(curItems.some((i) => i.id === 'genre-dj' && i.title === 'DJ模式'), '曲风电台 1.5.0：DJ 模式对齐为 DJ模式');
+      const expectedTitles = ['动感健身','Chill 放松','快乐时光','通勤必听','驾车','起床','深夜 EMO','DJ模式','助眠模式','抖音漫游','洗澡','电音','好运','图书馆','粤语','失恋必听','躺平','欧美','打扫','国风','打游戏','专注模式','说唱','夜晚','治愈','轻音乐','小酒馆','KTV必点','浪漫情歌','摇滚','R&B','佛系时间','怀旧老歌','民谣','甜美女声','K-pop','日语','旅行','摸鱼','儿歌','雨天','海边','乡村','古典'];
+      assert.deepStrictEqual(curItems.map((i) => i.title).slice().sort(), expectedTitles.slice().sort(), '曲风电台 1.5.0：44 个频道标题与汽水音乐听歌模式逐项一致');
+      assert.ok(code.includes('CALM_GENRE_IDS') && /CALM_GENRE_IDS = new Set\(\[[^\]]*'focus'/.test(code), '曲风电台 1.5.0：专注模式纳入安静曲库保护');
+      assert.ok(code.includes('"focus": "<circle cx=\\"12\\" cy=\\"12\\" r=\\"10\\"'), '曲风电台 1.5.0：专注模式拥有独立线性图标');
 
       // v1.4.0 行为级验证：综合歌手的普通流行歌不得混入国风 / 深夜 EMO；主题词命中的作品正常收录
       const strict = makeCtx();
