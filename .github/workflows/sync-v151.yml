@@ -1,0 +1,25 @@
+name: sync-v151
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v151.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and sync v1.5.1 bundle
+        run: |
+          set -e
+          curl -L --fail -o /tmp/bundle.zip 'https://aka.doubaocdn.com/s/8l1izSEQTN'
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q -o /tmp/bundle.zip -d /tmp/x
+          cp -a '/tmp/x/弥音插件整合包-2026-12-27/.' mielune-thirdparty-plugins/
+          cp /tmp/bundle.zip bundle.zip
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m '曲风电台 v1.5.1：修复部分分类只剩 1 首歌，恢复粤语歌手池与关键词补池' || echo 'no changes'
+          git push
