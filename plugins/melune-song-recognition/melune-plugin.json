@@ -1,0 +1,27 @@
+{
+  "protocol": "melune-ext/v1",
+  "id": "melune-song-recognition",
+  "name": "听歌识曲-PC",
+  "version": "1.2.7",
+  "author": "忘忧（识曲状态机改编自 xhd2005/melune-plugins，MIT）",
+  "license": "MIT",
+  "category": "audio",
+  "icon": "wave-sine",
+  "featured": true,
+  "platforms": [
+    "desktop"
+  ],
+  "presentation": "page",
+  "entrySurface": "library",
+  "tagline": "三路采集 · 整屏回环优先 · 手动纠错 · 历史导出/收藏 · 采集诊断",
+  "description": "面向电脑端的听歌识曲插件：优先复用宿主原生采集桥接；桥接未注册时自动退回 Web 直采，按所选来源逐级尝试整屏音频共享（getDisplayMedia，displaySurface 整屏优先并纳入系统音频回环）、立体声混音回环输入与麦克风（getUserMedia + AudioContext，下采样 8kHz 单声道 16bit PCM），统一提交酷狗声纹匹配，命中歌曲可一键播放或收藏，结果与最近 30 条历史写入本机存储。仅适配桌面端；附实时电平与静音诊断，所有采集通道都不可用时面板给出明确降级提示，不伪造采集结果。v1.2.7：识别结果或低置信度结果可点「纠错」，在搜索候选中选择正确歌曲替换结果并写入历史；历史记录增强，显示识别时间、采集通道、置信度与是否已收藏，支持整批导出、单条复制、单条删除与收藏切换；采集状态诊断明确显示当前使用宿主桥接 / 屏幕音频回环 / 立体声混音回环 / 麦克风、采集设备、权限状态与最近事件，权限被拒、设备被占用、音频流中断时给出可执行的修复提示。",
+  "entry": "index.js",
+  "sha256": "d0d8ad4043127dd5708045eb33e721cc6560a6b87c12f8eb505b9fb18f4c7af6",
+  "minAppVersion": "2.7.2-beta.4",
+  "permissions": [
+    "storage",
+    "kugou.api",
+    "ui.panel",
+    "player.control"
+  ]
+}
