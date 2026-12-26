@@ -1,5 +1,13 @@
-// melune-genre-radio v1.5.0 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.5.1 — 曲风电台 (melune-ext/v1)
 // 44 个汽水音乐同款听歌模式；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
+//
+// v1.5.1：查漏补缺 —— 修复部分分类只有 1 首歌
+//   - 根因 1：全局 BAD_TITLE_RE 把「纯音乐 / 钢琴版 / 吉他版 / 八音盒 / 乐器版」一律当低质拦截，
+//     导致助眠 / 图书馆 / 专注 / 轻音乐等器乐频道几乎搜不到歌；现改为仅非器乐频道拦截；
+//   - 根因 2：粤语频道原 curatedOnly 无歌手兜底，歌单命中少时只剩 1 首；现恢复粤语歌手池，
+//     粤语专区歌手直接纳入，陈奕迅 / 王菲 / 张学友等双语歌手只在歌名命中粤语经典曲目时收录；
+//   - 新增关键词兜底补池：热门歌单 + 严格歌手池仍不足 120 首时，用频道关键词 / 主题词结果补齐，
+//     只做质量与错类过滤，不再要求歌名必须含关键词；面板选曲来源显示「分类补齐」。
 //
 // v1.5.0：按汽水音乐「听歌模式」44 个音乐分类 1:1 对齐
 //   - 频道名统一为汽水音乐同款：动感健身 / Chill 放松 / 快乐时光 / 通勤必听 / 驾车 / 起床 /
@@ -133,7 +141,7 @@ const GENRES = [
   {"id": "douyin", "label": "抖音漫游", "group": "style", "kw": ["抖音", "热歌", "爆款"], "aliases": ["抖音", "抖音漫游", "抖音热歌", "热歌", "爆款", "网络热歌"], "artists": ["邓紫棋", "周杰伦", "林俊杰", "薛之谦", "队长", "颜人中", "程响", "王靖雯", "海来阿木", "房东的猫", "告五人", "张远", "陆虎", "苏醒", "王栎鑫", "毛不易", "周深", "单依纯", "希林娜依高", "王心凌", "张韶涵", "徐良", "汪苏泷", "许嵩", "蓝心羽", "阿YueYue", "叶炫清", "买辣椒也用券", "任然", "庄心妍", "半吨兄弟", "刘宇宁"], "terms": ["抖音", "热歌", "热播"]},
   {"id": "dj", "label": "DJ模式", "group": "style", "kw": ["DJ", "舞曲", "劲爆"], "aliases": ["dj", "dj模式", "舞曲", "劲爆", "夜店", "蹦迪"], "artists": ["凤凰传奇", "大张伟", "蔡依林", "王心凌", "张韶涵", "邓紫棋", "潘玮柏", "周杰伦", "林俊杰", "五月天", "八三夭", "告五人", "汪苏泷", "许嵩", "徐良", "队长", "颜人中", "Alan Walker", "Avicii", "Marshmello", "The Chainsmokers", "David Guetta", "Calvin Harris", "Tiësto", "Martin Garrix", "Zedd", "Kygo", "DJ Snake", "Robin Schulz", "Imanbek"], "terms": ["DJ", "舞曲", "劲爆"], "allowRemix": true},
   {"id": "edm", "label": "电音", "group": "style", "kw": ["电音", "EDM", "电子"], "aliases": ["电音", "edm", "电子音乐", "电子舞曲"], "artists": ["Alan Walker", "Avicii", "Marshmello", "The Chainsmokers", "David Guetta", "Calvin Harris", "Tiësto", "Martin Garrix", "Zedd", "Kygo", "DJ Snake", "Robin Schulz", "Imanbek", "Illenium", "Gryffin", "ODESZA", "Flume", "Madeon", "Porter Robinson", "San Holo", "Seven Lions", "Armin van Buuren", "Hardwell", "Afrojack", "Steve Aoki", "Lost Frequencies", "徐梦圆"], "terms": ["电音", "EDM", "电子音乐"], "allowRemix": true},
-  {"id": "cantonese", "label": "粤语", "group": "style", "kw": ["粤语", "港乐", "粤语经典"], "aliases": ["粤语", "港乐", "香港"], "artists": [], "curatedOnly": true, "terms": ["粤语", "港乐"]},
+  {"id": "cantonese", "label": "粤语", "group": "style", "kw": ["粤语", "港乐", "粤语经典"], "aliases": ["粤语", "港乐", "香港"], "artists": ["Beyond", "谭咏麟", "张国荣", "梅艳芳", "李克勤", "杨千嬅", "容祖儿", "古巨基", "陈慧琳", "郑秀文", "谢安琪", "卫兰", "薛凯琪", "陈小春", "陈百强", "草蜢", "达明一派", "许冠杰", "罗文", "甄妮", "徐小凤", "林子祥", "叶倩文", "关淑怡", "张敬轩", "Twins", "温拿乐队", "钟镇涛", "太极乐队", "陈奕迅", "王菲", "张学友"], "terms": ["粤语", "港乐"], "fitArtists": ["陈奕迅", "王菲", "张学友"], "fit": ["喜帖街", "富士山下", "浮夸", "红日", "海阔天空", "光辉岁月", "真的爱你", "喜欢你", "月半小夜曲", "千千阙歌", "沉默是金", "当年情", "风继续吹", "monica", "偏偏喜欢你", "一生何求", "爱在深秋", "讲不出再见", "朋友", "上海滩", "万水千山总是情", "容易受伤的女人", "给自己的情书", "可惜我是水瓶座", "处处吻", "少女的祈祷", "小城大事", "下一站天后", "k歌之王", "明年今日", "shall we talk", "陀飞轮", "葡萄成熟时", "最佳损友", "一丝不挂", "倾城", "春秋", "你瞒我瞒", "护花使者", "旧欢如梦", "一生中最爱", "爱是永恒", "遥远的她", "这么近那么远", "左右手", "怪你过分美丽", "追", "倩女幽魂", "男儿当自强", "狮子山下", "沧海一声笑", "铁血丹心", "世间始终你好", "分分钟需要你", "数字人生", "财神到", "漫步人生路", "冷雨夜", "情人", "大地", "长城", "谁伴我闯荡", "无悔这一生", "岁月无声", "amani", "灰色轨迹", "再见理想", "午夜怨曲", "旧日的足迹", "遥望"]},
   {"id": "western", "label": "欧美", "group": "style", "kw": ["欧美", "英文歌", "英文流行"], "aliases": ["欧美", "英文歌", "英文流行", "欧美流行"], "artists": ["Taylor Swift", "Ed Sheeran", "Adele", "Bruno Mars", "Justin Bieber", "Coldplay", "Maroon 5", "Billie Eilish", "The Weeknd", "Ariana Grande", "Selena Gomez", "Rihanna", "Lady Gaga", "Katy Perry", "One Direction", "Charlie Puth", "Shawn Mendes", "Dua Lipa", "Post Malone", "Olivia Rodrigo", "Harry Styles", "Sam Smith", "Miley Cyrus", "Demi Lovato", "Imagine Dragons", "OneRepublic", "Avril Lavigne", "Beyoncé"], "terms": ["英文歌", "英文流行", "欧美"]},
   {"id": "guofeng", "label": "国风", "group": "style", "kw": ["国风", "古风", "中国风"], "aliases": ["国风", "古风", "中国风", "东方", "戏腔"], "artists": ["周杰伦", "许嵩", "音阙诗听", "等什么君", "邓寓君", "李玉刚", "银临", "河图", "刘珂矣", "小曲儿", "排骨教主", "玄觞", "萧忆情", "叶洛洛", "半阳", "董贞", "花粥", "陈粒", "凤凰传奇", "周深", "张靓颖", "谭维维", "萨顶顶", "霍尊"], "fitArtists": ["周杰伦", "许嵩", "花粥", "陈粒", "凤凰传奇", "周深", "张靓颖", "谭维维", "萨顶顶", "霍尊"], "fit": ["青花瓷", "东风破", "发如雪", "菊花台", "兰亭序", "千里之外", "红尘客栈", "烟花易冷", "霍元甲", "本草纲目", "双截棍", "龙拳", "古风", "国风", "中国风", "戏腔", "琵琶", "古筝", "水墨", "长安", "故人", "江湖", "侠", "仙", "江南", "烟雨", "桃花", "红颜", "昭愿", "芒种", "赤伶", "吹梦", "探窗", "牵丝戏", "盗将行", "出山"], "terms": ["国风", "古风", "中国风", "戏腔", "江湖"]},
   {"id": "rap", "label": "说唱", "group": "style", "kw": ["说唱", "Rap", "嘻哈"], "aliases": ["说唱", "嘻哈", "rap", "hiphop", "hip hop"], "artists": ["GAI周延", "宝石Gem", "艾热", "那吾克热", "满舒克", "Tizzy T", "法老", "杨和苏", "早安", "功夫胖", "派克特", "艾福杰尼", "黄旭", "热狗", "顽童MJ116", "蛋堡", "王以太", "刘聪", "马思唯", "KnowKnow", "Higher Brothers", "谢帝", "弹壳", "姜云升", "沙一汀", "Capper", "艾志恒Asen", "揽佬", "Eminem", "Dr. Dre", "Snoop Dogg", "2Pac", "The Notorious B.I.G.", "Jay-Z", "Kendrick Lamar", "Drake", "J. Cole", "Travis Scott", "Lil Nas X", "Nicki Minaj"], "terms": ["说唱", "嘻哈", "Rap"]},
@@ -1111,7 +1119,10 @@ module.exports = defineMelunePlugin({
         .trim();
     }
 
-    const BAD_TITLE_RE = /(伴奏|消音|卡拉ok|铃声|片段|试听版|抢先听|抢先版|电台版|播客|有声书|有声剧|广播剧|串烧|连播|翻唱|山寨|盗版|demo|剪辑版|女声版|男声版|女生版|男生版|烟嗓版|撕心裂肺|车载|慢摇|教学|讲解|鉴赏|音乐课|现场版|演唱会|live版|清唱|钢琴版|吉他版|纯音乐|八音盒|乐器版|合唱版|戏腔版|抖音版|治愈版|热播版)/i;
+    const BAD_TITLE_RE = /(伴奏|消音|卡拉ok|铃声|片段|试听版|抢先听|抢先版|电台版|播客|有声书|有声剧|广播剧|串烧|连播|翻唱|山寨|盗版|demo|剪辑版|女声版|男声版|女生版|男生版|烟嗓版|撕心裂肺|车载|慢摇|教学|讲解|鉴赏|音乐课|现场版|演唱会|live版|清唱|合唱版|戏腔版|抖音版|治愈版|热播版)/i;
+    // v1.5.1：纯音乐 / 钢琴版 / 吉他版 / 八音盒 / 乐器版只在非器乐频道拦截，器乐 / 助眠 / 专注 / 古典等频道正常保留
+    const INSTRUMENTAL_GENRE_IDS = new Set(['sleep', 'library', 'focus', 'buddha', 'lightmusic', 'classical']);
+    const INSTRUMENTAL_OK_RE = /(纯音乐|钢琴版|吉他版|八音盒|乐器版)/i;
     const REMIX_RE = /(dj版|dj remix|remix|舞曲版|夜店版|电音版)/i;
 
     // v1.4.0 严格匹配：歌手查询只认歌手字段；主题词只认歌名，专辑只是合集名不再作为放行依据
@@ -1146,6 +1157,7 @@ module.exports = defineMelunePlugin({
       const text = `${song.title || ''} ${song.album || ''}`.toLowerCase();
       if (song.isGray) return true;
       if (BAD_TITLE_RE.test(text)) return true;
+      if (!INSTRUMENTAL_GENRE_IDS.has(genre.id) && INSTRUMENTAL_OK_RE.test(text)) return true;
       if (!genre.allowRemix && REMIX_RE.test(text)) return true;
       if (isWrongForGenre(song, genre)) return true;
       const dur = Number(song.duration || 0);
@@ -1290,6 +1302,55 @@ module.exports = defineMelunePlugin({
       }
 
       // v1.4.0：所有入池曲目都已经过频道规则校验，不再把「未命中主题词」的同歌手歌曲拼进来凑数
+      const freshEntries = interleaveBuckets(entries.filter((e) => e.fresh));
+      const recycledEntries = interleaveBuckets(entries.filter((e) => !e.fresh));
+      return freshEntries.concat(recycledEntries).slice(0, POOL_TARGET).map((e) => e.song);
+    }
+
+    // v1.5.1：分类兜底补池 —— 热门歌单命中太少、或严格歌手池凑不满 120 首时，
+    // 直接用频道关键词 / 主题词 / 公开歌单检索词拉取结果补齐；只做质量 + 错类过滤，不再要求歌名必须包含关键词。
+    async function buildKeywordFallbackPool(genre, round, mode) {
+      const safeMode = mode === 'familiar' || mode === 'fresh' ? mode : 'default';
+      const roundNo = Math.max(1, Number(round) || 1);
+      const queries = [];
+      const seenQ = new Set();
+      const addQ = (x) => {
+        const q = String(x || '').trim();
+        if (!q || seenQ.has(q)) return;
+        seenQ.add(q);
+        queries.push(q);
+      };
+      (Array.isArray(genre.kw) ? genre.kw : []).forEach(addQ);
+      (Array.isArray(genre.terms) ? genre.terms : []).forEach(addQ);
+      (NET_QUERIES[genre.id] || []).forEach(addQ);
+      if (!queries.length) return [];
+      const rotated = rotate(queries, (roundNo - 1) % queries.length);
+      const pageOrder = modePageOrder(safeMode).slice(0, 2);
+      const seenH = new Set();
+      const seenT = new Set();
+      const entries = [];
+      let searched = 0;
+      for (let pi = 0; pi < pageOrder.length && entries.length < POOL_TARGET; pi += 1) {
+        const page = pageOrder[pi];
+        for (let i = 0; i < rotated.length && entries.length < POOL_TARGET; i += CONCURRENCY) {
+          const batch = rotated.slice(i, i + CONCURRENCY);
+          searched += batch.length;
+          const results = await runLimited(batch.map((q) => () => searchPage(q, page)), CONCURRENCY);
+          if (!isAlive()) return [];
+          results.forEach((list) => (list || []).forEach((song) => {
+            if (entries.length >= POOL_TARGET || !song || isBadQualitySong(song, genre)) return;
+            const h = String(song.hash || song.id || '');
+            const t = pushedTextKey(song);
+            if (h && seenH.has(h)) return;
+            if (t !== '|' && seenT.has(t)) return;
+            if (h) seenH.add(h);
+            if (t !== '|') seenT.add(t);
+            const isNew = !(h && recentHashes.has(h)) && !recentTexts.has(t);
+            entries.push({ song, fresh: isNew });
+          }));
+          if (searched >= MAX_SEARCH_REQUESTS) break;
+        }
+      }
       const freshEntries = interleaveBuckets(entries.filter((e) => e.fresh));
       const recycledEntries = interleaveBuckets(entries.filter((e) => !e.fresh));
       return freshEntries.concat(recycledEntries).slice(0, POOL_TARGET).map((e) => e.song);
@@ -1640,6 +1701,21 @@ module.exports = defineMelunePlugin({
         if (!isAlive()) return [];
         fallback.forEach(pushSong);
       }
+      let usedKeywordFallback = false;
+      if (merged.length < POOL_TARGET) {
+        let extra = [];
+        try {
+          extra = await buildKeywordFallbackPool(genre, roundNo, safeMode);
+        } catch (err) {
+          ctx.log('warn', `分类兜底补池失败：${(err && err.message) || err}`);
+        }
+        if (!isAlive()) return [];
+        if (extra.length) usedKeywordFallback = true;
+        extra.forEach(pushSong);
+      }
+      if (merged.length < POOL_TARGET) {
+        ctx.log('warn', `曲风补池不足：${genre.id} 仅 ${merged.length}/${POOL_TARGET} 首`);
+      }
       if (!merged.length) return [];
       const fresh = [];
       const old = [];
@@ -1648,7 +1724,7 @@ module.exports = defineMelunePlugin({
         else fresh.push(s);
       });
       const picked = fresh.concat(old).slice(0, POOL_TARGET);
-      const source = curatedSongs.length >= 40 ? '热门歌单' : '精选歌手';
+      const source = curatedSongs.length >= 40 ? '热门歌单' : usedKeywordFallback ? '分类补齐' : '精选歌手';
       poolSourceByGenre.set(genre.id, source);
       pools.set(cacheKey, { at: Date.now(), items: picked, source });
       return picked;

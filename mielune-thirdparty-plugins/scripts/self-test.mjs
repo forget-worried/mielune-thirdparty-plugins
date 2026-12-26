@@ -331,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.0', '曲风电台：版本号 1.5.0');
+      assert.strictEqual(manifest.version, '1.5.1', '曲风电台：版本号 1.5.1');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -643,6 +643,63 @@ async function main() {
       const badPlQueue = badPl.played[badPl.played.length - 1] || [];
       assert.ok(badPlQueue.length === 120 && !badPlQueue.some((s) => s.title === '稻香'), '曲风电台 1.4.0：无关高播歌单被拒绝后仍用频道主题池正常开播');
       badPlPlugin.teardown();
+
+      // v1.5.1 回归：热门歌单只命中 1 首时，器乐频道 / 粤语频道不得只剩 1 首
+      const onePl = makeCtx();
+      onePl.ctx.network = {
+        getJson: async (url) => {
+          if (url.includes('/api/search/get/web')) {
+            const q = decodeURIComponent((url.match(/[?&]s=([^&]+)/) || [])[1] || '');
+            return { result: { playlists: [{ id: 8801, name: `${q}精选歌单`, description: '', playCount: 88888, trackCount: 60 }] } };
+          }
+          if (url.includes('/api/v6/playlist/detail')) return { playlist: { trackIds: [{ id: 1 }, { id: 2 }] } };
+          if (url.includes('/api/song/detail')) return { songs: [{ id: 8801, name: '唯一歌单曲', artists: [{ name: '唯一歌手' }] }] };
+          return {};
+        },
+      };
+      onePl.ctx.kugou.searchSongs = async (q, page = 1) => {
+        const pg = Number(page) || 1;
+        const songs = [];
+        if (q === '唯一歌单曲 唯一歌手') {
+          songs.push({ id: 'only-one', hash: 'only-one', title: '唯一歌单曲', artist: '唯一歌手', album: '歌单', duration: 210, coverUrl: '' });
+          return { songs };
+        }
+        const make = (title, artist = q) => {
+          for (let i = 0; i < 30; i += 1) songs.push({ id: `${q}-${pg}-${i}`, hash: `${q}-${pg}-${i}`, title: `${title}${pg}-${i}`, artist, album: '测试', duration: 220, coverUrl: '' });
+        };
+        if (q === 'Beyond') { make('海阔天空', 'Beyond'); return { songs }; }
+        if (q === '陈奕迅') {
+          make('富士山下', '陈奕迅');
+          songs.push({ id: 'eason-mandarin', hash: 'eason-mandarin', title: '十年', artist: '陈奕迅', album: '测试', duration: 210, coverUrl: '' });
+          return { songs };
+        }
+        const isInstrumental = ['纯音乐', '轻音乐', '钢琴曲', '背景音乐', '安静纯音乐', '纯音乐 安静', '轻音乐 钢琴', '安静 钢琴', '学习 纯音乐', '阅读 纯音乐'].some((k) => q.includes(k)) || ['图书馆', '阅读', '自习', '学习', '专注', '工作', '心流', '办公', '沉浸', '效率'].some((k) => q.includes(k));
+        if (isInstrumental) { make('纯音乐 安静钢琴'); return { songs }; }
+        if (['粤语', '港乐'].some((k) => q.includes(k))) { make(`${q} 经典粤语曲目`); return { songs }; }
+        return { songs };
+      };
+      const onePlPlugin = loadPlugin(code, onePl.ctx);
+      await onePlPlugin.setup(onePl.ctx);
+      const onePlPanel = onePl.getPanel();
+      await onePlPanel.onAction('playGenre', { id: 'lightmusic' });
+      const lightQueue = onePl.played[onePl.played.length - 1] || [];
+      assert.strictEqual(lightQueue.length, 120, '曲风电台 1.5.1：歌单只命中 1 首时，轻音乐通过歌手 / 关键词补池仍满 120 首');
+      assert.ok(lightQueue.some((s) => String(s.title || '').includes('纯音乐')), '曲风电台 1.5.1：轻音乐频道不再误杀标题含「纯音乐」的曲目');
+      await onePlPanel.onAction('playGenre', { id: 'library' });
+      const libQueue = onePl.played[onePl.played.length - 1] || [];
+      assert.strictEqual(libQueue.length, 120, '曲风电台 1.5.1：图书馆频道补池满 120 首');
+      await onePlPanel.onAction('playGenre', { id: 'focus' });
+      const focusQueue = onePl.played[onePl.played.length - 1] || [];
+      assert.strictEqual(focusQueue.length, 120, '曲风电台 1.5.1：专注模式补池满 120 首');
+      await onePlPanel.onAction('playGenre', { id: 'cantonese' });
+      const cantoQueue = onePl.played[onePl.played.length - 1] || [];
+      assert.strictEqual(cantoQueue.length, 120, '曲风电台 1.5.1：粤语频道歌单命中少时通过歌手池补满 120 首');
+      assert.ok(cantoQueue.some((s) => s.artist === 'Beyond'), '曲风电台 1.5.1：粤语专区歌手 Beyond 作品进入粤语兜底池');
+      assert.ok(cantoQueue.some((s) => String(s.title || '').includes('富士山下')), '曲风电台 1.5.1：双语歌手陈奕迅的粤语经典《富士山下》可收录');
+      assert.ok(!cantoQueue.some((s) => String(s.title || '').includes('十年')), '曲风电台 1.5.1：双语歌手陈奕迅的国语歌《十年》不混入粤语频道');
+      assert.ok(code.includes('buildKeywordFallbackPool') && code.includes('INSTRUMENTAL_GENRE_IDS') && code.includes('INSTRUMENTAL_OK_RE'), '曲风电台 1.5.1：器乐标题放行 / 关键词兜底补池逻辑在位');
+      const oneKv = onePlPanel.render().sections.flatMap((sec) => sec.blocks).find((b) => b.type === 'kv-grid');
+      onePlPlugin.teardown();
 
       // 全 44 频道逐一开播：默认模拟曲库下每个频道都能满 120 首
       const allCtx = makeCtx();
