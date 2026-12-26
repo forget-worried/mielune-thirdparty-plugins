@@ -1,0 +1,33 @@
+name: sync-v156
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-v156.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          curl -fL "https://aka.doubaocdn.com/s/0FSn34tzsE" -o /tmp/bundle.zip
+      - name: Apply to canonical nested directory
+        run: |
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q /tmp/bundle.zip -d /tmp/pkg
+          SRC=$(find /tmp/pkg -maxdepth 1 -mindepth 1 -type d | head -1)
+          echo "SRC=$SRC"
+          rsync -a "$SRC"/ mielune-thirdparty-plugins/
+          cp /tmp/bundle.zip ./bundle.zip
+          git checkout 5ff644c -- README.md
+          git rm -r --ignore-unmatch .gitattributes assets melune-registry.json plugins scripts source-config.json "插件详细介绍.md" "更新日志.md"
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Sync v1.5.4 / v1.2.4 to canonical directory" || echo "no changes"
+          git push
