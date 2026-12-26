@@ -48,6 +48,7 @@ module.exports = defineMelunePlugin({
     const BACKUPS_KEY = 'updater.backups.v1';
     const IGNORED_KEY = 'updater.ignored.v1';
     const FAILURE_KEY = 'updater.last-failure.v1';
+    const UPDATED_KEY = 'updater.updatedAt.v1';
     const HISTORY_MAX = 80;
     const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
@@ -391,6 +392,7 @@ module.exports = defineMelunePlugin({
     let backups = {};          // 插件 ID → 更新前旧版备份
     let ignoredVersions = {};  // 插件 ID → 已忽略的版本 / 哈希
     let lastUpdateFailure = null; // 最近一次更新失败信息（用于失败保护和重试）
+    let lastUpdatedMap = {};      // 插件 ID → { at, name } 最近一次更新 / 安装 / 恢复时间
     let historySeq = 0;
 
     // ---------- 通用小工具 ----------
@@ -913,6 +915,49 @@ module.exports = defineMelunePlugin({
         await ctx.storage.set(IGNORED_KEY, ignoredVersions);
       } catch (err) { /* ignore */ }
     }
+    async function persistLastUpdated() {
+      try {
+        await ctx.storage.set(UPDATED_KEY, lastUpdatedMap);
+      } catch (err) { /* ignore */ }
+    }
+    function ownUpdateStamp(id) {
+      const rec = lastUpdatedMap[String(id || '').trim()];
+      if (!rec) return 0;
+      if (typeof rec === 'number') return Number(rec) || 0;
+      return Number(rec && rec.at) || 0;
+    }
+    function pluginUpdateStamp(p) {
+      return Math.max(ownUpdateStamp(p && p.id), Number(p && p.updatedAt) || 0);
+    }
+    function markPluginUpdated(id, name) {
+      const key = String(id || '').trim();
+      if (!key) return;
+      lastUpdatedMap[key] = { at: Date.now(), name: String(name || '') };
+      const ids = Object.keys(lastUpdatedMap).sort((a, b) => ownUpdateStamp(b) - ownUpdateStamp(a));
+      ids.slice(80).forEach((k) => { delete lastUpdatedMap[k]; });
+      void persistLastUpdated();
+    }
+    function fmtUpdatedLabel(ts) {
+      const n = Number(ts) || 0;
+      if (n <= 0) return '';
+      const diff = Date.now() - n;
+      if (diff >= 0 && diff < 120000) return '刚刚更新';
+      if (diff >= 0 && diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} 分钟前更新`;
+      try {
+        const d = new Date(n);
+        const pad = (x) => String(x).padStart(2, '0');
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} 更新`;
+      } catch (err) {
+        return '';
+      }
+    }
+    function sortInstalledByRecent(list) {
+      return list.slice().sort((a, b) => {
+        const d = pluginUpdateStamp(b) - pluginUpdateStamp(a);
+        if (d) return d;
+        return String(a.name || a.id).localeCompare(String(b.name || b.id));
+      });
+    }
     async function persistFailure() {
       try {
         if (lastUpdateFailure) await ctx.storage.set(FAILURE_KEY, lastUpdateFailure);
@@ -1162,6 +1207,7 @@ module.exports = defineMelunePlugin({
           const res = await bridge.updateAll();
           updated = Number(res && res.updated) || 0;
           failed = Number(res && res.failed) || 0;
+          if (updated > 0) updatable.slice(0, updated).forEach((it) => markPluginUpdated(it.local.id, it.local.name || it.manifest.name));
           recordHistory({
             action: 'silent',
             name: '批量静默更新',
@@ -1187,6 +1233,7 @@ module.exports = defineMelunePlugin({
             const r = await installThroughHostStore(item);
             if (r.ok) {
               updated += 1;
+              markPluginUpdated(localId, name);
               recordHistory({
                 action: 'silent',
                 pluginId: localId,
@@ -1481,6 +1528,7 @@ module.exports = defineMelunePlugin({
         ctx.ui.toast(`更新失败：${name}（${why}），旧版仍保留`);
       };
       const succeed = async (via) => {
+        markPluginUpdated(localId, name);
         recordHistory({ action: 'update', pluginId: localId, name, fromVersion, toVersion, ok: true, message: '已更新并热重载', via: via || '' });
         ctx.ui.toast(`已更新：${name} v${toVersion}`);
       };
@@ -1583,6 +1631,7 @@ module.exports = defineMelunePlugin({
         via,
       });
       if (ok) {
+        markPluginUpdated(targetId, name);
         ctx.ui.toast(`已安装：${name} v${toVersion}`);
       } else {
         ctx.ui.toast(`安装失败：${name}（${reason || '未知原因'}）`);
@@ -1622,6 +1671,7 @@ module.exports = defineMelunePlugin({
           const res = await bridge.updateAll();
           updated = Number(res && res.updated) || 0;
           failed = Number(res && res.failed) || 0;
+          if (updated > 0) updatable.slice(0, updated).forEach((it) => markPluginUpdated(it.local.id, it.local.name || it.manifest.name));
           recordHistory({
             action: 'update',
             name: '批量更新',
@@ -1640,6 +1690,7 @@ module.exports = defineMelunePlugin({
             const r = await installThroughHostStore(item);
             if (r.ok) {
               updated += 1;
+              markPluginUpdated(item.local.id, name);
               recordHistory({
                 action: 'update',
                 pluginId: item.local.id,
@@ -1812,6 +1863,7 @@ module.exports = defineMelunePlugin({
         via: '宿主校验管线',
       });
       if (ok) {
+        markPluginUpdated(targetId, name);
         lastUpdateFailure = null;
         await persistFailure();
         ctx.ui.toast(`已恢复旧版：${name} v${backup.version}`);
@@ -2897,15 +2949,14 @@ module.exports = defineMelunePlugin({
       // 6) 已装插件（已是最新 + 更新日志合并为一个分组，减少下拉）
       //    本机全部已装插件统一列出：可更新 / 已是最新 / 无源记录，每条都能点「查看日志」打开该插件的更新日志详情页
       if (canList && installed.length > 0) {
-        const installedSorted = installed.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
+        const installedSorted = sortInstalledByRecent(installed);
+        const topRecentId = pluginUpdateStamp(installedSorted[0]) > 0 ? installedSorted[0].id : '';
         const installedBlocks = [];
-        if (chan.canUninstall) {
-          installedBlocks.push({
-            type: 'notice',
-            tone: 'info',
-            text: '点插件条目可查看更新日志；右侧「卸载」会立即移除本机插件（不清除插件隔离存储）。',
-          });
-        }
+        installedBlocks.push({
+          type: 'notice',
+          tone: 'info',
+          text: '已装插件按最近更新倒序排列，刚更新的插件排最前；点条目可查看更新日志，右侧「卸载」会立即移除本机插件（不清除插件隔离存储）。',
+        });
         installedBlocks.push({
               // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击进入更新日志，右侧按钮按通道能力显示「查看日志 / 卸载」
               type: 'track-list',
@@ -2913,7 +2964,13 @@ module.exports = defineMelunePlugin({
               items: installedSorted.map((p) => {
                 const entry = remoteMap[p.id];
                 const up = updatable.find((u) => u.local.id === p.id);
-                const subtitle = entry ? `v${p.version} → v${entry.manifest.version}` : `v${p.version} · 无源`;
+                const updateTs = pluginUpdateStamp(p);
+                const updatedLabel = updateTs > 0 ? fmtUpdatedLabel(updateTs) : '';
+                const subtitle = entry
+                  ? (up
+                    ? `v${p.version} → v${entry.manifest.version}`
+                    : `v${p.version}${updatedLabel ? ` · ${updatedLabel}` : ''}`)
+                  : `v${p.version} · 无源${updatedLabel ? ` · ${updatedLabel}` : ''}`;
                 const payload = { id: p.id };
                 const item = {
                   id: `log-${p.id}`,
@@ -2931,6 +2988,9 @@ module.exports = defineMelunePlugin({
                 if (up) {
                   item.badge = '可更新';
                   item.badgeTone = 'warning';
+                } else if (p.id === topRecentId) {
+                  item.badge = '最近更新';
+                  item.badgeTone = 'accent';
                 } else if (entry) {
                   item.badge = '已最新';
                   item.badgeTone = 'success';
@@ -3107,9 +3167,12 @@ module.exports = defineMelunePlugin({
     function getBadge() {
       try {
         const { updatable } = classify();
-        if (updatable.length > 0) return { text: `${updatable.length} 款可更新`, tone: 'warning' };
-      } catch (err) { /* ignore */ }
-      return null;
+        const n = updatable.length;
+        if (n > 0) return { text: `${n} 个更新`, tone: 'warning' };
+        return { text: '0 个更新', tone: 'success' };
+      } catch (err) {
+        return { text: '0 个更新', tone: 'muted' };
+      }
     }
 
     // ---------- 面板动作 ----------
@@ -3284,6 +3347,19 @@ module.exports = defineMelunePlugin({
           next[id] = { version: String(r.version), sha256: String(r.sha256 || '').toLowerCase(), at: Number(r.at) || 0, name: String(r.name || id) };
         }
         ignoredVersions = next;
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedUpdated = await ctx.storage.get(UPDATED_KEY, null);
+      if (savedUpdated && typeof savedUpdated === 'object' && !Array.isArray(savedUpdated)) {
+        const next = {};
+        for (const id of Object.keys(savedUpdated)) {
+          const r = savedUpdated[id];
+          const at = typeof r === 'number' ? r : Number(r && r.at) || 0;
+          if (!id || at <= 0) continue;
+          next[id] = { at, name: String((r && r.name) || '') };
+        }
+        lastUpdatedMap = next;
       }
     } catch (err) { /* ignore */ }
     try {

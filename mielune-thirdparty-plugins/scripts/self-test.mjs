@@ -271,14 +271,15 @@ async function main() {
       assert.ok(queries.some((q) => ['周杰伦', '许嵩', '音阙诗听'].includes(q)), '曲风电台 1.1.5：按频道精选歌手池轮换检索');
       // 选中频道写入本机存储，跨重启记住
       assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
-      // 选中态：底色整格铺满（22×22 实心块），取宿主强调色（自测环境回退 #5B8DEF），图标固定尺寸
+      // 选中态：在彩色 3D 图标上叠加主题色描边与播放圆点（自测环境强调色回退 #5B8DEF）
       const activeSvg = decodeURIComponent(activeItem.coverUrl);
-      assert.ok(activeItem.coverUrl.includes('5B8DEF'), '曲风电台：选中频道底色跟随强调色');
-      assert.ok(activeSvg.includes('width="22" height="22"'), '曲风电台：选中底色整格铺满图块（22×22）');
-      assert.ok(activeItem.coverUrl.includes('scale(0.74)'), '曲风电台：选中图标固定尺寸帧正常');
+      assert.ok(activeItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,'), '曲风电台 1.5.4：选中频道在彩色图标外叠加状态描边');
+      assert.ok(activeSvg.includes('<image href="data:image/png;base64,') && activeSvg.includes('width="24" height="24"'), '曲风电台 1.5.4：选中态保留 3D 彩色图标本体');
+      assert.ok(activeItem.coverUrl.includes('5B8DEF') && activeSvg.includes('stroke-width="1.6"'), '曲风电台 1.5.4：选中描边跟随宿主强调色');
+      assert.ok(activeSvg.includes('cx="19.4"') && activeSvg.includes('rx="6.2"'), '曲风电台 1.5.4：选中态带主题色播放圆点与圆角描边');
       assert.ok(!activeItem.coverUrl.includes('2E3A52') && !activeItem.coverUrl.includes('33415C'), '曲风电台：不再使用旧深色强调底');
-      // 未选中：中性描边透出宿主灰底，深色 / 浅色外观均可读
-      assert.ok(idleItem && idleItem.coverUrl.includes('C9CDD6'), '曲风电台：未选中频道中性描边，深色外观可读');
+      // 未选中：直接输出内嵌 3D 彩色 PNG，不再重绘单色线条
+      assert.ok(idleItem && idleItem.coverUrl.startsWith('data:image/png;base64,'), '曲风电台 1.5.4：未选中频道直接显示彩色 3D 图标');
       assert.ok(idleItem && !idleItem.coverUrl.includes('5B8DEF'), '曲风电台：未选中频道无强调色');
       assert.deepStrictEqual(orderOf(radioView), orderBefore, '曲风电台：选中后频道保持原顺序，不前置');
 
@@ -331,7 +332,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.3', '曲风电台：版本号 1.5.3');
+      assert.strictEqual(manifest.version, '1.5.4', '曲风电台：版本号 1.5.4');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -440,7 +441,8 @@ async function main() {
       const afterItems = afterView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
-      assert.ok(afterActive.coverUrl.includes('5B8DEF'), '曲风电台：上次频道保留记忆高亮');
+      const afterSvg = decodeURIComponent(afterActive.coverUrl);
+      assert.ok(afterActive.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && afterSvg.includes('stroke-opacity="0.58"') && afterSvg.includes('<image href="data:image/png;base64,'), '曲风电台 1.5.4：上次频道在 3D 彩色图标外叠加主题色记忆描边');
       assert.strictEqual(hostReload.store.has('session.v2'), false, '曲风电台 1.1.4：切到外部曲目后清理会话快照');
 
       // 已暂停状态恢复：宿主当前曲目为空时也必须按 session.v2 恢复暂停态、队列与当前曲目
@@ -476,7 +478,8 @@ async function main() {
       const savedItem = items2.find((i) => i.id === 'genre-guofeng');
       const idle2 = items2.find((i) => i.id === 'genre-chill');
       assert.ok(savedItem && savedItem.badge === '上次', '曲风电台：重启恢复上次选中频道');
-      assert.ok(savedItem.coverUrl.includes('5B8DEF'), '曲风电台：恢复频道保留强调色高亮');
+      const savedSvg = decodeURIComponent(savedItem.coverUrl);
+      assert.ok(savedItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && savedSvg.includes('stroke-opacity="0.58"') && savedSvg.includes('<image href="data:image/png;base64,'), '曲风电台 1.5.4：重启恢复上次频道保留主题色记忆描边');
       assert.ok(idle2 && idle2.badge === undefined, '曲风电台：其余频道保持未选中');
 
       // v1.2.0：热门主题歌单优先 → 歌名与歌手严格双匹配 → 纯精选池满 120，不掺入无关歌与歌单外曲目
@@ -581,7 +584,7 @@ async function main() {
       const expectedTitles = ['动感健身','Chill 放松','快乐时光','通勤必听','驾车','起床','深夜 EMO','DJ模式','助眠模式','抖音漫游','洗澡','电音','好运','图书馆','粤语','失恋必听','躺平','欧美','打扫','国风','打游戏','专注模式','说唱','夜晚','治愈','轻音乐','小酒馆','KTV必点','浪漫情歌','摇滚','R&B','佛系时间','怀旧老歌','民谣','甜美女声','K-pop','日语','旅行','摸鱼','儿歌','雨天','海边','乡村','古典'];
       assert.deepStrictEqual(curItems.map((i) => i.title).slice().sort(), expectedTitles.slice().sort(), '曲风电台 1.5.0：44 个频道标题与汽水音乐听歌模式逐项一致');
       assert.ok(code.includes('CALM_GENRE_IDS') && /CALM_GENRE_IDS = new Set\(\[[^\]]*'focus'/.test(code), '曲风电台 1.5.0：专注模式纳入安静曲库保护');
-      assert.ok(code.includes('"focus": "<circle cx=\\"12\\" cy=\\"12\\" r=\\"10\\"'), '曲风电台 1.5.0：专注模式拥有独立线性图标');
+      assert.ok(code.includes('"focus": "data:image/png;base64,'), '曲风电台 1.5.4：专注模式拥有独立 3D 彩色靶心图标');
 
       // v1.4.0 行为级验证：综合歌手的普通流行歌不得混入国风 / 深夜 EMO；主题词命中的作品正常收录
       const strict = makeCtx();
@@ -752,16 +755,22 @@ async function main() {
       const iconBlock = code.slice(code.indexOf('const ICONS = {'), code.indexOf('};', code.indexOf('const ICONS = {')));
       const iconEntries = [...iconBlock.matchAll(/"([a-z0-9]+)":\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => [m[1], JSON.parse('"' + m[2] + '"')]);
       const iconMap = new Map(iconEntries);
-      assert.strictEqual(new Set(iconEntries.map((e) => e[1])).size, iconEntries.length, '曲风电台 1.5.2：全部频道图标互不重复（消除摇滚/民谣、KTV/说唱、打扫/K-pop 重复）');
-      assert.ok(String(iconMap.get('seaside') || '').includes('M13 8c0-2.76'), '曲风电台 1.5.3：海边改用椰树图标');
-      assert.ok(String(iconMap.get('rock') || '').includes('m12.172 11.828'), '曲风电台 1.5.3：摇滚改用电吉他图标');
-      assert.ok(String(iconMap.get('japanese') || '').includes('m5 8 6 6'), '曲风电台 1.5.3：日语改用语言符号图标');
-      assert.ok(String(iconMap.get('cleaning') || '').includes('M13.5 10.5'), '曲风电台 1.5.3：打扫改用扫帚图标');
-      assert.ok(String(iconMap.get('gaming') || '').includes('M12 15V9'), '曲风电台 1.5.3：打游戏改用街机摇杆图标');
-      assert.ok(String(iconMap.get('chill') || '').includes('M19 9V6a2 2 0 0 0-2-2H7'), '曲风电台 1.5.3：Chill 放松改用单人沙发图标');
-      assert.ok(String(iconMap.get('lucky') || '').includes('M4.02 12a2.827'), '曲风电台 1.5.3：好运改用四叶草图标');
-      assert.ok(String(iconMap.get('romantic') || '').includes('M17 10h-1a4 4 0 1 1 4-4'), '曲风电台 1.5.3：浪漫情歌改用玫瑰图标');
-      assert.ok(String(iconMap.get('classical') || '').includes('M10 18v-7'), '曲风电台 1.5.3：古典改用古典建筑图标');
+      const genreBlock = code.slice(code.indexOf('const GENRES = ['), code.indexOf('\n];', code.indexOf('const GENRES = [')));
+      const genreIds = [...genreBlock.matchAll(/"id": "([a-z0-9]+)"/g)].map((m) => m[1]);
+      assert.strictEqual(genreIds.length, 44, '曲风电台 1.5.4：44 个频道完整');
+      assert.strictEqual(iconEntries.length, 44, '曲风电台 1.5.4：44 个分类图标全部为独立 3D 彩色图标');
+      assert.ok(genreIds.every((id) => iconMap.has(id)), '曲风电台 1.5.4：每个频道都有对应 3D 彩色图标');
+      assert.strictEqual(new Set(iconEntries.map((e) => e[1])).size, iconEntries.length, '曲风电台 1.5.4：44 个 3D 彩色图标互不重复');
+      const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      for (const [id, uri] of iconEntries) {
+        assert.ok(String(uri).startsWith('data:image/png;base64,'), `曲风电台 1.5.4：${id} 使用内嵌 PNG data-URI`);
+        const buf = Buffer.from(String(uri).slice('data:image/png;base64,'.length), 'base64');
+        assert.ok(buf.slice(0, 8).equals(PNG_SIG), `曲风电台 1.5.4：${id} PNG 文件头合法`);
+        assert.strictEqual(buf.readUInt32BE(16), 160, `曲风电台 1.5.4：${id} 图标宽 160`);
+        assert.strictEqual(buf.readUInt32BE(20), 160, `曲风电台 1.5.4：${id} 图标高 160`);
+      }
+      assert.ok(code.includes('Fluent Emoji 3D') && !code.includes('const FALLBACK_ICON'), '曲风电台 1.5.4：图标升级为 Fluent Emoji 3D 且移除旧线性回退');
+      assert.ok(code.includes("if (state === 'idle') return base;") && code.includes('playDot'), '曲风电台 1.5.4：播放中 / 暂停 / 上次状态使用彩色图标叠加主题色描边');
       djPlugin.teardown();
 
       // v1.5.3：打游戏频道必须高燃，不混入综合流行歌与安静纯音乐
@@ -1174,7 +1183,7 @@ async function main() {
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
       assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.10：插件显示名为四字「插件更新」');
-      assert.strictEqual(manifest.version, '1.2.3', '插件更新 1.2.3：版本号 1.2.3');
+      assert.strictEqual(manifest.version, '1.2.4', '插件更新 1.2.4：版本号 1.2.4');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -1314,7 +1323,7 @@ async function main() {
         assert.strictEqual(sUpItem.action, 'updateOne', '更新器 1.0.2：可更新条目动作指向一键更新');
         assert.strictEqual(sUpItem.actionLabel, '更新', '更新器 1.0.2：可更新条目按钮为「更新」');
         const sBadge = sPanel.getBadge();
-        assert.ok(sBadge && sBadge.text === '1 款可更新', '更新器 1.0.2：入口角标提示可更新数量');
+        assert.ok(sBadge && sBadge.text === '1 个更新', '更新器 1.2.4：入口角标提示可更新数量（N 个更新）');
 
         await sPanel.onAction('updateOne', { id: 'melune-genre-radio' });
         assert.strictEqual(storeCalls.confirm.length, 1, '更新器 1.0.2：点击更新走宿主 confirmPendingInstall 校验管线');
@@ -2139,7 +2148,88 @@ async function main() {
         }
       }
 
-      ok('插件更新（v1.2.3）：插件内直接安装 · 更新历史 · 失败保护与重试 · 旧版备份与恢复 · 忽略版本 · 自有插件源与第三方源 · 已装插件点击即卸载 · 双源巡检与日志')
+      // —— v1.2.4：入口角标常显（全部最新显示 0）· 已装列表按最近更新倒序并标出最新更新的插件 ——
+      {
+        const mkLocal = (id, name, version, sha, updatedAt) => ({
+          manifest: { protocol: 'melune-ext/v1', id, name, version, sha256: sha, permissions: ['ui.panel'], icon: 'tool', category: 'utility' },
+          enabled: true,
+          registryUrl: '',
+          updatedAt,
+        });
+        const mStore = {
+          installed: [
+            mkLocal('melune-genre-radio', '曲风电台', '1.1.0', SHA('a'), 1000),
+            mkLocal('melune-multi-import', '全源导入', '1.1.11', SHA('b'), 3000),
+            mkLocal('melune-updater', '更新器-PC', '1.0.0', SHA('c'), 2000),
+          ],
+          registries: [{ id: 'tp', url: THIRDPARTY_URL }],
+          pendingReview: null,
+          getAvailableUpdate: () => null,
+          refreshAllRegistries: async () => ({ syncedCount: 1, updatesCount: 0 }),
+          requestInstallReview(manifest, registryUrl, registryName) {
+            this.pendingReview = { manifest: Object.assign({}, manifest), registryUrl: registryUrl || '', registryName: registryName || '', isUpdate: this.installed.some((p) => p.manifest && p.manifest.id === manifest.id) };
+          },
+          confirmPendingInstall: async () => {
+            const req = mStore.pendingReview;
+            await new Promise((r) => setTimeout(r, 5));
+            if (!req || !req.manifest) return false;
+            mStore.installed = mStore.installed.filter((p) => !(p.manifest && p.manifest.id === req.manifest.id));
+            mStore.installed.unshift({ manifest: Object.assign({}, req.manifest), enabled: true, registryUrl: req.registryUrl || '', updatedAt: Date.now() });
+            return true;
+          },
+          cancelInstallReview: () => { mStore.pendingReview = null; },
+        };
+        const mApp = { config: { globalProperties: { $pinia: { _s: new Map([['plugins', mStore]]) } } } };
+        globalThis.document = { getElementById: (id) => (id === 'app' ? { __vue_app__: mApp } : null) };
+        try {
+          const rCtx = makeCtx();
+          rCtx.ctx.plugins = null;
+          rCtx.ctx.http.getText = async () => { throw new Error('404'); };
+          rCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
+          rCtx.registryByUrl[THIRDPARTY_URL] = {
+            protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
+            plugins: [
+              { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: SHA('c'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/c.js' },
+            ],
+          };
+          const rPlugin = loadPlugin(code, rCtx.ctx);
+          await rPlugin.setup(rCtx.ctx);
+          await new Promise((r) => setTimeout(r, 60));
+          const rPanel = rCtx.getPanel();
+          let rView = rPanel.render();
+          validateView(rView, manifest.id);
+          let rBadge = rPanel.getBadge();
+          assert.ok(rBadge && rBadge.text === '1 个更新' && rBadge.tone === 'warning', '插件更新 1.2.4：有更新时入口角标显示「N 个更新」');
+          let logList = rView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'log-melune-multi-import'));
+          assert.ok(logList, '插件更新 1.2.4：已装插件列表正常渲染');
+          assert.deepStrictEqual(logList.items.map((i) => i.id), ['log-melune-multi-import', 'log-melune-updater', 'log-melune-genre-radio'], '插件更新 1.2.4：已装插件按 updatedAt 倒序排列');
+          const topRecent = logList.items[0];
+          assert.ok(topRecent.badge === '最近更新' && topRecent.badgeTone === 'accent' && /更新/.test(String(topRecent.subtitle)), '插件更新 1.2.4：排最前的最近更新插件带「最近更新」徽标与更新时间');
+          assert.ok(logList.items[1].badge === '已最新' && logList.items[2].badge === '可更新', '插件更新 1.2.4：其余插件保留已最新 / 可更新徽标');
+          const notice = rView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'notice' && /按最近更新倒序排列/.test(String(b.text)));
+          assert.ok(notice, '插件更新 1.2.4：已装列表说明提示按最近更新排序');
+
+          await rPanel.onAction('updateOne', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 80));
+          rView = rPanel.render();
+          rBadge = rPanel.getBadge();
+          assert.ok(rBadge && rBadge.text === '0 个更新' && rBadge.tone === 'success', '插件更新 1.2.4：全部更新后入口角标显示 0 个更新');
+          const savedUpdated = JSON.parse(rCtx.store.get('updater.updatedAt.v1') || '{}');
+          assert.ok(savedUpdated['melune-genre-radio'] && savedUpdated['melune-genre-radio'].at > 0, '插件更新 1.2.4：更新成功后记录最近更新时间');
+          logList = rView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'log-melune-genre-radio'));
+          assert.ok(logList, '插件更新 1.2.4：更新后已装列表仍正常渲染');
+          assert.strictEqual(logList.items[0].id, 'log-melune-genre-radio', '插件更新 1.2.4：刚更新的插件自动排到已装列表最前');
+          assert.ok(logList.items[0].badge === '最近更新' && /刚刚更新/.test(String(logList.items[0].subtitle)), '插件更新 1.2.4：刚更新的插件带「最近更新」徽标并显示刚刚更新');
+          assert.ok(logList.items.slice(1).every((i) => i.badge === '已最新'), '插件更新 1.2.4：未更新插件保持已最新');
+          if (typeof rPlugin.teardown === 'function') await rPlugin.teardown();
+        } finally {
+          delete globalThis.document;
+        }
+      }
+
+      ok('插件更新（v1.2.4）：入口角标常显（N 个更新 / 0 个更新）· 已装列表按最近更新倒序 · 最近更新置顶 · 插件内直接安装 · 更新历史 · 失败保护与旧版恢复 · 忽略版本 · 双源巡检与日志')
     }
   }
 
