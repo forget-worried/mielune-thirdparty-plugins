@@ -286,7 +286,7 @@ async function main() {
       const hero = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'hero-banner');
       assert.ok(hero && hero.primaryAction && hero.primaryAction.action === 'replayGenre', '曲风电台：顶部主卡片显示换一批操作');
       assert.ok(hero && !/300 首随机/.test(hero.subtitle), '曲风电台：数量文案以曲库实际匹配为准');
-      const bottomRow = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row');
+      const bottomRow = radioView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'replayGenre'));
       assert.ok(bottomRow && bottomRow.buttons.some((x) => x.action === 'replayGenre'), '曲风电台：面板底部也有换一批按钮');
       await panel.onAction('replayGenre', { id: 'guofeng' });
       assert.ok(played.length >= 2, '曲风电台：换一批重新送入播放队列');
@@ -331,7 +331,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.3.0', '曲风电台：版本号 1.3.0');
+      assert.strictEqual(manifest.version, '1.3.1', '曲风电台：版本号 1.3.1');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
       const sessionSnap = JSON.parse(sessionRaw);
@@ -529,6 +529,50 @@ async function main() {
       const curKv = curPanel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'kv-grid');
       assert.ok(curKv && curKv.items.some((i) => i.label === '选曲来源' && i.value === '热门歌单'), '曲风电台 1.2.0：面板显示选曲来源为热门歌单');
       assert.ok(code.includes('ctx.network.getJson') && code.includes('loadCuratedPlaylists'), '曲风电台 1.2.0：通过宿主受控网络读取公开热门歌单，失败自动回退精选歌手池');
+
+      // v1.3.1：队列操作 · 睡眠定时 · 热更新诊断
+      const qView0 = curPanel.render();
+      const qRows = qView0.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'button-row');
+      const qRow = qRows.find((b) => b.buttons.some((x) => x.action === 'nextTrack'));
+      assert.ok(qRow && ['nextTrack', 'removeTrack', 'dislikeTrack', 'copyTrack'].every((a) => qRow.buttons.some((x) => x.action === a)), '曲风电台 1.3.1：当前队列提供下一首 / 移除当前 / 不喜欢 / 复制歌名操作');
+      const qList = qView0.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.action === 'jumpTrack'));
+      assert.ok(qList && qList.items.length > 0, '曲风电台 1.3.1：队列条目可点击跳播');
+      const playedBeforeNext = cur.played.length;
+      await curPanel.onAction('nextTrack');
+      assert.ok(cur.played.length > playedBeforeNext, '曲风电台 1.3.1：下一首立即切歌并送入播放队列');
+      const qCountBeforeRemove = cur.played[cur.played.length - 1].length;
+      await curPanel.onAction('removeTrack');
+      const qAfterRemoveLen = cur.played[cur.played.length - 1].length;
+      assert.strictEqual(qAfterRemoveLen, Math.max(0, qCountBeforeRemove - 1), '曲风电台 1.3.1：移除当前曲后队列少一首并续播下一首');
+      await curPanel.onAction('dislikeTrack');
+      const qAfterDislikeLen = cur.played[cur.played.length - 1].length;
+      assert.ok(qAfterDislikeLen < qAfterRemoveLen, '曲风电台 1.3.1：不喜欢会移除当前曲并降权，队列继续播放');
+      await curPanel.onAction('jumpTrack', { index: 5 });
+      assert.ok(cur.toasts.some((t) => String(t).includes('已跳到第 6 首')), '曲风电台 1.3.1：点击队列条目跳到指定歌曲');
+      const copyBefore = cur.toasts.length;
+      await curPanel.onAction('copyTrack');
+      assert.ok(cur.toasts.slice(copyBefore).some((t) => String(t).includes('已复制：')), '曲风电台 1.3.1：复制当前歌名 / 歌手');
+      await curPanel.onAction('setSleepPreset', { value: '15' });
+      const sleepSaved = JSON.parse(cur.store.get('sleep.v1') || '{}');
+      assert.ok(sleepSaved.until > Date.now() + 10 * 60000, '曲风电台 1.3.1：15 分钟睡眠定时写入本机存储');
+      let qView1 = curPanel.render();
+      let qKv = qView1.sections.flatMap((s) => s.blocks).find((b) => b.type === 'kv-grid');
+      assert.ok(qKv && qKv.items.some((i) => i.label === '睡眠定时' && /分钟后/.test(String(i.value))), '曲风电台 1.3.1：状态区显示睡眠定时剩余时间');
+      await curPanel.onAction('toggleSleepMode');
+      const sleepSaved2 = JSON.parse(cur.store.get('sleep.v1') || '{}');
+      assert.strictEqual(sleepSaved2.mode, 'stop', '曲风电台 1.3.1：睡眠定时可切换到点停止电台');
+      await curPanel.onAction('setSleepCustom', { value: '45' });
+      assert.ok(JSON.parse(cur.store.get('sleep.v1') || '{}').until > Date.now() + 40 * 60000, '曲风电台 1.3.1：自定义 45 分钟睡眠定时生效');
+      await curPanel.onAction('setSleepPreset', { value: 'off' });
+      assert.strictEqual(JSON.parse(cur.store.get('sleep.v1') || '{}').until, 0, '曲风电台 1.3.1：关闭睡眠定时');
+      qView1 = curPanel.render();
+      const diagCol = qView1.sections.flatMap((s) => s.blocks).find((b) => b.type === 'collapsible' && b.id === 'hotDiag');
+      assert.ok(diagCol && diagCol.blocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '代际号') && b.items.some((i) => i.label === '登记定时器') && b.items.some((i) => i.label === '启动时旧实例')), '曲风电台 1.3.1：热更新诊断展示代际号 / 定时器数量 / 旧实例处理结果');
+      assert.ok(diagCol.blocks.some((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'reclaimInstance')), '曲风电台 1.3.1：热更新诊断提供强制重新接管按钮');
+      const reclaimBefore = cur.toasts.length;
+      await curPanel.onAction('reclaimInstance');
+      assert.ok(cur.toasts.slice(reclaimBefore).some((t) => String(t).includes('已强制接管')), '曲风电台 1.3.1：强制重新接管可执行并给出反馈');
+      assert.ok(code.includes('diagView') && code.includes('forceReclaim') && code.includes('setSleepMinutes'), '曲风电台 1.3.1：诊断 / 强制接管 / 睡眠定时逻辑在位');
 
       ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道满 120 首 · 模式切换即时换歌/原位保持/持久化记忆/取色适配/换一批双份可达`);
     }
@@ -756,7 +800,7 @@ async function main() {
     if (manifest.id === 'melune-song-recognition') {
       // 纯桌面平台 + 独立页面 + 资料库入口；不声明 media.local（避免桌面端被兼容规则隐藏）
       assert.strictEqual(manifest.name, '听歌识曲-PC', '听歌识曲：插件显示名为听歌识曲-PC');
-      assert.strictEqual(manifest.version, '1.2.6', '听歌识曲：版本号 1.2.6');
+      assert.strictEqual(manifest.version, '1.2.7', '听歌识曲：版本号 1.2.7');
       assert.deepStrictEqual(manifest.platforms, ['desktop'], '听歌识曲：仅声明桌面端平台');
       assert.strictEqual(manifest.presentation, 'page', '听歌识曲：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '听歌识曲：资料库入口挂载');
@@ -790,13 +834,86 @@ async function main() {
       await panel.onAction('clear_history');
       assert.ok(JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]').length === 0, '听歌识曲：历史记录已清空');
 
-      ok('听歌识曲：纯桌面入口 · 后台开关持久化 · 已彻底移除常驻识曲悬浮球 · 开始/停止/清空历史闭环');
+      // v1.2.7：识别结果手动纠错
+      ctx.audioMatch.getSnapshot = async () => ({ pcmBase64: 'AAAA', bytesCount: 16000, durationMs: 3200, level: 0.4, active: true });
+      await panel.onAction('start_match');
+      await new Promise((r) => setTimeout(r, 700));
+      let sView = panel.render();
+      validateView(sView, manifest.id);
+      const resList = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id.startsWith('rec1_')));
+      assert.ok(resList, '听歌识曲 1.2.7：桥接识曲命中后展示本次识别结果');
+      assert.ok(resList.items[0].secondaryAction && resList.items[0].secondaryAction.action === 'open_correct', '听歌识曲 1.2.7：每条识别结果右侧提供纠错入口');
+      const resBtn = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'open_correct'));
+      assert.ok(resBtn && resBtn.buttons.some((x) => x.action === 'favorite_result'), '听歌识曲 1.2.7：结果区提供「结果不对？纠错」与收藏按钮');
+      await panel.onAction('open_correct', { index: 0 });
+      await new Promise((r) => setTimeout(r, 60));
+      sView = panel.render();
+      validateView(sView, manifest.id);
+      const corrBar = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'search-bar' && b.action === 'search_correction');
+      assert.ok(corrBar && corrBar.value.includes('测试识别曲'), '听歌识曲 1.2.7：打开纠错自动带入原结果作为搜索词');
+      const corrList = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.action === 'choose_correction'));
+      assert.ok(corrList && corrList.items.length > 0, '听歌识曲 1.2.7：纠错搜索展示候选歌曲');
+      await panel.onAction('search_correction', { value: '测试识别曲' });
+      await new Promise((r) => setTimeout(r, 50));
+      await panel.onAction('choose_correction', { index: 0 });
+      sView = panel.render();
+      validateView(sView, manifest.id);
+      const correctedList = sView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'track-list' && b.items.some((i) => i.badge === '已纠错'))[0];
+      assert.ok(correctedList && correctedList.items.some((i) => i.badge === '已纠错'), '听歌识曲 1.2.7：选择候选后结果替换并标记已纠错');
+      let sHist = JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]');
+      assert.ok(sHist.length > 0 && sHist[0].corrected === true && sHist[0].title.includes('测试识别曲'), '听歌识曲 1.2.7：纠错结果写入历史并标记手动纠错');
+
+      // 历史增强：时间 / 通道 / 置信度 / 收藏状态，复制 / 导出 / 收藏 / 单条删除
+      const histList = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => String(i.id).startsWith('hist_')));
+      assert.ok(histList && /宿主桥接采集/.test(String(histList.items[0].subtitle)) && /置信度/.test(String(histList.items[0].subtitle)), '听歌识曲 1.2.7：历史条目显示采集通道与置信度');
+      await panel.onAction('select_history', { index: 0 });
+      sView = panel.render();
+      const selNotice = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'notice' && b.title === '已选历史记录');
+      assert.ok(selNotice && /宿主桥接采集/.test(selNotice.text) && /未收藏/.test(selNotice.text), '听歌识曲 1.2.7：选中历史展示时间 / 通道 / 置信度 / 收藏状态');
+      const histRow = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'toggle_favorite'));
+      assert.ok(histRow && ['toggle_favorite', 'copy_history_item', 'delete_history_item'].every((a) => histRow.buttons.some((x) => x.action === a)), '听歌识曲 1.2.7：已选历史提供收藏 / 复制 / 删除操作');
+      await panel.onAction('toggle_favorite');
+      sHist = JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]');
+      assert.strictEqual(sHist[0].favorited, true, '听歌识曲 1.2.7：收藏状态写入历史');
+      const toastBeforeCopy = toasts.length;
+      await panel.onAction('copy_history_item');
+      assert.ok(toasts.slice(toastBeforeCopy).some((t) => String(t).includes('已复制：')), '听歌识曲 1.2.7：复制单条历史歌曲信息');
+      const toastBeforeExport = toasts.length;
+      await panel.onAction('export_history');
+      assert.ok(toasts.slice(toastBeforeExport).some((t) => String(t).includes('已导出并复制')), '听歌识曲 1.2.7：导出全部识别历史');
+      await panel.onAction('delete_history_item');
+      sHist = JSON.parse(ctx.store.get('songRecognition.history.v1') || '[]');
+      assert.strictEqual(sHist.length, 0, '听歌识曲 1.2.7：删除单条历史后记录移除');
+
+      // 采集诊断：明确当前通道 / 权限状态 / 最近事件
+      sView = panel.render();
+      const diagKv = sView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '采集通道'));
+      assert.ok(diagKv && diagKv.items.some((i) => i.label === '采集通道' && i.value === '宿主桥接采集') && diagKv.items.some((i) => i.label === '权限状态' && i.value === '已授权'), '听歌识曲 1.2.7：采集诊断显示当前通道为宿主桥接采集与授权状态');
+      assert.ok(diagKv.items.some((i) => i.label === '采集设备') && diagKv.items.some((i) => i.label === '最近事件'), '听歌识曲 1.2.7：采集诊断显示采集设备与最近事件');
+
+      // 权限拒绝 / 设备被占用 / 音频流中断给出可执行修复提示
+      const errCtx = makeCtx();
+      errCtx.ctx.audioMatch.startCapture = async () => ({ granted: false, error: 'NotAllowedError: permission denied' });
+      const errPlugin = loadPlugin(code, errCtx.ctx);
+      await errPlugin.setup(errCtx.ctx);
+      const errPanel = errCtx.getPanel();
+      await errPanel.onAction('start_match');
+      const errView = errPanel.render();
+      validateView(errView, manifest.id);
+      const errNotice = errView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'notice' && b.title === '采集修复建议');
+      assert.ok(errNotice && /权限被拒绝/.test(errNotice.text) && /隐私与安全/.test(errNotice.text), '听歌识曲 1.2.7：权限被拒时给出系统授权路径与系统音频开关的修复提示');
+      const errKv = errView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '权限状态'));
+      assert.ok(errKv && errKv.items.some((i) => i.label === '权限状态' && i.value === '权限被拒绝'), '听歌识曲 1.2.7：权限被拒时诊断状态同步显示');
+      assert.ok(code.includes('explainCaptureError') && code.includes('设备被占用') && code.includes('音频流已中断'), '听歌识曲 1.2.7：设备占用与音频流中断修复提示逻辑在位');
+      if (typeof errPlugin.teardown === 'function') await errPlugin.teardown();
+
+      ok('听歌识曲：纯桌面入口 · 三路采集与诊断 · 结果手动纠错 · 历史增强（导出/复制/收藏/删除）· 开始/停止/清空历史闭环');
     }
 
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
       assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.10：插件显示名为四字「插件更新」');
-      assert.strictEqual(manifest.version, '1.2.1', '插件更新 1.2.1：版本号 1.2.1');
+      assert.strictEqual(manifest.version, '1.2.2', '插件更新 1.2.2：版本号 1.2.2');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -1551,7 +1668,157 @@ async function main() {
         if (typeof t2Plugin.teardown === 'function') await t2Plugin.teardown();
       }
 
-      ok('插件更新（v1.2.1）：自有插件源不归入第三方 · 自动识别其它第三方源并支持删除同步 · 已装插件点击即卸载 · 双源巡检与多线路容错 · 单更 / 全更走宿主桥接 · 直连插件中心一键更新 · 自动检查与静默更新 · 已装插件日志合并分组');
+      // —— v1.2.2：更新历史 · 失败保护 · 旧版恢复 · 忽略版本 ——
+      {
+        const uCalls = { confirm: [] };
+        let failNextUpdate = true;
+        const uStore = {
+          installed: [
+            {
+              manifest: {
+                protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0',
+                sha256: SHA('a'), permissions: ['ui.panel'], icon: 'layout-grid', category: 'music',
+                downloadUrl: 'https://example.com/a-1.1.0.js',
+              },
+              enabled: true, registryUrl: THIRDPARTY_URL, updatedAt: 0,
+            },
+            {
+              manifest: {
+                protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11',
+                sha256: SHA('b'), permissions: ['ui.panel'], icon: 'package', category: 'utility',
+                downloadUrl: 'https://example.com/b-1.1.11.js',
+              },
+              enabled: true, registryUrl: THIRDPARTY_URL, updatedAt: 0,
+            },
+          ],
+          registries: [{ id: 'tp', url: THIRDPARTY_URL }],
+          pendingReview: null,
+          getAvailableUpdate: () => null,
+          refreshAllRegistries: async () => ({ syncedCount: 1, updatesCount: 0 }),
+          confirmPendingInstall: async () => {
+            const req = uStore.pendingReview;
+            uCalls.confirm.push(req);
+            await new Promise((r) => setTimeout(r, 5));
+            if (!req || !req.manifest) return false;
+            if (failNextUpdate && req.manifest.id === 'melune-genre-radio' && req.manifest.version === '1.2.0') return false;
+            const idx = uStore.installed.findIndex((p) => p.manifest && p.manifest.id === req.manifest.id);
+            if (idx >= 0) uStore.installed.splice(idx, 1, { manifest: Object.assign({}, req.manifest), enabled: true, registryUrl: req.registryUrl || '', updatedAt: Date.now() });
+            return true;
+          },
+          cancelInstallReview: () => { uStore.pendingReview = null; },
+        };
+        const uApp = { config: { globalProperties: { $pinia: { _s: new Map([['plugins', uStore]]) } } } };
+        globalThis.document = { getElementById: (id) => (id === 'app' ? { __vue_app__: uApp } : null) };
+        try {
+          const uCtx = makeCtx();
+          uCtx.ctx.plugins = null;
+          uCtx.ctx.http.getText = async () => { throw new Error('404'); };
+          uCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
+          uCtx.registryByUrl[THIRDPARTY_URL] = {
+            protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
+            plugins: [
+              { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.2.0', sha256: SHA('d'), permissions: ['ui.panel'], icon: 'layout-grid', category: 'music', downloadUrl: 'https://example.com/a.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], icon: 'package', category: 'utility', downloadUrl: 'https://example.com/b.js' },
+            ],
+          };
+          const uPlugin = loadPlugin(code, uCtx.ctx);
+          await uPlugin.setup(uCtx.ctx);
+          await new Promise((r) => setTimeout(r, 60));
+          const uPanel = uCtx.getPanel();
+          let uView = uPanel.render();
+          validateView(uView, manifest.id);
+          let uBlocks = uView.sections.flatMap((s) => s.blocks);
+          const uUpList = uBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
+          assert.ok(uUpList, '插件更新 1.2.2：v1.2.2 测试环境中识别到可更新插件');
+
+          // 先模拟一次更新失败：旧版保持可用，写入失败保护与备份
+          await uPanel.onAction('updateOne', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 60));
+          assert.ok(uCtx.toasts.some((t) => String(t).includes('更新失败：曲风电台') && String(t).includes('旧版仍保留')), '插件更新 1.2.2：更新失败给出明确提示且旧版保留');
+          const failureSaved = JSON.parse(uCtx.store.get('updater.last-failure.v1') || '{}');
+          assert.strictEqual(failureSaved.id, 'melune-genre-radio', '插件更新 1.2.2：失败保护记录失败插件与原因');
+          assert.ok(failureSaved.reason && failureSaved.fromVersion === '1.1.0' && failureSaved.toVersion === '1.2.0', '插件更新 1.2.2：失败保护记录版本变化');
+          const uBackups = JSON.parse(uCtx.store.get('updater.backups.v1') || '{}');
+          const gBackup = uBackups['melune-genre-radio'];
+          assert.ok(gBackup && gBackup.version === '1.1.0' && gBackup.rollbackable === true && gBackup.manifest.downloadUrl === 'https://example.com/a-1.1.0.js', '插件更新 1.2.2：更新前保存旧版版本 / 哈希 / 清单备份，可恢复');
+          let uHistory = JSON.parse(uCtx.store.get('updater.history.v1') || '[]');
+          assert.ok(uHistory.length > 0 && uHistory[0].action === 'update' && uHistory[0].ok === false && uHistory[0].pluginId === 'melune-genre-radio', '插件更新 1.2.2：更新失败写入更新历史');
+          assert.strictEqual(uStore.installed.find((p) => p.manifest.id === 'melune-genre-radio').manifest.version, '1.1.0', '插件更新 1.2.2：更新失败后本机旧版保持 1.1.0 不丢失');
+
+          uView = uPanel.render();
+          uBlocks = uView.sections.flatMap((s) => s.blocks);
+          const failSection = uView.sections.find((s) => s.title === '更新失败保护');
+          assert.ok(failSection && failSection.blocks.some((b) => b.type === 'notice' && b.tone === 'error' && /1.1.0/.test(String(b.text))), '插件更新 1.2.2：面板展示更新失败保护与旧版信息');
+          const failBtns = failSection.blocks.find((b) => b.type === 'button-row').buttons;
+          assert.ok(failBtns.some((x) => x.action === 'retryFailed'), '插件更新 1.2.2：失败保护提供重试更新');
+          assert.ok(failBtns.some((x) => x.action === 'rollbackVersion'), '插件更新 1.2.2：失败保护提供恢复旧版');
+          assert.ok(failBtns.some((x) => x.action === 'dismissFailure'), '插件更新 1.2.2：失败保护提供知道了');
+          assert.ok(uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'bk-melune-genre-radio' && i.badge === '可恢复')), '插件更新 1.2.2：旧版备份列表显示可恢复备份');
+          const histSection = uView.sections.find((s) => s.title === '更新历史');
+          assert.ok(histSection && histSection.blocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title.includes('曲风电台') && i.badge === '失败')), '插件更新 1.2.2：更新历史展示失败记录');
+          assert.ok(histSection.blocks.some((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'copyDiagnostics') && b.buttons.some((x) => x.action === 'clearHistory')), '插件更新 1.2.2：更新历史提供复制诊断与清空历史');
+
+          // 失败后重试成功 → 清除失败保护，历史记录成功
+          failNextUpdate = false;
+          uCalls.confirm.length = 0;
+          await uPanel.onAction('retryFailed');
+          await new Promise((r) => setTimeout(r, 60));
+          assert.ok(uCalls.confirm.length === 1 && uCalls.confirm[0].manifest.version === '1.2.0', '插件更新 1.2.2：失败保护「重试更新」重新走宿主校验管线');
+          assert.ok(!uCtx.store.has('updater.last-failure.v1'), '插件更新 1.2.2：重试成功后清除失败保护状态');
+          uHistory = JSON.parse(uCtx.store.get('updater.history.v1') || '[]');
+          assert.ok(uHistory[0].action === 'update' && uHistory[0].ok === true && uHistory[0].toVersion === '1.2.0', '插件更新 1.2.2：重试成功写入历史');
+          assert.ok(uCtx.toasts.some((t) => String(t).includes('已更新：曲风电台')), '插件更新 1.2.2：重试成功给出完成提示');
+
+          // 旧版恢复：使用备份清单经宿主管线安装回 1.1.0
+          uCalls.confirm.length = 0;
+          await uPanel.onAction('rollbackVersion', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 60));
+          assert.ok(uCalls.confirm.length === 1 && uCalls.confirm[0].manifest.version === '1.1.0' && uCalls.confirm[0].manifest.downloadUrl === 'https://example.com/a-1.1.0.js', '插件更新 1.2.2：恢复旧版使用旧版备份清单走宿主校验管线');
+          assert.strictEqual(uStore.installed.find((p) => p.manifest.id === 'melune-genre-radio').manifest.version, '1.1.0', '插件更新 1.2.2：旧版恢复后本机版本回到 1.1.0');
+          uHistory = JSON.parse(uCtx.store.get('updater.history.v1') || '[]');
+          assert.ok(uHistory[0].action === 'rollback' && uHistory[0].ok === true && uHistory[0].toVersion === '1.1.0', '插件更新 1.2.2：旧版恢复写入更新历史');
+
+          // 忽略版本 / 取消忽略
+          await uPanel.onAction('ignoreVersion', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 20));
+          const ignoredSaved = JSON.parse(uCtx.store.get('updater.ignored.v1') || '{}');
+          assert.strictEqual(ignoredSaved['melune-genre-radio'].version, '1.2.0', '插件更新 1.2.2：忽略版本写入本机存储');
+          uView = uPanel.render();
+          uBlocks = uView.sections.flatMap((s) => s.blocks);
+          assert.ok(!uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio')), '插件更新 1.2.2：已忽略版本不再出现在可更新列表');
+          const ignSection = uView.sections.find((s) => s.title === '已忽略版本');
+          assert.ok(ignSection && ignSection.blocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'ign-melune-genre-radio' && i.secondaryAction.action === 'unignoreVersion')), '插件更新 1.2.2：已忽略版本单独成组并提供取消忽略');
+          await uPanel.onAction('viewChangelog', { id: 'melune-genre-radio' });
+          uView = uPanel.render();
+          const ignDetailBtn = uView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'unignoreVersion'));
+          assert.ok(ignDetailBtn, '插件更新 1.2.2：更新日志详情页可取消忽略版本');
+          await uPanel.onAction('closeChangelog');
+          await uPanel.onAction('unignoreVersion', { id: 'melune-genre-radio' });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.strictEqual(Object.keys(JSON.parse(uCtx.store.get('updater.ignored.v1') || '{}')).length, 0, '插件更新 1.2.2：取消忽略后移除记录');
+          uView = uPanel.render();
+          uBlocks = uView.sections.flatMap((s) => s.blocks);
+          assert.ok(uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio')), '插件更新 1.2.2：取消忽略后插件重新出现在可更新列表');
+          await uPanel.onAction('viewChangelog', { id: 'melune-genre-radio' });
+          uView = uPanel.render();
+          const detailIgnoreBtn = uView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'ignoreVersion'));
+          assert.ok(detailIgnoreBtn, '插件更新 1.2.2：更新日志详情页提供忽略此版本按钮');
+          await uPanel.onAction('closeChangelog');
+
+          // 复制诊断 / 清空历史
+          await uPanel.onAction('copyDiagnostics');
+          assert.ok(uCtx.toasts.some((t) => String(t).includes('已复制诊断信息')), '插件更新 1.2.2：可复制诊断信息');
+          await uPanel.onAction('clearHistory');
+          assert.deepStrictEqual(JSON.parse(uCtx.store.get('updater.history.v1') || '[]'), [], '插件更新 1.2.2：清空更新历史持久化');
+          uView = uPanel.render();
+          assert.ok(uView.sections.find((s) => s.title === '更新历史').blocks.some((b) => b.type === 'notice' && /暂无更新历史/.test(String(b.text))), '插件更新 1.2.2：清空后显示历史空态');
+          if (typeof uPlugin.teardown === 'function') await uPlugin.teardown();
+        } finally {
+          delete globalThis.document;
+        }
+      }
+
+      ok('插件更新（v1.2.2）：更新历史 · 失败保护与重试 · 旧版备份与恢复 · 忽略版本 · 自有插件源与第三方源 · 已装插件点击即卸载 · 双源巡检与日志')
     }
   }
 

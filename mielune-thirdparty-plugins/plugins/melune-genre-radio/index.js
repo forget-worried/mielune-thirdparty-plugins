@@ -1,4 +1,4 @@
-// melune-genre-radio v1.3.0 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.3.1 — 曲风电台 (melune-ext/v1)
 // 44 个心情 / 场景 / 曲风频道；图标为 Lucide 开源线性图标（ISC）内嵌 SVG data-URI，离线可用。
 //
 // v1.3.0：顶部主卡片显示当前播放分类；热更新自愈再加固
@@ -181,6 +181,8 @@ const STORAGE_ROUND = 'round.v1';
 const STORAGE_RECENT = 'recent.v1';
 const STORAGE_MODE = 'mode.v1';
 const STORAGE_SESSION = 'session.v2';
+const STORAGE_DISLIKE = 'dislike.v1';
+const STORAGE_SLEEP = 'sleep.v1';
 const GLOBAL_DISPOSE_KEY = '__meluneGenreRadioHotDispose_v1';
 const LIVE_INSTANCE_KEY = '__meluneGenreRadioLive_v3';
 const NET_API_BASE = 'https://music.163.com';
@@ -365,6 +367,14 @@ function songText(song) {
   return `${song.title || ''} ${song.artist || ''} ${song.album || ''}`.toLowerCase();
 }
 
+// 诊断展示用的时钟（HH:mm:ss），不依赖宿主本地化
+function formatClock(ts) {
+  const d = new Date(Number(ts) || 0);
+  if (Number.isNaN(d.getTime())) return '--:--';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 let moduleDispose = null;
 // 旧版本遗留的全局槽位：升级到 v1.3.0 时一并清理，避免旧版实例残留
 const LEGACY_LIVE_KEYS = ['__meluneGenreRadioLive_v2', '__meluneGenreRadioLive_v1'];
@@ -428,9 +438,12 @@ module.exports = defineMelunePlugin({
     // 并先把旧实例的 session.v2 快照同步接过来再走异步存储，避免新旧实例并存抢播放队列。
     const g = typeof globalThis !== 'undefined' ? globalThis : {};
     let carriedSnapshot = null;
+    let handoffUsed = false;
+    let prevInstanceFound = false;
     let generation = 1;
     try {
       const prevLive = g[LIVE_INSTANCE_KEY];
+      prevInstanceFound = Boolean(prevLive);
       if (prevLive && prevLive.trackHandler && ctx.player && typeof ctx.player.offTrackChange === 'function') {
         try { ctx.player.offTrackChange(prevLive.trackHandler); } catch (err) { /* ignore */ }
       }
@@ -440,6 +453,7 @@ module.exports = defineMelunePlugin({
         const handoff = g[HANDOFF_KEY];
         if (handoff && handoff.snapshot && Number(handoff.at) && Date.now() - Number(handoff.at) < 30000) {
           carriedSnapshot = handoff.snapshot;
+          handoffUsed = true;
         }
       }
       try { delete g[HANDOFF_KEY]; } catch (err) { g[HANDOFF_KEY] = null; }
@@ -475,6 +489,8 @@ module.exports = defineMelunePlugin({
     const lifecycle = {
       key: 'melune-genre-radio',
       generation,
+      instanceId: `${Date.now().toString(36)}-${generation}`,
+      createdAt: Date.now(),
       alive: true,
       timers: new Map(),
       cleanups: new Set(),
@@ -482,6 +498,15 @@ module.exports = defineMelunePlugin({
       dispose: null,
       globalDispose: null,
       takeSnapshot: null,
+    };
+    // 热更新诊断：记录本次启动时旧实例的处理结果，供面板「热更新诊断」查看
+    const diag = {
+      prevInstanceFound,
+      handoffUsed: Boolean(handoffUsed),
+      legacyCleaned: 0,
+      reclaims: 0,
+      lastSnapshotAt: carriedSnapshot && carriedSnapshot.at ? Number(carriedSnapshot.at) : 0,
+      lastError: '',
     };
 
     // ---- 状态 ----
@@ -519,6 +544,11 @@ module.exports = defineMelunePlugin({
     let recentHashes = new Set();
     let recentTexts = new Set(); // 标题|歌手 复合键：hash / id 缺失或同源换号时也能去重
     let listenMode = 'default'; // 默认 / 熟悉 / 新鲜
+    let dislikedHashes = new Set(); // 「不喜欢」：本轮跳过后，后续建池也过滤
+    let dislikedTexts = new Set();
+    let sleepUntil = 0; // 睡眠定时截止时间戳；0 表示未开启
+    let sleepMode = 'pause'; // pause 到点暂停 / stop 到点停止电台
+    let sleepFired = false;
     let disposed = false;
 
     // 代际校验：只有「全局注册表仍指向本实例 且 代际号未变 且 未被 dispose」才算存活
@@ -733,6 +763,31 @@ module.exports = defineMelunePlugin({
     } catch (err) {
       // 忽略
     }
+    if (!isAlive()) return;
+    try {
+      const savedDislike = await ctx.storage.get(STORAGE_DISLIKE, null);
+      if (!isAlive()) return;
+      if (Array.isArray(savedDislike)) dislikedHashes = new Set(savedDislike.map(String));
+      else if (savedDislike && typeof savedDislike === 'object') {
+        if (Array.isArray(savedDislike.h)) dislikedHashes = new Set(savedDislike.h.map(String));
+        if (Array.isArray(savedDislike.t)) dislikedTexts = new Set(savedDislike.t.map(String));
+      }
+    } catch (err) {
+      // 忽略
+    }
+    if (!isAlive()) return;
+    try {
+      const savedSleep = await ctx.storage.get(STORAGE_SLEEP, null);
+      if (!isAlive()) return;
+      if (savedSleep && typeof savedSleep === 'object') {
+        sleepMode = savedSleep.mode === 'stop' ? 'stop' : 'pause';
+        const until = Number(savedSleep.until) || 0;
+        // 只恢复尚未到期的定时，过期的直接丢弃，避免重载后突然暂停
+        sleepUntil = until > Date.now() ? until : 0;
+      }
+    } catch (err) {
+      // 忽略
+    }
 
     async function persistGenre(id) {
       if (!isAlive()) return;
@@ -786,6 +841,118 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    // ---- 不喜欢：本轮跳过并让后续建池过滤 ----
+    async function persistDislike() {
+      if (!isAlive()) return;
+      try {
+        await ctx.storage.set(STORAGE_DISLIKE, {
+          h: [...dislikedHashes].slice(-PERSIST_CAP),
+          t: [...dislikedTexts].slice(-PERSIST_CAP),
+        });
+      } catch (err) {
+        // 忽略
+      }
+    }
+    function isDisliked(song) {
+      if (!song) return false;
+      const h = String(song.hash || song.id || '');
+      if (h && dislikedHashes.has(h)) return true;
+      const t = pushedTextKey(song);
+      return t !== '|' && dislikedTexts.has(t);
+    }
+    function markDisliked(song) {
+      if (!song) return;
+      const h = String(song.hash || song.id || '');
+      if (h) dislikedHashes.add(h);
+      const t = pushedTextKey(song);
+      if (t !== '|') dislikedTexts.add(t);
+      void persistDislike();
+    }
+
+    // ---- 睡眠定时：到点暂停或停止，剩余时间随会话快照恢复 ----
+    function sleepRemainMs() {
+      return sleepUntil > 0 ? Math.max(0, sleepUntil - Date.now()) : 0;
+    }
+    function sleepLabel() {
+      if (!sleepUntil) return '关闭';
+      const ms = sleepRemainMs();
+      if (ms <= 0) return '即将生效';
+      const totalMin = Math.ceil(ms / 60000);
+      if (totalMin >= 60) {
+        const h = Math.floor(totalMin / 60);
+        const m = totalMin % 60;
+        return m ? `${h} 小时 ${m} 分后${sleepMode === 'stop' ? '停止' : '暂停'}` : `${h} 小时后${sleepMode === 'stop' ? '停止' : '暂停'}`;
+      }
+      return `${totalMin} 分钟后${sleepMode === 'stop' ? '停止' : '暂停'}`;
+    }
+    async function persistSleep() {
+      if (!isAlive()) return;
+      try {
+        await ctx.storage.set(STORAGE_SLEEP, { until: sleepUntil, mode: sleepMode });
+      } catch (err) {
+        // 忽略
+      }
+    }
+    async function setSleepMinutes(minutes) {
+      if (!isAlive()) return;
+      const min = Math.floor(Number(minutes) || 0);
+      if (!min || min <= 0) {
+        sleepUntil = 0;
+        sleepFired = false;
+        await persistSleep();
+        if (!isAlive()) return;
+        toast('已关闭睡眠定时');
+        refresh();
+        return;
+      }
+      const clamped = Math.min(Math.max(min, 1), 720);
+      sleepUntil = Date.now() + clamped * 60000;
+      sleepFired = false;
+      await persistSleep();
+      if (!isAlive()) return;
+      schedulePersistSession();
+      toast(`睡眠定时：${clamped} 分钟后${sleepMode === 'stop' ? '停止电台' : '暂停播放'}`);
+      refresh();
+    }
+    async function setSleepMode(mode) {
+      sleepMode = mode === 'stop' ? 'stop' : 'pause';
+      await persistSleep();
+      if (!isAlive()) return;
+      const mins = sleepUntil ? Math.max(1, Math.round(sleepRemainMs() / 60000)) : 0;
+      if (mins) sleepUntil = Date.now() + mins * 60000;
+      await persistSleep();
+      if (!isAlive()) return;
+      schedulePersistSession();
+      refresh();
+    }
+    let sleepBusy = false;
+    async function checkSleep() {
+      if (!isAlive() || !sleepUntil || sleepFired || sleepBusy) return;
+      if (Date.now() < sleepUntil) return;
+      sleepBusy = true;
+      sleepFired = true;
+      const mode = sleepMode;
+      sleepUntil = 0;
+      try {
+        if (mode === 'stop') {
+          await stopRadio();
+          if (isAlive()) toast('睡眠定时生效：已停止电台', 3000);
+        } else if (ctx.player && typeof ctx.player.pause === 'function') {
+          await ctx.player.pause();
+          if (!isAlive()) return;
+          playingPaused = true;
+          schedulePersistSession();
+          toast('睡眠定时生效：已暂停播放', 3000);
+          refresh();
+        }
+        await persistSleep();
+      } catch (err) {
+        // 忽略
+      } finally {
+        sleepBusy = false;
+      }
+    }
+
     // ---- 热更新会话快照：让新实例接上正在播放 / 已暂停的频道、模式、轮次、队列与播放状态 ----
     function snapshotSession() {
       if (!playingGenreId || !queueList.length) return null;
@@ -799,6 +966,7 @@ module.exports = defineMelunePlugin({
         round: rounds.get(playingGenreId) || 1,
         paused: Boolean(playingPaused),
         index: idx,
+        sleep: { until: Number(sleepUntil) || 0, mode: sleepMode },
         nowPlaying: nowPlayingLabel || (cur ? `${cur.title || ''}${cur.artist ? ' · ' + cur.artist : ''}` : ''),
         queue: queueList.slice(0, POOL_TARGET).map((s) => ({
           id: s.id || s.hash || '',
@@ -824,6 +992,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         await ctx.storage.set(STORAGE_SESSION, snap);
+        diag.lastSnapshotAt = Number(snap.at) || Date.now();
       } catch (err) {
         // 忽略：快照失败不影响播放
       }
@@ -878,6 +1047,15 @@ module.exports = defineMelunePlugin({
           playing = false;
         }
         if (MODE_META[String(snap.mode)]) listenMode = String(snap.mode);
+        // 睡眠定时随会话快照恢复：只接未到期的一份，避免重载后突然暂停
+        if (snap.sleep && typeof snap.sleep === 'object') {
+          const until = Number(snap.sleep.until) || 0;
+          if (until > Date.now()) {
+            sleepUntil = until;
+            sleepMode = snap.sleep.mode === 'stop' ? 'stop' : 'pause';
+            sleepFired = false;
+          }
+        }
         queueList = savedQueue.slice(0, POOL_TARGET);
         lastQueueCount = queueList.length;
         currentHashes = hashes;
@@ -1413,7 +1591,8 @@ module.exports = defineMelunePlugin({
       const cacheKey = `${genre.id}:${safeMode}:${round}`;
       const cached = pools.get(cacheKey);
       if (cached && Date.now() - cached.at < POOL_CACHE_MS && cached.items.length >= POOL_TARGET) {
-        return cached.items;
+        const usable = cached.items.filter((s) => !isDisliked(s));
+        if (usable.length >= POOL_TARGET) return usable;
       }
       const roundNo = Math.max(1, Number(round) || 1);
       let curatedSongs = [];
@@ -1428,6 +1607,7 @@ module.exports = defineMelunePlugin({
       const seenT = new Set();
       const pushSong = (song) => {
         if (!song) return false;
+        if (isDisliked(song)) return false;
         const h = String(song.hash || song.id || '');
         const t = pushedTextKey(song);
         if (h && seenH.has(h)) return false;
@@ -1765,7 +1945,176 @@ module.exports = defineMelunePlugin({
       currentHashes = new Set();
       queueList = [];
       queueIndex = 0;
+      // 手动停止电台时一并关闭睡眠定时，避免之后莫名其妙暂停别的播放
+      if (sleepUntil) {
+        sleepUntil = 0;
+        sleepFired = false;
+        await persistSleep();
+        if (!isAlive()) return;
+      }
       refresh();
+    }
+
+    // ---- 队列操作：下一首 / 移除当前 / 跳播 / 不喜欢 / 复制 ----
+    function queueCurrent() {
+      if (!queueList.length) return null;
+      const idx = Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1);
+      return queueList[idx] || null;
+    }
+    async function applyQueue(index, reason) {
+      if (!isAlive()) return;
+      if (!queueList.length) {
+        await stopRadio();
+        return;
+      }
+      if (!ctx.player || typeof ctx.player.playTracks !== 'function') {
+        toast('当前宿主未开放播放控制权限');
+        return;
+      }
+      const target = Math.min(Math.max(0, Number(index) || 0), queueList.length - 1);
+      sessionSeq += 1;
+      const seq = sessionSeq;
+      stopFastWatcher();
+      clearRetryTimer();
+      prefetched = null;
+      prefetchTask = null;
+      switchingRound = false;
+      queueIndex = target;
+      lastQueueCount = queueList.length;
+      currentHashes = new Set(queueList.map((s) => String(s.hash || s.id)));
+      await ctx.player.playTracks(queueList, target);
+      if (!isAlive() || seq !== sessionSeq) return;
+      playingPaused = false;
+      const cur = queueList[target];
+      if (cur) nowPlayingLabel = `${cur.title || ''}${cur.artist ? ' · ' + cur.artist : ''}`;
+      if (queueList.length && target >= queueList.length - 15) ensureTailPrefetch();
+      if (queueList.length && target >= queueList.length - 3) startFastWatcher();
+      schedulePersistSession();
+      if (reason) toast(reason);
+      refresh();
+    }
+    async function playNextTrack() {
+      if (!isAlive()) return;
+      if (!queueList.length) {
+        toast('队列还是空的，先点一个频道开播');
+        return;
+      }
+      if (queueIndex >= queueList.length - 1) {
+        toast('已到本轮最后一首，正在续播下一轮');
+        ensureTailPrefetch();
+        await handleQueueEnded();
+        return;
+      }
+      await applyQueue(queueIndex + 1, '已跳到下一首');
+    }
+    async function removeCurrentTrack() {
+      if (!isAlive() || !queueList.length) return;
+      const idx = Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1);
+      const cur = queueList[idx];
+      queueList.splice(idx, 1);
+      lastQueueCount = queueList.length;
+      if (!queueList.length) {
+        await stopRadio();
+        toast('队列已清空，电台已停止');
+        return;
+      }
+      const nextIdx = Math.min(idx, queueList.length - 1);
+      await applyQueue(nextIdx, `已从队列移除「${(cur && cur.title) || '当前歌曲'}」`);
+    }
+    async function dislikeCurrentTrack() {
+      if (!isAlive()) return;
+      if (!queueList.length) {
+        toast('队列还是空的，先点一个频道开播');
+        return;
+      }
+      const idx = Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1);
+      const cur = queueList[idx];
+      markDisliked(cur);
+      queueList.splice(idx, 1);
+      lastQueueCount = queueList.length;
+      if (!queueList.length) {
+        await stopRadio();
+        toast('已记录不喜欢，队列已播完');
+        return;
+      }
+      const nextIdx = Math.min(idx, queueList.length - 1);
+      await applyQueue(
+        nextIdx,
+        `已减少「${(cur && cur.title) || '这首歌'}」的推荐，后续建池不再优先推送`,
+      );
+    }
+    async function jumpToTrack(index) {
+      if (!isAlive() || !queueList.length) return;
+      const target = Math.min(Math.max(0, Number(index) || 0), queueList.length - 1);
+      await applyQueue(target, `已跳到第 ${target + 1} 首`);
+    }
+    async function copyCurrentTrack() {
+      const cur = queueCurrent();
+      if (!cur) {
+        toast('当前没有播放中的曲目');
+        return;
+      }
+      const text = `${cur.title || ''}${cur.artist ? ' - ' + cur.artist : ''}`.trim();
+      try {
+        if (ctx.ui && typeof ctx.ui.copy === 'function') await ctx.ui.copy(text);
+        toast(`已复制：${text}`);
+      } catch (err) {
+        toast(`复制失败：${text}`);
+      }
+    }
+
+    // ---- 热更新诊断：实例 / 代际 / 定时器 / 快照 / 旧实例处理结果 ----
+    function aliveState() {
+      if (disposed || !lifecycle.alive) return 'disposed';
+      try {
+        const cur = g ? g[LIVE_INSTANCE_KEY] : null;
+        if (cur === lifecycle && Number(cur.generation) === generation && Number(lifecycle.generation) === generation) {
+          return 'alive';
+        }
+        return 'superseded';
+      } catch (err) {
+        return 'unknown';
+      }
+    }
+    // 强制接管：若全局槽被残留实例占据，先销毁它再把控制权交回本实例；已被销毁的实例无法复活
+    function forceReclaim() {
+      if (disposed || !lifecycle.alive) {
+        diag.lastError = '本实例已被销毁，无法接管，请关闭并重新打开插件面板';
+        return false;
+      }
+      try {
+        const cur = g ? g[LIVE_INSTANCE_KEY] : null;
+        if (cur && cur !== lifecycle) neutralizeInstance(cur, 'reclaim');
+        lifecycle.generation = generation;
+        g[LIVE_INSTANCE_KEY] = lifecycle;
+        g[GLOBAL_DISPOSE_KEY] = lifecycle.globalDispose;
+        diag.reclaims += 1;
+        diag.lastError = '';
+        return true;
+      } catch (err) {
+        diag.lastError = (err && err.message) || '接管失败';
+        return false;
+      }
+    }
+    function diagView() {
+      const state = aliveState();
+      const stateLabel =
+        state === 'alive' ? '存活 · 正在接管播放队列' : state === 'superseded' ? '已被新实例接管' : state === 'disposed' ? '已销毁' : '未知';
+      const timerCount = lifecycle.timers && typeof lifecycle.timers.size === 'number' ? lifecycle.timers.size : 0;
+      const snapAt = Number(diag.lastSnapshotAt) || Number(lifecycle.snapshot && lifecycle.snapshot.at) || 0;
+      return {
+        state,
+        stateLabel,
+        instanceId: String(lifecycle.instanceId || ''),
+        generation,
+        timerCount,
+        prevInstanceFound: Boolean(diag.prevInstanceFound),
+        handoffUsed: Boolean(diag.handoffUsed),
+        reclaims: Number(diag.reclaims) || 0,
+        lastError: String(diag.lastError || ''),
+        snapshotText: snapAt ? formatClock(snapAt) : '暂无快照',
+        queueText: queueList.length ? `第 ${Math.min(queueIndex + 1, queueList.length)} / ${queueList.length} 首` : '空队列',
+      };
     }
 
     // ---- 播放状态校正：不靠猜，pause / 队列结束 / 切外部曲目都会退态 ----
@@ -1816,6 +2165,9 @@ module.exports = defineMelunePlugin({
 
     function startTick() {
       tickTimer = instSetInterval(() => {
+        if (!isAlive()) return;
+        // 睡眠定时独立于播放来源：到点即暂停 / 停止
+        void checkSleep();
         if (!isAlive() || !playingGenreId) return;
         let playing = true;
         let cur = null;
@@ -2022,7 +2374,145 @@ module.exports = defineMelunePlugin({
                 { label: '本轮队列', value: `${lastQueueCount || POOL_TARGET} 首` },
                 { label: '选曲来源', value: sourceLabel },
                 { label: '自动续播', value: '已开启' },
+                { label: '睡眠定时', value: sleepLabel() },
                 { label: '播放状态', value: activeGenre ? (playingPaused ? '已暂停' : '播放中') : lastGenre ? '上次已记' : '未开始' },
+              ],
+            },
+          ],
+        });
+
+        // 当前队列：下一首 / 移除当前 / 不喜欢 / 复制，队列条目可直接跳播
+        if (activeGenre && queueList.length) {
+          const curIdx = Math.min(Math.max(0, Number(queueIndex) || 0), queueList.length - 1);
+          const curSong = queueList[curIdx];
+          const playLabel = `${curSong ? curSong.title || '当前曲目' : '当前曲目'}${curSong && curSong.artist ? ' · ' + curSong.artist : ''}`;
+          const upNext = [];
+          for (let i = curIdx; i < Math.min(queueList.length, curIdx + 8); i += 1) {
+            const s = queueList[i];
+            if (!s) continue;
+            upNext.push({
+              id: `q-${i}-${s.hash || s.id || i}`,
+              title: s.title || '',
+              artist: s.artist || '',
+              album: s.album || '',
+              coverUrl: s.coverUrl || '',
+              badge: i === curIdx ? (playingPaused ? '当前 · 已暂停' : '当前 · 播放中') : `第 ${i + 1} 首`,
+              badgeTone: i === curIdx ? 'accent' : undefined,
+              action: 'jumpTrack',
+              payload: { index: i },
+            });
+          }
+          sections.push({
+            title: `当前队列 · 第 ${curIdx + 1} / ${queueList.length} 首`,
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'info',
+                text: `正在播放：${playLabel}`,
+              },
+              {
+                type: 'button-row',
+                buttons: [
+                  { id: 'next-track', label: '下一首', action: 'nextTrack', variant: 'secondary' },
+                  { id: 'remove-track', label: '移除当前', action: 'removeTrack', variant: 'ghost' },
+                  { id: 'dislike-track', label: '不喜欢', action: 'dislikeTrack', variant: 'ghost' },
+                  { id: 'copy-track', label: '复制歌名', action: 'copyTrack', variant: 'ghost' },
+                ],
+              },
+              { type: 'track-list', items: upNext },
+            ],
+          });
+        }
+
+        // 睡眠定时：15 / 30 / 60 分钟快捷档 + 自定义分钟数
+        const sleepRemain = sleepRemainMs();
+        const presetValue = !sleepUntil
+          ? 'off'
+          : sleepRemain > 55 * 60000 && sleepRemain <= 60 * 60000
+            ? '60'
+            : sleepRemain > 25 * 60000 && sleepRemain <= 30 * 60000
+              ? '30'
+              : sleepRemain > 10 * 60000 && sleepRemain <= 15 * 60000
+                ? '15'
+                : 'custom';
+        const sleepBlocks = [
+          {
+            type: 'segmented',
+            id: 'sleepPreset',
+            value: presetValue,
+            action: 'setSleepPreset',
+            size: 'sm',
+            options: [
+              { id: 'off', label: '关闭' },
+              { id: '15', label: '15 分' },
+              { id: '30', label: '30 分' },
+              { id: '60', label: '60 分' },
+            ],
+          },
+          {
+            type: 'text-input',
+            id: 'sleepCustom',
+            label: '自定义分钟数',
+            placeholder: '例：45（1~720 分钟）',
+            value: '',
+            submitLabel: '开始计时',
+            action: 'setSleepCustom',
+            clearable: false,
+          },
+          {
+            type: 'toggle',
+            id: 'sleepStopMode',
+            label: '到点停止电台',
+            sub: '关闭则到点只暂停当前播放',
+            value: sleepMode === 'stop',
+            action: 'toggleSleepMode',
+          },
+          {
+            type: 'notice',
+            tone: sleepUntil ? 'info' : 'muted',
+            text: sleepUntil ? `睡眠定时：${sleepLabel()}，到点后${sleepMode === 'stop' ? '停止电台' : '暂停播放'}` : '睡眠定时未开启：可选 15 / 30 / 60 分钟或填自定义分钟数',
+          },
+        ];
+        sections.push({ title: '睡眠定时', blocks: sleepBlocks });
+
+        // 热更新诊断：只在需要排查时展开，不干扰日常使用
+        const dv = diagView();
+        sections.push({
+          blocks: [
+            {
+              type: 'collapsible',
+              id: 'hotDiag',
+              title: '热更新诊断',
+              summary: dv.state === 'alive' ? `正常 · 第 ${dv.generation} 代` : `${dv.stateLabel} · 第 ${dv.generation} 代`,
+              defaultOpen: false,
+              blocks: [
+                {
+                  type: 'kv-grid',
+                  items: [
+                    { label: '实例状态', value: dv.stateLabel },
+                    { label: '代际号', value: `第 ${dv.generation} 代` },
+                    { label: '实例 ID', value: dv.instanceId },
+                    { label: '登记定时器', value: `${dv.timerCount} 个` },
+                    { label: '启动时旧实例', value: dv.prevInstanceFound ? '已发现并销毁' : '无残留' },
+                    { label: '快照交接', value: dv.handoffUsed ? '已从交接槽恢复' : '未使用交接槽' },
+                    { label: '最近快照', value: dv.snapshotText },
+                    { label: '队列位置', value: dv.queueText },
+                    { label: '手动接管', value: dv.reclaims ? `已接管 ${dv.reclaims} 次` : '未使用' },
+                  ],
+                },
+                ...(dv.lastError ? [{ type: 'notice', tone: 'warning', text: `诊断信息：${dv.lastError}` }] : []),
+                {
+                  type: 'notice',
+                  tone: 'info',
+                  text: '正常情况无需操作：插件更新或重载时，新实例会自动销毁旧实例、回收旧定时器与回调，并从会话快照恢复频道、模式、队列与播放状态。若出现「明明在播放却提示已被接管」或状态不同步，点下方按钮强制把控制权交回当前实例。',
+                },
+                {
+                  type: 'button-row',
+                  buttons: [
+                    { id: 'reclaim-instance', label: '强制重新接管', action: 'reclaimInstance', variant: 'secondary' },
+                    { id: 'refresh-diag', label: '刷新诊断', action: 'refreshDiag', variant: 'ghost' },
+                  ],
+                },
               ],
             },
           ],
@@ -2044,7 +2534,7 @@ module.exports = defineMelunePlugin({
               type: 'collapsible',
               id: 'radioHelp',
               title: '模式与选曲说明',
-              summary: 'v1.3.0',
+              summary: 'v1.3.1',
               defaultOpen: false,
               blocks: [
                 {
@@ -2076,8 +2566,74 @@ module.exports = defineMelunePlugin({
       },
 
       async onAction(action, payload) {
+        // 诊断类动作允许在「已被新实例接管」时执行，用于把控制权抢回来
+        if (action === 'reclaimInstance') {
+          const reclaimed = forceReclaim();
+          if (reclaimed) {
+            if (ctx.ui.haptic) ctx.ui.haptic('success');
+            toast(`已强制接管：第 ${generation} 代实例重新掌控播放队列与定时器`);
+          } else {
+            toast(diag.lastError || '接管失败，请关闭并重新打开插件面板');
+          }
+          refresh();
+          return;
+        }
+        if (action === 'refreshDiag') {
+          refresh();
+          return;
+        }
         // 旧实例面板（宿主若缓存）触发的操作一律忽略，避免旧闭包覆盖新实例状态 / 存储
         if (!isAlive()) return;
+        if (action === 'nextTrack') {
+          if (ctx.ui.haptic) ctx.ui.haptic('light');
+          await playNextTrack();
+          return;
+        }
+        if (action === 'removeTrack') {
+          if (ctx.ui.haptic) ctx.ui.haptic('medium');
+          await removeCurrentTrack();
+          return;
+        }
+        if (action === 'dislikeTrack') {
+          if (ctx.ui.haptic) ctx.ui.haptic('medium');
+          await dislikeCurrentTrack();
+          return;
+        }
+        if (action === 'copyTrack') {
+          if (ctx.ui.haptic) ctx.ui.haptic('light');
+          await copyCurrentTrack();
+          return;
+        }
+        if (action === 'jumpTrack') {
+          if (ctx.ui.haptic) ctx.ui.haptic('light');
+          await jumpToTrack(Number((payload && payload.index) || 0));
+          return;
+        }
+        if (action === 'setSleepPreset') {
+          const val = String((payload && payload.value) || 'off');
+          if (val === 'custom') return;
+          if (ctx.ui.haptic) ctx.ui.haptic('selection');
+          await setSleepMinutes(val === 'off' ? 0 : Number(val));
+          return;
+        }
+        if (action === 'setSleepCustom') {
+          const raw = String((payload && payload.value) || '').trim();
+          const num = Number(raw.replace(/[^\d]/g, ''));
+          if (!num || num < 1 || num > 720) {
+            toast('请输入 1~720 之间的分钟数');
+            return;
+          }
+          if (ctx.ui.haptic) ctx.ui.haptic('selection');
+          await setSleepMinutes(num);
+          return;
+        }
+        if (action === 'toggleSleepMode') {
+          if (ctx.ui.haptic) ctx.ui.haptic('selection');
+          await setSleepMode(sleepMode === 'stop' ? 'pause' : 'stop');
+          const mins = sleepUntil ? Math.max(1, Math.round(sleepRemainMs() / 60000)) : 0;
+          toast(mins ? `到点将${sleepMode === 'stop' ? '停止电台' : '暂停播放'}（约 ${mins} 分钟后）` : `已设置到点${sleepMode === 'stop' ? '停止电台' : '暂停播放'}`);
+          return;
+        }
         if (action === 'switchMode') {
           const next = String((payload && payload.value) || 'default');
           const nextMode = MODE_META[next] ? next : 'default';

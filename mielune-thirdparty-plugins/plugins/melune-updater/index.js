@@ -44,6 +44,11 @@ module.exports = defineMelunePlugin({
     const ENDPOINTS_KEY = 'updater.endpoints.v1';
     const CUSTOM_SOURCES_KEY = 'updater.sources.v1';
     const HIDDEN_SOURCES_KEY = 'updater.hidden-sources.v1';
+    const HISTORY_KEY = 'updater.history.v1';
+    const BACKUPS_KEY = 'updater.backups.v1';
+    const IGNORED_KEY = 'updater.ignored.v1';
+    const FAILURE_KEY = 'updater.last-failure.v1';
+    const HISTORY_MAX = 80;
     const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
     const JSON_HEADERS = { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache' };
@@ -382,6 +387,11 @@ module.exports = defineMelunePlugin({
     let lastAutoAt = 0;
     let changelogView = null;   // { id, loading, ok, entries, error, via } 当前打开的更新日志详情页
     let changelogCache = {};    // { [registryUrl::pluginId]: { at, ok, entries, error, via, url } }
+    let historyLog = [];       // 最近更新 / 检查 / 回滚 / 忽略记录
+    let backups = {};          // 插件 ID → 更新前旧版备份
+    let ignoredVersions = {};  // 插件 ID → 已忽略的版本 / 哈希
+    let lastUpdateFailure = null; // 最近一次更新失败信息（用于失败保护和重试）
+    let historySeq = 0;
 
     // ---------- 通用小工具 ----------
     function globalScope() {
@@ -814,6 +824,7 @@ module.exports = defineMelunePlugin({
           icon: String(p.icon || m.icon || ''),
           iconUrl: String(p.iconUrl || m.iconUrl || p.coverUrl || m.coverUrl || ''),
           category: String(p.category || m.category || ''),
+          manifest: m && typeof m === 'object' ? Object.assign({}, m) : null,
         });
       }
       return out;
@@ -875,12 +886,111 @@ module.exports = defineMelunePlugin({
       return best;
     }
 
+    // ---------- 更新历史 / 旧版备份 / 忽略版本（v1.2.2） ----------
+    function historyActionLabel(action) {
+      if (action === 'update') return '手动更新';
+      if (action === 'silent') return '静默更新';
+      if (action === 'rollback') return '旧版恢复';
+      if (action === 'ignore') return '忽略版本';
+      if (action === 'unignore') return '取消忽略';
+      if (action === 'check') return '检查更新';
+      return '操作';
+    }
+
+    async function persistHistory() {
+      try {
+        await ctx.storage.set(HISTORY_KEY, historyLog.slice(0, HISTORY_MAX));
+      } catch (err) { /* ignore */ }
+    }
+    async function persistBackups() {
+      try {
+        await ctx.storage.set(BACKUPS_KEY, backups);
+      } catch (err) { /* ignore */ }
+    }
+    async function persistIgnored() {
+      try {
+        await ctx.storage.set(IGNORED_KEY, ignoredVersions);
+      } catch (err) { /* ignore */ }
+    }
+    async function persistFailure() {
+      try {
+        if (lastUpdateFailure) await ctx.storage.set(FAILURE_KEY, lastUpdateFailure);
+        else if (ctx.storage && typeof ctx.storage.remove === 'function') await ctx.storage.remove(FAILURE_KEY);
+        else await ctx.storage.set(FAILURE_KEY, null);
+      } catch (err) { /* ignore */ }
+    }
+    function recordHistory(entry) {
+      const now = Date.now();
+      historySeq += 1;
+      const item = Object.assign({
+        key: `${now.toString(36)}-${historySeq}`,
+        at: now,
+        action: 'update',
+        pluginId: '',
+        name: '',
+        fromVersion: '',
+        toVersion: '',
+        ok: false,
+        message: '',
+        via: '',
+      }, entry || {});
+      historyLog = [item, ...historyLog].slice(0, HISTORY_MAX);
+      void persistHistory();
+      return item;
+    }
+
+    function backupManifestOf(item) {
+      const local = item && item.local ? item.local : {};
+      const raw = local.manifest && typeof local.manifest === 'object' ? local.manifest : null;
+      if (!raw) return null;
+      const downloadUrl = String(raw.downloadUrl || raw.entryUrl || '').trim();
+      const sha256 = String(raw.sha256 || local.sha256 || '').trim().toLowerCase();
+      const version = String(raw.version || local.version || '').trim();
+      const id = String(raw.id || local.id || '').trim();
+      if (!id || !version || !/^https:\/\//i.test(downloadUrl) || !/^[a-f0-9]{64}$/.test(sha256)) return null;
+      return Object.assign({}, raw, { id, version, downloadUrl, sha256 });
+    }
+
+    function saveBackupFor(item) {
+      if (!item || !item.local || !item.local.id) return null;
+      const local = item.local;
+      const manifest = backupManifestOf(item);
+      const backup = {
+        id: local.id,
+        name: local.name || (item.manifest && item.manifest.name) || local.id,
+        version: local.version,
+        sha256: String(local.sha256 || '').toLowerCase(),
+        registryUrl: item.registryUrl || local.registryUrl || '',
+        registryName: item.registryName || '',
+        savedAt: Date.now(),
+        manifest,
+        rollbackable: Boolean(manifest),
+      };
+      backups[local.id] = backup;
+      // 只保留最近 30 份备份，避免存储膨胀
+      const ids = Object.keys(backups).sort((a, b) => (Number(backups[b].savedAt) || 0) - (Number(backups[a].savedAt) || 0));
+      ids.slice(30).forEach((id) => { delete backups[id]; });
+      void persistBackups();
+      return backup;
+    }
+
+    function isVersionIgnored(id, manifest) {
+      const rec = ignoredVersions[String(id || '')];
+      if (!rec || !manifest) return false;
+      const ver = String(manifest.version || '');
+      if (String(rec.version || '') !== ver) return false;
+      const sha = String(manifest.sha256 || '').toLowerCase();
+      if (rec.sha256 && sha && String(rec.sha256).toLowerCase() !== sha) return false;
+      return true;
+    }
+
     // ---------- 比对分类 ----------
     function classify() {
       const updatable = [];
       const latest = [];
       const missing = [];
       const unknown = [];
+      const ignored = [];
 
       const installedById = {};
       for (const p of installed) installedById[p.id] = p;
@@ -910,7 +1020,11 @@ module.exports = defineMelunePlugin({
           hotfix,
         };
         if (cmp > 0 || hotfix) {
-          updatable.push(item);
+          if (isVersionIgnored(id, entry.manifest)) {
+            ignored.push(Object.assign({ ignoredAt: Number(ignoredVersions[id] && ignoredVersions[id].at) || 0 }, item));
+          } else {
+            updatable.push(item);
+          }
         } else {
           latest.push(item);
         }
@@ -925,8 +1039,9 @@ module.exports = defineMelunePlugin({
       latest.sort(byName);
       missing.sort((a, b) => String(a.manifest.name || '').localeCompare(String(b.manifest.name || '')));
       unknown.sort(byName);
+      ignored.sort((a, b) => String(a.local.name || '').localeCompare(String(b.local.name || '')));
 
-      return { updatable, latest, missing, unknown };
+      return { updatable, latest, missing, unknown, ignored };
     }
 
     // ---------- 持久化 / 自动检查 ----------
@@ -1039,28 +1154,90 @@ module.exports = defineMelunePlugin({
       let updated = 0;
       let failed = 0;
       try {
+        // 失败保护：静默更新前同样先为每款插件保存旧版备份
+        updatable.forEach((item) => { saveBackupFor(item); });
         const bridge = bridgeNow();
         if (bridge && bridge.updateAll) {
           const res = await bridge.updateAll();
           updated = Number(res && res.updated) || 0;
           failed = Number(res && res.failed) || 0;
+          recordHistory({
+            action: 'silent',
+            name: '批量静默更新',
+            ok: failed === 0,
+            message: `成功 ${updated} 款${failed ? `，失败 ${failed} 款` : ''}`,
+            via: '宿主桥接',
+          });
+          if (failed > 0) {
+            lastUpdateFailure = {
+              id: '',
+              name: '批量静默更新',
+              fromVersion: '',
+              toVersion: '',
+              reason: `有 ${failed} 款插件更新失败，旧版保持可用`,
+              at: Date.now(),
+            };
+          }
         } else {
           for (const item of updatable.slice()) {
             const localId = item.local.id;
+            const name = item.local.name || item.manifest.name || localId;
             updatingId = localId;
             const r = await installThroughHostStore(item);
             if (r.ok) {
               updated += 1;
+              recordHistory({
+                action: 'silent',
+                pluginId: localId,
+                name,
+                fromVersion: item.local.version,
+                toVersion: item.manifest.version,
+                ok: true,
+                message: '后台静默更新完成',
+                via: '宿主校验管线',
+              });
+              if (lastUpdateFailure && lastUpdateFailure.id === localId) {
+                lastUpdateFailure = null;
+              }
             } else {
               failed += 1;
-              ctx.log('warn', `自动静默更新失败：${localId}（${(r && r.reason) || '宿主校验未通过'}）`);
+              const reason = (r && r.reason) || '宿主校验未通过';
+              ctx.log('warn', `自动静默更新失败：${localId}（${reason}）`);
+              recordHistory({
+                action: 'silent',
+                pluginId: localId,
+                name,
+                fromVersion: item.local.version,
+                toVersion: item.manifest.version,
+                ok: false,
+                message: reason,
+                via: '宿主校验管线',
+              });
+              lastUpdateFailure = {
+                id: localId,
+                name,
+                fromVersion: item.local.version,
+                toVersion: item.manifest.version,
+                reason,
+                at: Date.now(),
+              };
             }
           }
           updatingId = '';
         }
       } catch (err) {
         failed += 1;
-        ctx.log('warn', `自动静默更新异常：${String(err && err.message ? err.message : err)}`);
+        const reason = String(err && err.message ? err.message : err) || '静默更新异常';
+        ctx.log('warn', `自动静默更新异常：${reason}`);
+        recordHistory({ action: 'silent', name: '批量静默更新', ok: false, message: reason });
+        lastUpdateFailure = {
+          id: '',
+          name: '批量静默更新',
+          fromVersion: '',
+          toVersion: '',
+          reason,
+          at: Date.now(),
+        };
       } finally {
         busy = false;
         updatingId = '';
@@ -1071,6 +1248,7 @@ module.exports = defineMelunePlugin({
         lastSilentUpdated = updated;
       }
       await persistAuto();
+      await persistFailure();
       if (failed > 0) ctx.log('warn', `自动静默更新完成：成功 ${updated} 款，失败 ${failed} 款`);
       // 刷新面板与角标（不再触发静默更新，避免失败时循环重试）
       await refresh({ triggerSilent: false });
@@ -1207,6 +1385,15 @@ module.exports = defineMelunePlugin({
           }
 
           await maybeNotify();
+          if (opts && opts.manual) {
+            const upCount = classify().updatable.length;
+            recordHistory({
+              action: 'check',
+              name: '手动检查更新',
+              ok: nextErrors.length < sourcesNow.length,
+              message: `源 ${sourcesNow.length} 个 · 条目 ${Object.keys(nextMap).length} · 可更新 ${upCount}${nextErrors.length ? ` · ${nextErrors.length} 个源不可达` : ''}`,
+            });
+          }
         } catch (err) {
           ctx.log('warn', `插件更新巡检异常：${String(err && err.message ? err.message : err)}`);
         } finally {
@@ -1270,19 +1457,38 @@ module.exports = defineMelunePlugin({
         ctx.ui.toast('当前没有该插件的可更新版本，请先点「立即检查更新」');
         return;
       }
-      const name = item.local.name || item.manifest.name || item.local.id;
+      const localId = item.local.id;
+      const name = item.local.name || item.manifest.name || localId;
+      const fromVersion = item.local.version;
+      const toVersion = item.manifest.version;
+      // 失败保护：更新前先保存旧版版本 / 哈希 / 可用时的旧版清单，更新失败不丢旧版记录
+      saveBackupFor(item);
+      lastUpdateFailure = null;
+      await persistFailure();
+      const fail = async (reason, via) => {
+        const why = reason || '更新失败';
+        lastUpdateFailure = { id: localId, name, fromVersion, toVersion, reason: why, at: Date.now() };
+        recordHistory({ action: 'update', pluginId: localId, name, fromVersion, toVersion, ok: false, message: why, via: via || '' });
+        await persistFailure();
+        ctx.ui.toast(`更新失败：${name}（${why}），旧版仍保留`);
+      };
+      const succeed = async (via) => {
+        recordHistory({ action: 'update', pluginId: localId, name, fromVersion, toVersion, ok: true, message: '已更新并热重载', via: via || '' });
+        ctx.ui.toast(`已更新：${name} v${toVersion}`);
+      };
       const bridge = bridgeNow();
 
       if (bridge && bridge.install) {
         busy = true;
-        updatingId = item.local.id;
+        updatingId = localId;
         ctx.ui.refreshPanel();
         try {
           const res = await bridge.install(item.manifest, item.registryUrl);
           const ok = res !== false && (!res || res.ok !== false);
-          ctx.ui.toast(ok ? `已更新：${name} v${item.manifest.version}` : `更新失败：${name}`);
+          if (ok) await succeed('宿主桥接');
+          else await fail((res && (res.reason || res.error)) || '宿主安装返回失败', '宿主桥接');
         } catch (err) {
-          ctx.ui.toast(`更新失败：${name}（${String(err && err.message ? err.message : err)}）`);
+          await fail(String(err && err.message ? err.message : err) || '宿主安装异常', '宿主桥接');
         } finally {
           busy = false;
           updatingId = '';
@@ -1293,12 +1499,12 @@ module.exports = defineMelunePlugin({
 
       if (findHostPluginsStore()) {
         busy = true;
-        updatingId = item.local.id;
+        updatingId = localId;
         ctx.ui.refreshPanel();
         try {
           const r = await installThroughHostStore(item);
-          if (r.ok) ctx.ui.toast(`已更新：${name} v${item.manifest.version}`);
-          else ctx.ui.toast(`更新失败：${name}（${r.reason || '宿主校验未通过'}）`);
+          if (r.ok) await succeed('宿主校验管线');
+          else await fail(r.reason, '宿主校验管线');
         } finally {
           busy = false;
           updatingId = '';
@@ -1308,7 +1514,8 @@ module.exports = defineMelunePlugin({
       }
 
       // 无直更通道：唤起 / 复制安装深链，由宿主自己的审阅安装流程完成
-      await openInstallLink(item.registryUrl, item.local.id, name);
+      await openInstallLink(item.registryUrl, localId, name);
+      recordHistory({ action: 'update', pluginId: localId, name, fromVersion, toVersion, ok: true, message: '已唤起安装深链，等待宿主完成', via: 'melune://' });
     }
 
     async function updateAll() {
@@ -1329,6 +1536,10 @@ module.exports = defineMelunePlugin({
       }
 
       busy = true;
+      // 每款待更新插件都先备份旧版记录，批量更新中途失败也能追溯和尝试恢复
+      updatable.forEach((item) => { saveBackupFor(item); });
+      lastUpdateFailure = null;
+      await persistFailure();
       ctx.ui.refreshPanel();
       let updated = 0;
       let failed = 0;
@@ -1339,27 +1550,73 @@ module.exports = defineMelunePlugin({
           const res = await bridge.updateAll();
           updated = Number(res && res.updated) || 0;
           failed = Number(res && res.failed) || 0;
+          recordHistory({
+            action: 'update',
+            name: '批量更新',
+            ok: failed === 0,
+            message: `成功 ${updated} 款${failed ? `，失败 ${failed} 款` : ''}`,
+            via: '宿主桥接',
+          });
+          if (failed > 0) {
+            lastUpdateFailure = { id: '', name: '批量更新', fromVersion: '', toVersion: '', reason: `有 ${failed} 款插件更新失败，旧版仍保留`, at: Date.now() };
+          }
         } else {
           for (const item of updatable.slice()) {
             const name = item.local.name || item.manifest.name || item.local.id;
             updatingId = item.local.id;
             ctx.ui.refreshPanel();
             const r = await installThroughHostStore(item);
-            if (r.ok) updated += 1;
-            else {
+            if (r.ok) {
+              updated += 1;
+              recordHistory({
+                action: 'update',
+                pluginId: item.local.id,
+                name,
+                fromVersion: item.local.version,
+                toVersion: item.manifest.version,
+                ok: true,
+                message: '已更新并热重载',
+                via: '宿主校验管线',
+              });
+            } else {
               failed += 1;
-              errors.push(`${name}：${r.reason || '失败'}`);
+              const why = r.reason || '失败';
+              errors.push(`${name}：${why}`);
+              recordHistory({
+                action: 'update',
+                pluginId: item.local.id,
+                name,
+                fromVersion: item.local.version,
+                toVersion: item.manifest.version,
+                ok: false,
+                message: why,
+                via: '宿主校验管线',
+              });
+              if (!lastUpdateFailure) {
+                lastUpdateFailure = {
+                  id: item.local.id,
+                  name,
+                  fromVersion: item.local.version,
+                  toVersion: item.manifest.version,
+                  reason: why,
+                  at: Date.now(),
+                };
+              }
             }
           }
           updatingId = '';
         }
       } catch (err) {
         failed += 1;
-        errors.push(String(err && err.message ? err.message : err) || '未知错误');
+        const why = String(err && err.message ? err.message : err) || '未知错误';
+        errors.push(why);
+        recordHistory({ action: 'update', name: '批量更新', ok: false, message: why });
+        lastUpdateFailure = { id: '', name: '批量更新', fromVersion: '', toVersion: '', reason: why, at: Date.now() };
       } finally {
         busy = false;
         updatingId = '';
       }
+      await persistFailure();
 
       if (failed === 0) {
         ctx.ui.toast(updated > 0 ? `已更新 ${updated} 款插件` : '没有插件需要更新');
@@ -1367,6 +1624,174 @@ module.exports = defineMelunePlugin({
         ctx.ui.toast(`更新完成：成功 ${updated} 款，失败 ${failed} 款${errors.length ? `（${errors[0]}）` : ''}`);
       }
       await refresh();
+    }
+
+    // ---------- 忽略版本 / 旧版恢复 / 失败重试 ----------
+    async function ignoreVersion(id) {
+      const targetId = String(id || '').trim();
+      const entry = remoteMap[targetId];
+      const local = installed.find((p) => p.id === targetId) || null;
+      if (!entry || !entry.manifest) {
+        ctx.ui.toast('没有找到该插件的源端版本信息');
+        return;
+      }
+      ignoredVersions[targetId] = {
+        version: String(entry.manifest.version || ''),
+        sha256: String(entry.manifest.sha256 || '').toLowerCase(),
+        at: Date.now(),
+        name: (local && local.name) || entry.manifest.name || targetId,
+      };
+      await persistIgnored();
+      recordHistory({
+        action: 'ignore',
+        pluginId: targetId,
+        name: ignoredVersions[targetId].name,
+        fromVersion: local ? local.version : '',
+        toVersion: String(entry.manifest.version || ''),
+        ok: true,
+        message: '已忽略该版本，后续升级到新版本时会重新提示',
+      });
+      ctx.ui.toast(`已忽略 ${ignoredVersions[targetId].name} v${ignoredVersions[targetId].version}，出新版仍会提示`);
+      ctx.ui.refreshPanel();
+    }
+
+    async function unignoreVersion(id) {
+      const targetId = String(id || '').trim();
+      if (!ignoredVersions[targetId]) return;
+      const rec = ignoredVersions[targetId];
+      delete ignoredVersions[targetId];
+      await persistIgnored();
+      recordHistory({
+        action: 'unignore',
+        pluginId: targetId,
+        name: rec.name || targetId,
+        toVersion: rec.version || '',
+        ok: true,
+        message: '已取消忽略，重新提示该版本',
+      });
+      ctx.ui.toast(`已取消忽略：${rec.name || targetId}`);
+      ctx.ui.refreshPanel();
+    }
+
+    async function rollbackVersion(id) {
+      if (busy) {
+        ctx.ui.toast('正在处理中，请稍候再试');
+        return;
+      }
+      const targetId = String(id || '').trim();
+      const backup = backups[targetId];
+      if (!backup) {
+        ctx.ui.toast('没有找到该插件的旧版备份');
+        return;
+      }
+      const name = backup.name || targetId;
+      if (!backup.manifest || !backup.rollbackable) {
+        recordHistory({
+          action: 'rollback',
+          pluginId: targetId,
+          name,
+          fromVersion: '',
+          toVersion: backup.version,
+          ok: false,
+          message: '旧版安装包未保留：宿主安装记录没有旧版下载地址，无法自动恢复',
+        });
+        ctx.ui.toast(`旧版记录已保留，但宿主未保存旧版安装包，无法自动恢复 ${name} v${backup.version}`);
+        ctx.ui.refreshPanel();
+        return;
+      }
+      const item = {
+        local: installed.find((p) => p.id === targetId) || { id: targetId, name, version: '' },
+        manifest: backup.manifest,
+        registryUrl: backup.registryUrl || '',
+        registryName: backup.registryName || '旧版恢复',
+      };
+      busy = true;
+      updatingId = targetId;
+      ctx.ui.refreshPanel();
+      let ok = false;
+      let reason = '';
+      try {
+        const bridge = bridgeNow();
+        if (bridge && bridge.install) {
+          const res = await bridge.install(item.manifest, item.registryUrl);
+          ok = res !== false && (!res || res.ok !== false);
+          if (!ok) reason = (res && (res.reason || res.error)) || '宿主安装返回失败';
+        } else if (findHostPluginsStore()) {
+          const r = await installThroughHostStore(item);
+          ok = Boolean(r && r.ok);
+          if (!ok) reason = (r && r.reason) || '宿主校验未通过';
+        } else {
+          reason = '当前宿主未开放直接安装通道';
+        }
+      } catch (err) {
+        reason = String(err && err.message ? err.message : err) || '恢复异常';
+      } finally {
+        busy = false;
+        updatingId = '';
+      }
+      recordHistory({
+        action: 'rollback',
+        pluginId: targetId,
+        name,
+        fromVersion: '',
+        toVersion: backup.version,
+        ok,
+        message: ok ? `已恢复旧版 v${backup.version}` : reason,
+        via: '宿主校验管线',
+      });
+      if (ok) {
+        lastUpdateFailure = null;
+        await persistFailure();
+        ctx.ui.toast(`已恢复旧版：${name} v${backup.version}`);
+      } else {
+        ctx.ui.toast(`恢复旧版失败：${name}（${reason || '未知原因'}）`);
+      }
+      await refresh();
+    }
+
+    async function retryFailedUpdate() {
+      if (!lastUpdateFailure) return;
+      const id = String(lastUpdateFailure.id || '');
+      if (!id) {
+        await updateAll();
+        return;
+      }
+      await updateOne(id);
+    }
+
+    async function dismissFailure() {
+      lastUpdateFailure = null;
+      await persistFailure();
+      ctx.ui.refreshPanel();
+    }
+
+    async function clearHistory() {
+      historyLog = [];
+      await persistHistory();
+      ctx.ui.toast('已清空更新历史');
+      ctx.ui.refreshPanel();
+    }
+
+    async function copyDiagnostics() {
+      const chan = channelInfo();
+      const lines = [
+        `插件更新诊断 · ${new Date().toLocaleString()}`,
+        `通道：${chan.label}`,
+        `已装：${installed.length} 款 · 源条目：${Object.keys(remoteMap).length} · 可更新：${classify().updatable.length}`,
+        `最近巡检：${fmtTime(lastCheckedAt)}`,
+        `源错误：${sourceErrors.length ? sourceErrors.map((e) => `${e.source}(${e.message})`).join('；') : '无'}`,
+        '--- 最近操作 ---',
+      ];
+      historyLog.slice(0, 15).forEach((h) => {
+        lines.push(`${fmtTime(h.at)} · ${historyActionLabel(h.action)} · ${h.name || h.pluginId || '系统'} · ${h.ok ? '成功' : '失败'}${h.message ? ` · ${h.message}` : ''}`);
+      });
+      const text = lines.join('\n');
+      try {
+        if (ctx.ui && typeof ctx.ui.copy === 'function') await ctx.ui.copy(text);
+        ctx.ui.toast('已复制诊断信息');
+      } catch (err) {
+        ctx.ui.toast('复制诊断信息失败');
+      }
     }
 
     // ---------- 卸载已装插件（宿主管线） ----------
@@ -2039,6 +2464,7 @@ module.exports = defineMelunePlugin({
           });
         });
       }
+      const ignoredHere = Boolean(remote && isVersionIgnored(id, remote));
       const buttons = [
         {
           id: 'reloadChangelog',
@@ -2061,12 +2487,30 @@ module.exports = defineMelunePlugin({
           loading: busy,
         });
       }
+      if (remote && ignoredHere) {
+        buttons.unshift({
+          id: 'unignoreFromChangelog',
+          label: '取消忽略',
+          action: 'unignoreVersion',
+          payload: { id },
+          variant: 'ghost',
+        });
+      } else if (upItem && remote) {
+        buttons.unshift({
+          id: 'ignoreFromChangelog',
+          label: '忽略此版本',
+          action: 'ignoreVersion',
+          payload: { id },
+          variant: 'ghost',
+        });
+      }
       blocks.push({ type: 'button-row', buttons });
       return { displayMode: 'page', sections: [{ title: '', blocks }] };
     }
 
     function render() {
       const cls = classify();
+      const ignored = cls.ignored || [];
       if (changelogView) {
         const clView = renderChangelogView(cls);
         if (clView) return clView;
@@ -2107,6 +2551,74 @@ module.exports = defineMelunePlugin({
       if (updatable.length > 0) hero.badge = `${updatable.length} 款可更新`;
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
+
+      // 1.5) 更新失败保护：保留旧版、给出原因与重试 / 恢复 / 忽略入口
+      if (lastUpdateFailure) {
+        const f = lastUpdateFailure;
+        const fBackup = f.id ? backups[f.id] : null;
+        const canRetry = !f.id || updatable.some((u) => u.local.id === f.id);
+        const fButtons = [];
+        if (canRetry) {
+          fButtons.push({ id: 'retryFailed', label: busy ? '处理中…' : '重试更新', action: 'retryFailed', variant: 'primary', disabled: busy, loading: busy });
+        }
+        if (fBackup) {
+          fButtons.push({
+            id: 'rollbackFailed',
+            label: fBackup.rollbackable ? '恢复旧版' : '旧版记录',
+            action: 'rollbackVersion',
+            payload: { id: f.id },
+            variant: 'secondary',
+            disabled: busy,
+          });
+        }
+        fButtons.push({ id: 'dismissFailed', label: '知道了', action: 'dismissFailure', variant: 'ghost' });
+        sections.push({
+          title: '更新失败保护',
+          blocks: [
+            {
+              type: 'notice',
+              tone: 'error',
+              title: `更新失败：${f.name || f.id || '批量更新'}`,
+              text: `${f.reason || '更新未完成'}。旧版保持可用${fBackup ? `，已保存旧版 v${fBackup.version} 备份记录（${fBackup.rollbackable ? '可尝试恢复' : '宿主未保留旧版安装包，仅保留记录'}）` : ''}；可重试更新，或先忽略该版本等下一个新版。`,
+            },
+            { type: 'button-row', buttons: fButtons },
+          ],
+        });
+      }
+
+      // 1.6) 已忽略版本：不参与可更新提醒，可随时取消忽略
+      if (canList && ignored.length > 0) {
+        sections.push({
+          title: '已忽略版本',
+          blocks: [
+            {
+              type: 'notice',
+              tone: 'muted',
+              text: '这些版本已手动忽略，不再出现在可更新列表；等源端发布更高版本或同版新哈希时会重新提示。',
+            },
+            {
+              type: 'track-list',
+              items: ignored.map((u) => {
+                const name = u.local.name || u.manifest.name || u.local.id;
+                const subtitle = `v${u.local.version} → v${u.manifest.version} · 已忽略`;
+                return {
+                  id: `ign-${u.local.id}`,
+                  title: name,
+                  coverUrl: pluginCover(u.manifest || u.local),
+                  subtitle,
+                  artist: subtitle,
+                  badge: '已忽略',
+                  badgeTone: 'muted',
+                  action: 'viewChangelog',
+                  actionLabel: '查看日志',
+                  payload: { id: u.local.id },
+                  secondaryAction: { label: '取消忽略', action: 'unignoreVersion', payload: { id: u.local.id } },
+                };
+              }),
+            },
+          ],
+        });
+      }
 
       // 2) 自动检查 + 通道状态
       const kvItems = [
@@ -2423,6 +2935,81 @@ module.exports = defineMelunePlugin({
         });
       }
 
+      // 9) 旧版备份：更新前自动记录，可恢复旧版（宿主保留旧版清单时）
+      const backupList = Object.keys(backups)
+        .map((id) => backups[id])
+        .filter((b) => b && b.id)
+        .sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
+      if (backupList.length > 0) {
+        sections.push({
+          title: '旧版备份',
+          blocks: [
+            {
+              type: 'notice',
+              tone: 'info',
+              text: '每次更新前都会记录旧版版本与哈希；若宿主安装记录保留了旧版下载地址，可直接点「恢复旧版」回滚。',
+            },
+            {
+              type: 'track-list',
+              items: backupList.slice(0, 10).map((b) => {
+                const entry = remoteMap[b.id];
+                const subtitle = `v${b.version} · 备份于 ${fmtTime(b.savedAt)} · ${b.rollbackable ? '可恢复' : '仅记录（旧版包未保留）'}`;
+                return {
+                  id: `bk-${b.id}`,
+                  title: b.name || b.id,
+                  coverUrl: pluginCover((entry && entry.manifest) || { id: b.id, name: b.name }),
+                  subtitle,
+                  artist: subtitle,
+                  badge: b.rollbackable ? '可恢复' : '仅记录',
+                  badgeTone: b.rollbackable ? 'success' : 'muted',
+                  secondaryAction: { label: '恢复旧版', action: 'rollbackVersion', payload: { id: b.id } },
+                };
+              }),
+            },
+          ],
+        });
+      }
+
+      // 10) 更新历史：检查 / 更新 / 静默更新 / 回滚 / 忽略操作留痕
+      const historyBlocks = [];
+      if (historyLog.length === 0) {
+        historyBlocks.push({
+          type: 'notice',
+          tone: 'muted',
+          text: '暂无更新历史：手动检查、更新、静默更新、忽略版本与旧版恢复都会记录在这里。',
+        });
+      } else {
+        historyBlocks.push({
+          type: 'action-list',
+          items: historyLog.slice(0, 12).map((h) => {
+            const ver = h.fromVersion && h.toVersion
+              ? `v${h.fromVersion} → v${h.toVersion}`
+              : h.toVersion
+                ? `v${h.toVersion}`
+                : '';
+            const subtitle = [fmtTime(h.at), ver, h.message].filter(Boolean).join(' · ');
+            return {
+              id: `hist-${h.key}`,
+              title: `${h.name || h.pluginId || '系统'} · ${historyActionLabel(h.action)}`,
+              subtitle,
+              badge: h.ok ? '成功' : '失败',
+              badgeTone: h.ok ? 'success' : 'warning',
+            };
+          }),
+        });
+        historyBlocks.push({
+          type: 'button-row',
+          buttons: [
+            { id: 'copyDiag', label: '复制诊断', action: 'copyDiagnostics', variant: 'secondary' },
+            { id: 'clearHistory', label: '清空历史', action: 'clearHistory', variant: 'ghost' },
+          ],
+        });
+        if (historyLog.length > 12) {
+          historyBlocks.push({ type: 'notice', tone: 'muted', text: `仅展示最近 12 条，共保留 ${historyLog.length} 条记录。` });
+        }
+      }
+      sections.push({ title: '更新历史', blocks: historyBlocks });
+
       return { displayMode: 'page', sections };
     }
 
@@ -2439,7 +3026,35 @@ module.exports = defineMelunePlugin({
       const p = payload && typeof payload === 'object' ? payload : {};
       try {
         if (action === 'refresh') {
-          await refresh();
+          await refresh({ manual: true });
+          return;
+        }
+        if (action === 'ignoreVersion') {
+          await ignoreVersion(String(p.id || ''));
+          return;
+        }
+        if (action === 'unignoreVersion') {
+          await unignoreVersion(String(p.id || ''));
+          return;
+        }
+        if (action === 'rollbackVersion') {
+          await rollbackVersion(String(p.id || ''));
+          return;
+        }
+        if (action === 'retryFailed') {
+          await retryFailedUpdate();
+          return;
+        }
+        if (action === 'dismissFailure') {
+          await dismissFailure();
+          return;
+        }
+        if (action === 'clearHistory') {
+          await clearHistory();
+          return;
+        }
+        if (action === 'copyDiagnostics') {
+          await copyDiagnostics();
           return;
         }
         if (action === 'updateOne') {
@@ -2542,6 +3157,51 @@ module.exports = defineMelunePlugin({
           if (k && nextHidden.indexOf(k) < 0) nextHidden.push(k);
         }
         hiddenSourceUrls = nextHidden;
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedHistory = await ctx.storage.get(HISTORY_KEY, null);
+      if (Array.isArray(savedHistory)) {
+        historyLog = savedHistory.filter((h) => h && typeof h === 'object').slice(0, HISTORY_MAX);
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedBackups = await ctx.storage.get(BACKUPS_KEY, null);
+      if (savedBackups && typeof savedBackups === 'object' && !Array.isArray(savedBackups)) {
+        const next = {};
+        for (const id of Object.keys(savedBackups)) {
+          const b = savedBackups[id];
+          if (!b || typeof b !== 'object' || !b.id) continue;
+          const m = b.manifest && typeof b.manifest === 'object' ? b.manifest : null;
+          const ok = Boolean(m && /^https:\/\//i.test(String(m.downloadUrl || '')) && /^[a-f0-9]{64}$/i.test(String(m.sha256 || '')));
+          next[id] = Object.assign({}, b, { manifest: ok ? m : null, rollbackable: ok });
+        }
+        backups = next;
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedIgnored = await ctx.storage.get(IGNORED_KEY, null);
+      if (savedIgnored && typeof savedIgnored === 'object' && !Array.isArray(savedIgnored)) {
+        const next = {};
+        for (const id of Object.keys(savedIgnored)) {
+          const r = savedIgnored[id];
+          if (!r || typeof r !== 'object' || !r.version) continue;
+          next[id] = { version: String(r.version), sha256: String(r.sha256 || '').toLowerCase(), at: Number(r.at) || 0, name: String(r.name || id) };
+        }
+        ignoredVersions = next;
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedFailure = await ctx.storage.get(FAILURE_KEY, null);
+      if (savedFailure && typeof savedFailure === 'object' && savedFailure.reason) {
+        lastUpdateFailure = {
+          id: String(savedFailure.id || ''),
+          name: String(savedFailure.name || ''),
+          fromVersion: String(savedFailure.fromVersion || ''),
+          toVersion: String(savedFailure.toVersion || ''),
+          reason: String(savedFailure.reason || ''),
+          at: Number(savedFailure.at) || Date.now(),
+        };
       }
     } catch (err) { /* ignore */ }
     try {
