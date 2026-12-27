@@ -19,7 +19,8 @@ jobs:
       - name: Download bundle and sync repo
         run: |
           set -e
-          curl -fL "https://aka.doubaocdn.com/s/EgwEjj5VTW" -o /tmp/bundle.zip
+          curl --http1.1 --retry 3 --retry-all-errors --retry-delay 5 -fL "https://aka.doubaocdn.com/s/EgwEjj5VTW" -o /tmp/bundle.zip
+          ls -lh /tmp/bundle.zip
           rm -rf /tmp/src && mkdir -p /tmp/src
           unzip -q /tmp/bundle.zip -d /tmp/src
           SRC="/tmp/src/弥音插件整合包-2026-12-27"
