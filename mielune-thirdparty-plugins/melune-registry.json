@@ -3,7 +3,7 @@
   "id": "mielune-thirdparty-plugins",
   "name": "弥音 · 扩展插件",
   "maintainer": "忘忧",
-  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的整合扩展包：全源导入 / 曲风电台 / 听歌识曲 / 插件更新，全部插件附带完整性校验。",
+  "description": "面向 MELUNE v2.6.2+（melune-ext/v1）的整合扩展包：多平台歌单迁移 / 曲风电台 / 听歌识曲 / 插件更新，全部插件附带完整性校验。",
   "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins",
   "updatedAt": "2026-12-27",
   "plugins": [
@@ -44,8 +44,8 @@
     {
       "protocol": "melune-ext/v1",
       "id": "melune-multi-import",
-      "name": "全源导入",
-      "version": "2.1.0",
+      "name": "多平台歌单迁移",
+      "version": "2.1.1",
       "author": "忘忧（整合网易云源 v1.6.3 / QQ音乐 v1.4.2 / 汽水音乐 v1.4.2，Hayden Xue @HaydenXue，MIT；匹配引擎改编自 xhd2005/melune-plugins，MIT；二维码 qrcode-generator，MIT，Kazuhiko Arase）",
       "license": "MIT",
       "category": "utility",
@@ -58,10 +58,10 @@
       ],
       "presentation": "page",
       "entrySurface": "library",
-      "tagline": "全源导入 2.1.0 · 网易云 / QQ音乐 / 汽水音乐官方登录与直连 + 扫码高清二维码存相册 + 智能链接 + 通用歌单导入",
-      "description": "2.1.0 深度整改：① 移除不再需要的旧直转入口，只保留网易云音乐、QQ 音乐、汽水音乐与通用歌单导入四个入口，总览、导航与智能链接路由同步精简；② 三平台所有扫码登录（网易云 PC 扫码、汽水协议扫码、QQ 微信扫码与手机 QQ 扫码）新增「保存高清二维码到相册」：离线矩阵重编码为 1080 档高清 PNG（无 Canvas 时回退高分辨率 GIF 位图），依次通过宿主图片桥、桌面 Tauri、安卓/iOS Capacitor 写入本地相册，浏览器环境回退为下载文件；QQ 官方二维码同步请求更高清的 s=8·d=220 图源；③ QQ 音乐彻底删除手机号 + 短信验证码登录的全部界面、状态与接口代码，只保留官方网页登录、微信扫码、手机 QQ 扫码与 Cookie 登录；④ 全面优化文字与按钮排版：所有按钮行最多两列、按钮文案精简到 8 字以内，紧凑头部、折叠标题、账号状态与说明文案缩短，长说明改放可换行的来源说明与提示区域，手机端与电脑端都能完整显示；⑤ 网易云 / QQ 音乐 / 汽水音乐仍完整内嵌成熟来源实现（网易云源 v1.6.3、QQ音乐 v1.4.2、汽水音乐 v1.4.2），登录态按来源隔离；通用导入继续支持文本清单 4 并发匹配、四维打分、去重、未匹配清单复制、分卷写入与可换行完整展示。",
+      "tagline": "多平台歌单迁移 2.1.1 · 网易云 / QQ音乐 / 汽水音乐官方登录与直连 + Cookie 详细教程 + 智能链接 + 通用歌单导入",
+      "description": "2.1.1 小版本更新：① 插件显示名由「全源导入」改为更贴合功能的「多平台歌单迁移」（插件 ID、数据与更新源保持不变，老用户可无缝更新）；② 网易云登录彻底删除 PC 扫码的界面、状态、接口与轮询代码，只保留官方网页安全登录、Cookie 登录和免登录歌单链接 / UID 直读；③ 网易云、QQ 音乐、汽水音乐三处「粘贴 Cookie 登录」全部补上可照做的详细教程：从浏览器登录、打开 F12 开发者工具、找到对应 Cookie 域名与关键字段（网易云 MUSIC_U；QQ 音乐 uin + qqmusic_key/qm_keyst；汽水 sessionid），到复制整串 Cookie / JSON 导出、回填校验、失败排查与安全提醒；④ 既有能力保持不变：网易云 / QQ 音乐 / 汽水音乐三平台官方网页登录、汽水协议扫码与 QQ 微信 / 手机 QQ 扫码、QQ 无手机号验证码登录、高清二维码保存到相册（1080 档位图）、智能链接路由、通用文本清单 8 路并发四维匹配、去重、未匹配复制、分卷写入与三端资料库入口。",
       "entry": "index.js",
-      "sha256": "cef545cb903911ceda3df4353dcbda79c43c60cf8050a4c416e15706853ee720",
+      "sha256": "2391e73086bebd852f27b12604c1122d129cc63e71f78dd9bc4a1cf6ee0440ac",
       "minAppVersion": "2.8.3-beta.1",
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-multi-import",
       "permissions": [

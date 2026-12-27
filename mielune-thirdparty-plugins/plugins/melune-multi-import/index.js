@@ -1,4 +1,4 @@
-// melune-multi-import v2.1.0 — 全源导入 · 多平台歌单工作台 (melune-ext/v1)
+// melune-multi-import v2.1.1 — 多平台歌单迁移 · 网易云 / QQ音乐 / 汽水音乐 / 通用歌单工作台 (melune-ext/v1)
 // 底层重写：整合 网易云源 v1.6.3 / QQ音乐 v1.4.2 / 汽水音乐 v1.4.2（Hayden Xue @HaydenXue, MIT）
 // 的端侧登录、歌单直读、4 并发匹配导入与音源解析能力；另含智能链接路由、高清二维码相册保存与通用文本导入。
 // 所有请求均由本机直连平台官方公开接口，不经任何中转服务器；登录凭证只保存在插件隔离沙箱。
@@ -243,8 +243,6 @@ async function setupNetease(ctx) {
     });
 
     let activeTab = 'browse'; // 'browse' | 'search' | 'connect' | 'settings'
-    let qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
-    let qrPollTimer = null;
     let webLoginBusy = false;
     let manualCookieInput = '';
     let linkInput = '';
@@ -258,20 +256,12 @@ async function setupNetease(ctx) {
     let selectedPlaylist = null;
     let importing = { active: false, playlistName: '', done: 0, total: 0, matched: 0, statusText: '' };
 
-    function stopQrPolling() {
-      if (qrPollTimer) {
-        ctx.__clearInterval(qrPollTimer);
-        qrPollTimer = null;
-      }
-    }
-
     async function startNeteaseWebLogin() {
       if (!ctx.auth || typeof ctx.auth.openWebLogin !== 'function') {
         ctx.ui.toast('请先更新弥音客户端至 v2.8.3-beta.6 以上，即可使用官方网页安全登录', 3600);
         return;
       }
       if (webLoginBusy) return;
-      stopQrPolling();
       webLoginBusy = true;
       ctx.ui.refreshPanel();
       try {
@@ -695,73 +685,6 @@ async function setupNetease(ctx) {
         ctx.ui.toast('未识别到网易云歌单链接或 UID，请在网易云点击「分享 → 复制链接」');
       } finally {
         parsingLink = false;
-        ctx.ui.refreshPanel();
-      }
-    }
-
-    async function startQrLogin() {
-      stopQrPolling();
-      qrState = { unikey: '', url: '', status: 'waiting', statusText: '正在生成 PC 通道安全二维码…' };
-      ctx.ui.refreshPanel();
-      try {
-        const keyRes = await eapiPost('/api/login/qrcode/unikey', { type: 3 });
-        const keyCode = Number((keyRes && keyRes.json && keyRes.json.code) || 0);
-        const unikey = String((keyRes && keyRes.json && keyRes.json.unikey) || '').trim();
-        if (keyCode === -462 || keyCode === 8821) {
-          qrState = { unikey: '', url: '', status: 'blocked', statusText: `触发网易风控 (${keyCode})，建议改用上方免登录直读或 Cookie` };
-          ctx.ui.refreshPanel();
-          return;
-        }
-        if (!unikey) throw new Error('获取二维码凭证失败');
-        qrState = {
-          unikey,
-          url: `https://music.163.com/login?codekey=${unikey}`,
-          status: 'waiting',
-          statusText: '建议用手机镜头直接扫电脑/另一台设备屏幕确认',
-        };
-        ctx.ui.refreshPanel();
-        qrPollTimer = ctx.__setInterval(async () => {
-          if (!qrState.unikey || qrState.status === 'success' || qrState.status === 'expired' || qrState.status === 'blocked') {
-            stopQrPolling();
-            return;
-          }
-          try {
-            const chk = await eapiPost('/api/login/qrcode/client/login', { key: qrState.unikey, type: 3 });
-            const code = Number((chk && chk.json && chk.json.code) || 0);
-            if (code === 800) {
-              qrState = { ...qrState, status: 'expired', statusText: '二维码已过期，点击刷新重新生成' };
-              stopQrPolling();
-              ctx.ui.refreshPanel();
-            } else if (code === 802) {
-              qrState = { ...qrState, status: 'scanned', statusText: '已扫码，请在网易云 App 点击确认登录' };
-              ctx.ui.refreshPanel();
-            } else if (code === -462 || code === 8821) {
-              qrState = { ...qrState, status: 'blocked', statusText: `网易环境校验拦截 (${code})，请改用免登录直读或 Cookie` };
-              stopQrPolling();
-              ctx.ui.refreshPanel();
-            } else if (code === 803) {
-              const musicU = extractMusicU(chk.setCookies) || extractMusicU((chk.json && chk.json.cookie) || '');
-              stopQrPolling();
-              if (!musicU) {
-                qrState = { ...qrState, status: 'expired', statusText: '未捕获登录凭证，请改用 Cookie 登录' };
-                ctx.ui.refreshPanel();
-                return;
-              }
-              auth = { ...auth, musicU };
-              await ctx.storage.set(STORAGE_AUTH_KEY, auth);
-              await fetchAccountProfile();
-              qrState = { ...qrState, status: 'success', statusText: `欢迎回来，${auth.nickname}` };
-              activeTab = 'browse';
-              ctx.ui.haptic('success');
-              ctx.ui.toast(`网易云登录成功：${auth.nickname || '已认证'}`);
-              void loadUserPlaylists();
-            }
-          } catch {
-            // retry next tick
-          }
-        }, 2500);
-      } catch (e) {
-        qrState = { unikey: '', url: '', status: 'expired', statusText: `生成失败：${(e && e.message) || '网络异常'}` };
         ctx.ui.refreshPanel();
       }
     }
@@ -1327,7 +1250,6 @@ async function setupNetease(ctx) {
                       action: 'startWebLogin',
                       variant: 'primary',
                     },
-                    { id: 'ncmStartQrTop', label: 'PC 扫码', action: 'startQr', variant: 'secondary' },
                   ],
                 },
               ],
@@ -1365,36 +1287,6 @@ async function setupNetease(ctx) {
               blocks: [
                 {
                   type: 'collapsible',
-                  id: 'ncmQrFold',
-                  title: '扫码登录（解锁 VIP 歌单）',
-                  badge: 'type: 3',
-                  defaultOpen: Boolean(qrState.url),
-                  blocks: qrState.url
-                    ? [
-                        {
-                          type: 'qr-card',
-                          id: 'ncmQrLogin',
-                          value: qrState.url,
-                          title: '网易云音乐 PC 通道扫码',
-                          statusText: qrState.statusText,
-                          subtitle: '请用另一台手机扫码；也可点下方按钮把高清二维码保存到相册。',
-                          actionLabel: '保存高清二维码到相册',
-                          action: 'saveQr',
-                        },
-                        {
-                          type: 'button-row',
-                          buttons: [{ id: 'ncmRefreshQr', label: '刷新二维码', action: 'startQr', variant: 'secondary' }],
-                        },
-                      ]
-                    : [
-                        {
-                          type: 'button-row',
-                          buttons: [{ id: 'ncmGenQr', label: '生成登录二维码', action: 'startQr', variant: 'primary' }],
-                        },
-                      ],
-                },
-                {
-                  type: 'collapsible',
                   id: 'ncmCookieFold',
                   title: '粘贴 Cookie 登录',
                   badge: '最稳定',
@@ -1403,11 +1295,62 @@ async function setupNetease(ctx) {
                       type: 'text-input',
                       id: 'ncmCookieInput',
                       label: 'MUSIC_U 或完整 Cookie',
-                      placeholder: '浏览器登录 music.163.com → F12 → Cookies → 复制 MUSIC_U',
+                      placeholder: '粘贴 MUSIC_U 的值，或包含 MUSIC_U= 的整串 Cookie',
                       value: manualCookieInput,
                       action: 'loginWithCookie',
                       submitLabel: '验证登录',
                       clearable: true,
+                      hint: '不会获取？展开下方「Cookie 获取教程」，跟着 6 步操作即可。',
+                    },
+                  ],
+                },
+                {
+                  type: 'collapsible',
+                  id: 'ncmCookieGuide',
+                  title: 'Cookie 获取教程（电脑浏览器）',
+                  badge: '详细步骤',
+                  blocks: [
+                    {
+                      type: 'notice',
+                      tone: 'info',
+                      title: '第 1 步 · 先在浏览器登录',
+                      text: '用电脑浏览器打开 music.163.com，点右上角「登录」，用手机网易云 App 扫码，或输入账号密码完成登录。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'info',
+                      title: '第 2 步 · 打开开发者工具',
+                      text: '登录成功后按 F12（笔记本可试 Fn+F12，或在页面空白处右键选择「检查」），切到顶部的「Application / 应用」面板。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'info',
+                      title: '第 3 步 · 找到网易云 Cookie',
+                      text: '左侧依次展开 Storage / 存储 → Cookies → https://music.163.com，右侧列表里显示的就是当前登录的全部 Cookie。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'info',
+                      title: '第 4 步 · 复制 MUSIC_U',
+                      text: '在列表中找到名为 MUSIC_U 的一行，双击它的 Value（值）全选复制；只复制这一串值就可以登录。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'info',
+                      title: '第 5 步 · 或复制整串 Cookie',
+                      text: '也可以切到「Network / 网络」，刷新页面后点任意一条 music.163.com 请求，在 Request Headers 里找到 Cookie:，复制冒号后面的整串内容。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'success',
+                      title: '第 6 步 · 回到插件粘贴',
+                      text: '回到本页展开「粘贴 Cookie 登录」，把 MUSIC_U 值或整串 Cookie 粘进去，点「验证登录」。若提示无效，多半是 Cookie 已过期，请重新登录后再复制。',
+                    },
+                    {
+                      type: 'notice',
+                      tone: 'warning',
+                      title: '安全提醒',
+                      text: 'Cookie 相当于登录凭证，只粘贴到本插件即可，不要发给别人或公开截图。退出登录或在网页端退出后 Cookie 会失效，需要重新获取。',
                     },
                   ],
                 },
@@ -1448,7 +1391,6 @@ async function setupNetease(ctx) {
       async onAction(action, payload) {
         if (action === 'switchTab' && payload && payload.value) {
           activeTab = String(payload.value);
-          if (activeTab !== 'connect') stopQrPolling();
           ctx.ui.refreshPanel();
           return;
         }
@@ -1472,22 +1414,6 @@ async function setupNetease(ctx) {
         }
         if (action === 'startWebLogin') {
           await startNeteaseWebLogin();
-          return;
-        }
-        if (action === 'startQr') {
-          await startQrLogin();
-          return;
-        }
-        if (action === 'saveQr') {
-          if (!qrState.url) {
-            ctx.ui.toast('请先生成登录二维码');
-            return;
-          }
-          await mliHandleQrSave(ctx, '网易云音乐', {
-            text: qrState.url,
-            fileName: `MELUNE_NETEASE_QR_${Date.now()}`,
-            size: 1080,
-          });
           return;
         }
         if (action === 'openPublicLink') {
@@ -1564,17 +1490,14 @@ async function setupNetease(ctx) {
         if (action === 'resetDeviceId') {
           deviceProfile = { deviceId: randomHex(52, true), nmtid: randomHex(32, false), createdAt: Date.now() };
           await ctx.storage.set(STORAGE_DEVICE_KEY, deviceProfile);
-          qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
           ctx.ui.toast('已刷新全新 52 位随机设备指纹');
           ctx.ui.refreshPanel();
           return;
         }
         if (action === 'logout') {
-          stopQrPolling();
           auth = { musicU: '', uid: '', nickname: '', avatar: '', vipType: 0 };
           playlists = [];
           selectedPlaylist = null;
-          qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
           await ctx.storage.set(STORAGE_AUTH_KEY, auth);
           if (publicProfile && publicProfile.uid) void loadUserPlaylists(publicProfile.uid);
           ctx.ui.toast('已退出网易云登录');
@@ -3280,7 +3203,7 @@ async function setupQishui(ctx) {
                   buttons: [
                     {
                       id: 'qsWebLogin',
-                      label: webLoginBusy ? '登录窗已打开…' : '打开抖音官方网页登录',
+                      label: webLoginBusy ? '登录窗已打开…' : '抖音网页登录',
                       action: 'startWebLogin',
                       variant: 'primary',
                     },
@@ -3308,6 +3231,7 @@ async function setupQishui(ctx) {
                     action: 'saveCookie',
                     submitLabel: '校验并同步',
                     clearable: true,
+                    hint: '不会获取？展开下方「Cookie 获取教程」，跟着步骤操作即可。',
                   },
                   {
                     type: 'text-input',
@@ -3345,6 +3269,62 @@ async function setupQishui(ctx) {
                           ],
                         },
                       ]),
+                ],
+              },
+              {
+                type: 'collapsible',
+                id: 'qsCookieGuide',
+                title: 'Cookie 获取教程（电脑浏览器）',
+                badge: '详细步骤',
+                blocks: [
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 1 步 · 先在浏览器登录抖音 / 汽水',
+                    text: '用电脑浏览器打开 music.douyin.com（或 www.douyin.com），点右上角登录，用手机抖音扫码完成登录。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 2 步 · 打开开发者工具',
+                    text: '登录成功后按 F12（笔记本可试 Fn+F12，或在页面空白处右键选择「检查」），切到顶部的「Application / 应用」面板。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 3 步 · 找到抖音 / 汽水 Cookie',
+                    text: '左侧依次展开 Storage / 存储 → Cookies，分别点开 https://music.douyin.com、https://www.douyin.com、https://www.qishui.com，看哪个域名下存有 sessionid。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 4 步 · 复制 sessionid',
+                    text: '找到名为 sessionid 的一行，双击它的 Value（值）全选复制；只有 sessionid_ss 或 sid_tt 时也可以复制。若使用 Cookie-Editor 等扩展，导出 JSON 数组后可直接粘贴，插件会自动识别。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 5 步 · 或复制整串 Cookie',
+                    text: '切到「Network / 网络」，刷新页面后点任意一条 douyin.com 或 qishui.com 请求，在 Request Headers 里找到 Cookie:，复制冒号后面含 sessionid 的整串内容。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'success',
+                    title: '第 6 步 · 回到插件粘贴',
+                    text: '回到本页展开「进阶：Cookie / 扫码 / API」，把整串 Cookie、sessionid 值或 JSON 导出粘到「汽水 Cookie 或裸 sessionid」输入框，点「校验并同步」。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'warning',
+                    title: '第 7 步 · 校验未通过怎么办',
+                    text: '抖音网页登录态与汽水接口（api.qishui.com）的鉴权域不一定互通，提示未通过不一定是步骤错了。优先点上方「抖音网页登录」，或直接粘贴汽水歌单分享链接；如仍要用 Cookie，需要从已登录的汽水桌面端抓取含 api.qishui.com 作用域的 sessionid。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'warning',
+                    title: '安全提醒',
+                    text: 'Cookie 相当于登录凭证，只粘贴到本插件即可，不要发给别人或公开截图。在网页端退出登录后 Cookie 会失效，需要重新获取。',
+                  },
                 ],
               },
             ],
@@ -5591,11 +5571,62 @@ async function setupQq(ctx) {
                     type: 'text-input',
                     id: 'qqCookieInput',
                     label: '粘贴 y.qq.com 完整 Cookie',
-                    placeholder: '浏览器登录 y.qq.com → F12 → Cookies → 复制含 uin 与 qqmusic_key 的 Cookie',
+                    placeholder: '需同时包含 uin 与 qqmusic_key（或 qm_keyst），直接粘贴整串 Cookie',
                     value: cookieInput,
                     action: 'loginWithCookie',
                     submitLabel: '保存并同步',
                     clearable: true,
+                    hint: '不会获取？展开下方「Cookie 获取教程」，跟着 6 步操作即可。',
+                  },
+                ],
+              },
+              {
+                type: 'collapsible',
+                id: 'qqCookieGuide',
+                title: 'Cookie 获取教程（电脑浏览器）',
+                badge: '详细步骤',
+                blocks: [
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 1 步 · 先在浏览器登录',
+                    text: '用电脑浏览器打开 y.qq.com，点右上角「登录」，用微信或手机 QQ 扫码完成登录。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 2 步 · 打开开发者工具',
+                    text: '登录成功后按 F12（笔记本可试 Fn+F12，或在页面空白处右键选择「检查」），切到顶部的「Application / 应用」面板。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 3 步 · 找到 QQ 音乐 Cookie',
+                    text: '左侧依次展开 Storage / 存储 → Cookies → https://y.qq.com，右侧列表里显示的就是当前登录 Cookie。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 4 步 · 认清两个关键字段',
+                    text: '列表里必须有 uin（也可能是 p_uin 或 qqmusic_uin，值以 o 开头）和 qqmusic_key（也可能是 qm_keyst）。插件靠这两个字段校验登录，缺一不可。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'info',
+                    title: '第 5 步 · 复制整串 Cookie',
+                    text: '切到「Network / 网络」，刷新页面后点任意一条 y.qq.com 请求，在 Request Headers 里找到 Cookie:，复制冒号后面的整串内容（整串最稳妥，不要只复制一个字段）。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'success',
+                    title: '第 6 步 · 回到插件粘贴',
+                    text: '回到本页展开「粘贴 Cookie 登录」（已登录时为「更新 Cookie 凭证」），粘贴整串 Cookie 后点「保存并同步」。若提示缺少 uin 或 qqmusic_key，请重新登录并确认复制的是 y.qq.com 域名下的 Cookie。',
+                  },
+                  {
+                    type: 'notice',
+                    tone: 'warning',
+                    title: '安全提醒',
+                    text: 'Cookie 相当于登录凭证，只粘贴到本插件即可，不要发给别人或公开截图。在网页端退出登录后 Cookie 会失效，需要重新获取。',
                   },
                 ],
               },
@@ -6050,7 +6081,7 @@ async function mliHandleQrSave(ctx, platformLabel, opts) {
 // ===== 主壳 =====
 const HUB_SHELL_KEY = 'hub.shell.v1';
 const HUB_TAB_IDS = ['home', 'netease', 'qq', 'qishui', 'universal'];
-const HUB_VERSION = '2.1.0';
+const HUB_VERSION = '2.1.1';
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
@@ -6060,7 +6091,6 @@ module.exports = defineMelunePlugin({
       } catch {}
     }
 
-    const cleanups = [];
     let disposed = false;
     const panels = { netease: null, qq: null, qishui: null };
     const platformMeta = [
@@ -6068,7 +6098,7 @@ module.exports = defineMelunePlugin({
         id: 'netease',
         name: '网易云音乐',
         tag: '登录 / 直读',
-        desc: '官方网页登录或 PC 扫码登录；免登录热榜 / 搜索 / 公开歌单链接与 UID 直读；支持无损音源。',
+        desc: '官方网页安全登录或 Cookie 登录；免登录热榜 / 搜索 / 公开歌单链接与 UID 直读；支持无损音源。',
         icon: 'music',
         from: '#e60026',
         to: '#ff4b6e',
@@ -6137,7 +6167,6 @@ module.exports = defineMelunePlugin({
     // ---------- 子插件隔离上下文 ----------
     function makeChildCtx(prefix, platform) {
       const proxy = Object.create(ctx);
-      const myTimers = new Set();
       proxy.storage = {
         get: (k, fallback) => ctx.storage.get(prefix + k, fallback),
         set: (k, v) => ctx.storage.set(prefix + k, v),
@@ -6164,23 +6193,6 @@ module.exports = defineMelunePlugin({
         if (typeof baseUi[k] === 'function') rawUi[k] = baseUi[k].bind(baseUi);
       });
       proxy.ui = rawUi;
-      proxy.__setInterval = (fn, ms) => {
-        const id = setInterval(() => {
-          if (disposed) return;
-          try {
-            fn();
-          } catch {}
-        }, ms);
-        myTimers.add(id);
-        return id;
-      };
-      proxy.__clearInterval = (id) => {
-        if (id == null) return;
-        try {
-          clearInterval(id);
-        } catch {}
-        myTimers.delete(id);
-      };
       proxy.registerPanel = (panel) => {
         panels[platform] = panel;
       };
@@ -6194,15 +6206,6 @@ module.exports = defineMelunePlugin({
         if (typeof regSearch === 'function') return regSearch.call(ctx, def);
         return undefined;
       };
-      const cleanup = () => {
-        for (const id of myTimers) {
-          try {
-            clearInterval(id);
-          } catch {}
-        }
-        myTimers.clear();
-      };
-      cleanups.push(cleanup);
       return proxy;
     }
 
@@ -6219,7 +6222,7 @@ module.exports = defineMelunePlugin({
       done: 0,
       truncated: 0,
       targetName: '',
-      suggestedName: '全源导入 · 歌单',
+      suggestedName: '多平台歌单迁移 · 歌单',
       importing: false,
       importedId: '',
       importedName: '',
@@ -6266,7 +6269,7 @@ module.exports = defineMelunePlugin({
       uni.total = sources.length;
       uni.truncated = 0;
       uni.label = '文本清单';
-      uni.suggestedName = '全源导入 · 歌单';
+      uni.suggestedName = '多平台歌单迁移 · 歌单';
       uni.targetName = '';
       refresh();
       if (!sources.length) {
@@ -6349,7 +6352,7 @@ module.exports = defineMelunePlugin({
       uni.importedCount = 0;
       refresh();
       try {
-        const baseName = await hubResolvePlaylistName(uni.targetName || uni.suggestedName || '全源导入 · 歌单', '全源导入 · 歌单');
+        const baseName = await hubResolvePlaylistName(uni.targetName || uni.suggestedName || '多平台歌单迁移 · 歌单', '多平台歌单迁移 · 歌单');
         const queue = uni.matched.slice();
         let volume = 1;
         let cursor = 0;
@@ -6489,7 +6492,7 @@ module.exports = defineMelunePlugin({
         blocks: [
           {
             type: 'hero-banner',
-            title: '全源导入',
+            title: '多平台歌单迁移',
             subtitle: '网易云 / QQ 音乐 / 汽水音乐官方登录与直连 + 通用歌单导入，一个工作台全部接入',
             tone: 'accent',
             avatarUrl: hubCover('playlist-add', '#fa243c', '#ff6b4a'),
@@ -6562,7 +6565,7 @@ module.exports = defineMelunePlugin({
           {
             type: 'notice',
             tone: 'info',
-            text: '三家音乐源的登录态分别隔离保存；扫码登录时可在二维码下方点「保存高清二维码到相册」。如遇接口风控，可改用免登录分享链接、Cookie 或通用清单导入。',
+            text: '三家音乐源的登录态分别隔离保存；扫码登录时可在二维码下方点「保存高清二维码到相册」；每处「粘贴 Cookie 登录」下方均附详细获取教程。如遇接口风控，可改用免登录分享链接、Cookie 或通用清单导入。',
           },
         ],
       });
@@ -6664,7 +6667,7 @@ module.exports = defineMelunePlugin({
                 id: 'uniName',
                 label: '新歌单名称',
                 value: uni.targetName,
-                placeholder: `留空自动命名：${uni.suggestedName || '全源导入 · 歌单'}`,
+                placeholder: `留空自动命名：${uni.suggestedName || '多平台歌单迁移 · 歌单'}`,
                 action: 'uniSetName',
                 submitLabel: '保存名称',
               },
@@ -6962,21 +6965,21 @@ module.exports = defineMelunePlugin({
       await setupNetease(makeChildCtx('src.ncm.', 'netease'));
     } catch (err) {
       try {
-        console.warn('[全源导入] 网易云源初始化失败:', err);
+        console.warn('[多平台歌单迁移] 网易云源初始化失败:', err);
       } catch {}
     }
     try {
       await setupQq(makeChildCtx('src.qq.', 'qq'));
     } catch (err) {
       try {
-        console.warn('[全源导入] QQ 音乐源初始化失败:', err);
+        console.warn('[多平台歌单迁移] QQ 音乐源初始化失败:', err);
       } catch {}
     }
     try {
       await setupQishui(makeChildCtx('src.qishui.', 'qishui'));
     } catch (err) {
       try {
-        console.warn('[全源导入] 汽水音乐源初始化失败:', err);
+        console.warn('[多平台歌单迁移] 汽水音乐源初始化失败:', err);
       } catch {}
     }
 
@@ -6986,12 +6989,6 @@ module.exports = defineMelunePlugin({
 
     const cleanupAll = () => {
       disposed = true;
-      for (const fn of cleanups) {
-        try {
-          fn();
-        } catch {}
-      }
-      cleanups.length = 0;
       if (globalThis.__meluneMultiImportCleanup === cleanupAll) {
         try {
           delete globalThis.__meluneMultiImportCleanup;

@@ -28,7 +28,7 @@ function makeCtx() {
   const installedCalls = { install: [], all: 0 };
   const installedMock = [
     { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', enabled: true, registryUrl: '', updatedAt: 0, icon: 'layout-grid', category: 'audio' },
-    { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', enabled: true, registryUrl: '', updatedAt: 0 },
+    { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', enabled: true, registryUrl: '', updatedAt: 0 },
     { id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', enabled: true, registryUrl: '', updatedAt: 0, icon: 'tool', category: 'utility' },
   ];
   const ctx = {
@@ -851,44 +851,66 @@ async function main() {
     }
 
     if (manifest.id === 'melune-multi-import') {
-      // v2.1.0：去酷狗直转、三平台扫码支持保存高清二维码到相册、QQ 去除手机号验证码登录、文字与按钮排版优化
-      assert.strictEqual(manifest.version, '2.1.0', '全源导入：版本号 2.1.0');
-      assert.strictEqual(manifest.name, '全源导入', '全源导入：名称保留「全源导入」');
-      assert.strictEqual(manifest.icon, 'playlist-add', '全源导入 v2.1.0：保留歌单导入 playlist-add 图标');
-      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], '全源导入 v2.1.0：三端可用');
-      assert.strictEqual(manifest.presentation, 'page', '全源导入 v2.1.0：独立页面呈现');
-      assert.strictEqual(manifest.entrySurface, 'library', '全源导入 v2.1.0：资料库入口挂载');
-      assert.strictEqual(manifest.minAppVersion, '2.8.3-beta.1', '全源导入 v2.1.0：最低宿主版本保持不变');
-      assert.ok(manifest.permissions.includes('audio.resolver') && manifest.permissions.includes('player.control'), '全源导入 v2.1.0：声明音源解析与播放控制权限');
-      assert.ok(!/酷狗直转|酷狗账号|酷狗歌单/.test(manifest.description || '') && !/酷狗直转/.test(manifest.tagline || ''), '全源导入 v2.1.0：清单文案已去除酷狗直转');
+      // v2.1.1：改名「多平台歌单迁移」、删除网易云 PC 扫码、三平台 Cookie 详细教程、保留扫码高清存相册与排版规范
+      assert.strictEqual(manifest.version, '2.1.1', '多平台歌单迁移：版本号 2.1.1');
+      assert.strictEqual(manifest.name, '多平台歌单迁移', '多平台歌单迁移：显示名已改为「多平台歌单迁移」');
+      assert.strictEqual(manifest.id, 'melune-multi-import', '多平台歌单迁移：插件 ID 保持不变以兼容更新');
+      assert.strictEqual(manifest.icon, 'playlist-add', '多平台歌单迁移 v2.1.1：保留歌单导入 playlist-add 图标');
+      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], '多平台歌单迁移 v2.1.1：三端可用');
+      assert.strictEqual(manifest.presentation, 'page', '多平台歌单迁移 v2.1.1：独立页面呈现');
+      assert.strictEqual(manifest.entrySurface, 'library', '多平台歌单迁移 v2.1.1：资料库入口挂载');
+      assert.strictEqual(manifest.minAppVersion, '2.8.3-beta.1', '多平台歌单迁移 v2.1.1：最低宿主版本保持不变');
+      assert.ok(manifest.permissions.includes('audio.resolver') && manifest.permissions.includes('player.control'), '多平台歌单迁移 v2.1.1：声明音源解析与播放控制权限');
+      assert.ok(!/酷狗直转|酷狗账号|酷狗歌单/.test(manifest.description || '') && !/酷狗直转/.test(manifest.tagline || ''), '多平台歌单迁移 v2.1.1：清单文案已去除酷狗直转');
 
       // 结构锁定：三家来源 setup 完整内嵌、隔离上下文、定时器热重载清理
       for (const fn of ['setupNetease', 'setupQq', 'setupQishui']) {
-        assert.ok(code.includes(`async function ${fn}(ctx)`), `全源导入 v2.1.0：内嵌 ${fn} 来源实现`);
+        assert.ok(code.includes(`async function ${fn}(ctx)`), `多平台歌单迁移 v2.1.1：内嵌 ${fn} 来源实现`);
       }
-      assert.ok(code.includes('makeChildCtx') && code.includes("'src.ncm.'") && code.includes("'src.qq.'") && code.includes("'src.qishui.'"), '全源导入 v2.1.0：三平台存储命名空间隔离');
-      assert.ok(code.includes('ctx.__setInterval') && code.includes('__meluneMultiImportCleanup') && code.includes('teardown()'), '全源导入 v2.1.0：扫码定时器可清理，热更新不残留');
-      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '全源导入 v2.1.0：三平台均接入官方网页登录桥');
-      assert.ok(code.includes('startQrLogin') && code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin'), '全源导入 v2.1.0：三平台官方扫码登录链路完整');
-      assert.ok(!code.includes('loginWithQqPhoneCode') && !code.includes('sendQqPhoneAuthCode') && !code.includes('qqPhoneSmsFold') && !code.includes('sendPhoneCode') && !code.includes('loginWithPhoneCode'), '全源导入 v2.1.0：QQ 手机号 + 验证码登录代码已彻底删除');
-      assert.ok(!/酷狗直转|hubKugou|kgCopy|kgRefresh|hubRenderKugou|kugou\.com/.test(code), '全源导入 v2.1.0：酷狗直转页面与专用代码已完全移除');
-      assert.ok(code.includes('registerAudioResolver') && code.includes('registerSearchProvider'), '全源导入 v2.1.0：注册三平台音源解析器与搜索提供器');
-      assert.ok(code.includes('hubSmartLink') && code.includes('hubParseUniversalText') && code.includes('hubImportUniversal'), '全源导入 v2.1.0：总览 / 智能链接 / 通用导入模块在位');
-      assert.ok(!code.includes('switchPlatform'), '全源导入 v2.1.0：旧顶层自研登录壳已完全移除');
+      assert.ok(code.includes('makeChildCtx') && code.includes("'src.ncm.'") && code.includes("'src.qq.'") && code.includes("'src.qishui.'"), '多平台歌单迁移 v2.1.1：三平台存储命名空间隔离');
+      assert.ok(code.includes('__meluneMultiImportCleanup') && code.includes('teardown()') && code.includes('disposed = true'), '多平台歌单迁移 v2.1.1：热更新清理槽与 teardown 在位（网易云扫码定时器已一并删除）');
+      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '多平台歌单迁移 v2.1.1：三平台均接入官方网页登录桥');
+      assert.ok(
+        !code.includes('startQrLogin') &&
+          !code.includes('/api/login/qrcode/unikey') &&
+          !code.includes('/api/login/qrcode/client/login') &&
+          !code.includes('ncmQrFold') &&
+          !code.includes('ncmQrLogin') &&
+          !code.includes('ncmStartQrTop') &&
+          !code.includes('ncmGenQr') &&
+          !code.includes('ncmRefreshQr') &&
+          !code.includes("mliHandleQrSave(ctx, '网易云音乐'"),
+        '多平台歌单迁移 v2.1.1：网易云 PC 扫码界面、状态、接口与轮询代码已彻底删除',
+      );
+      assert.ok(code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin') && code.includes('startWxQr'), '多平台歌单迁移 v2.1.1：汽水协议扫码与 QQ 微信 / QQ 扫码登录链路保留');
+      assert.ok(
+        code.includes("id: 'ncmCookieGuide'") &&
+          code.includes("id: 'qqCookieGuide'") &&
+          code.includes("id: 'qsCookieGuide'") &&
+          code.includes('MUSIC_U') &&
+          code.includes('qqmusic_key') &&
+          code.includes('sessionid'),
+        '多平台歌单迁移 v2.1.1：网易云 / QQ 音乐 / 汽水音乐三处 Cookie 详细教程齐全',
+      );
+      assert.ok(!code.includes('loginWithQqPhoneCode') && !code.includes('sendQqPhoneAuthCode') && !code.includes('qqPhoneSmsFold') && !code.includes('sendPhoneCode') && !code.includes('loginWithPhoneCode'), '多平台歌单迁移 v2.1.1：QQ 手机号 + 验证码登录代码已彻底删除');
+      assert.ok(!/酷狗直转|hubKugou|kgCopy|kgRefresh|hubRenderKugou|kugou\.com/.test(code), '多平台歌单迁移 v2.1.1：酷狗直转页面与专用代码已完全移除');
+      assert.ok(code.includes('registerAudioResolver') && code.includes('registerSearchProvider'), '多平台歌单迁移 v2.1.1：注册三平台音源解析器与搜索提供器');
+      assert.ok(code.includes('hubSmartLink') && code.includes('hubParseUniversalText') && code.includes('hubImportUniversal'), '多平台歌单迁移 v2.1.1：总览 / 智能链接 / 通用导入模块在位');
+      assert.ok(!code.includes('switchPlatform'), '多平台歌单迁移 v2.1.1：旧顶层自研登录壳已完全移除');
 
       // 高清二维码：离线编码 + 原生相册保存通道
       const qhStart = code.indexOf('// ===== 高清二维码离线编码与相册保存（共享） =====');
       const qhEnd = code.indexOf('// ===== 主壳 =====');
-      assert.ok(qhStart > 0 && qhEnd > qhStart, '全源导入 v2.1.0：高清二维码共享模块位于主壳之前');
+      assert.ok(qhStart > 0 && qhEnd > qhStart, '多平台歌单迁移 v2.1.1：高清二维码共享模块位于主壳之前');
       const helperMod = { exports: {} };
       // eslint-disable-next-line no-new-func
       new Function('module', 'exports', `${code.slice(qhStart, qhEnd)}\nmodule.exports = { mliQrHighResDataUri, mliSaveQrToAlbum };`)(helperMod, helperMod.exports);
       const qrBuilt = helperMod.exports.mliQrHighResDataUri('https://music.163.com/login?codekey=self-test', 1080);
-      assert.ok(qrBuilt && /^data:image\/(gif|png);base64,/.test(qrBuilt.dataUri), '全源导入 v2.1.0：离线编码生成位图 data URI');
-      assert.ok(qrBuilt.width >= 1000 && qrBuilt.height >= 1000 && qrBuilt.width === qrBuilt.height, `全源导入 v2.1.0：高清二维码尺寸 ≥1000×1000（实际 ${qrBuilt.width}×${qrBuilt.height}）`);
+      assert.ok(qrBuilt && /^data:image\/(gif|png);base64,/.test(qrBuilt.dataUri), '多平台歌单迁移 v2.1.1：离线编码生成位图 data URI');
+      assert.ok(qrBuilt.width >= 1000 && qrBuilt.height >= 1000 && qrBuilt.width === qrBuilt.height, `多平台歌单迁移 v2.1.1：高清二维码尺寸 ≥1000×1000（实际 ${qrBuilt.width}×${qrBuilt.height}）`);
       if (qrBuilt.format === 'gif') {
         const gifBuf = Buffer.from(qrBuilt.dataUri.split(',')[1], 'base64');
-        assert.ok(gifBuf.slice(0, 3).toString() === 'GIF' && gifBuf.readUInt16LE(6) === qrBuilt.width && gifBuf.readUInt16LE(8) === qrBuilt.height, '全源导入 v2.1.0：GIF 回退位图头部尺寸正确');
+        assert.ok(gifBuf.slice(0, 3).toString() === 'GIF' && gifBuf.readUInt16LE(6) === qrBuilt.width && gifBuf.readUInt16LE(8) === qrBuilt.height, '多平台歌单迁移 v2.1.1：GIF 回退位图头部尺寸正确');
       }
       const prevWindow = globalThis.window;
       let capSaved = null;
@@ -910,38 +932,38 @@ async function main() {
       );
       if (prevWindow === undefined) delete globalThis.window;
       else globalThis.window = prevWindow;
-      assert.ok(capRes.ok && capRes.via === 'capacitor' && capSaved && /^data:image\/(gif|png);base64,/.test(capSaved.base64Image), '全源导入 v2.1.0：安卓/iOS Capacitor 通道可把高清二维码写入相册');
-      assert.ok(/^MELUNE_SELF_TEST\.(gif|png)$/.test(capSaved.fileName) && capRes.width >= 1000, '全源导入 v2.1.0：保存文件名为高清位图且尺寸达标');
+      assert.ok(capRes.ok && capRes.via === 'capacitor' && capSaved && /^data:image\/(gif|png);base64,/.test(capSaved.base64Image), '多平台歌单迁移 v2.1.1：安卓/iOS Capacitor 通道可把高清二维码写入相册');
+      assert.ok(/^MELUNE_SELF_TEST\.(gif|png)$/.test(capSaved.fileName) && capRes.width >= 1000, '多平台歌单迁移 v2.1.1：保存文件名为高清位图且尺寸达标');
 
-      // 三个平台扫码卡片均接入保存高清按钮
+      // 汽水 / QQ 两张扫码卡片接入保存高清按钮（网易云 PC 扫码已删除）
       const saveLabelCount = (code.match(/actionLabel: '保存高清二维码到相册'/g) || []).length;
       const saveActionCount = (code.match(/action: 'saveQr'/g) || []).length;
       const saveHandlerCount = (code.match(/action === 'saveQr'/g) || []).length;
-      assert.strictEqual(saveLabelCount, 3, '全源导入 v2.1.0：网易云 / 汽水 / QQ 三个扫码卡片都提供保存高清到相册按钮');
-      assert.ok(saveActionCount === 3 && saveHandlerCount === 3 && code.includes('mliHandleQrSave(ctx, \'网易云音乐\'') && code.includes('mliHandleQrSave(ctx, \'汽水音乐\'') && code.includes('mliHandleQrSave(ctx, \'QQ 音乐\''), '全源导入 v2.1.0：三平台 saveQr 动作均已接线');
-      assert.ok(code.includes('echo_sys_save_image') && code.includes('saveImageToGallery') && code.includes("createElement('a')") && code.includes('toDataURL(\'image/png\')'), '全源导入 v2.1.0：保存通道覆盖 Tauri / Capacitor / 浏览器下载并输出 PNG');
+      assert.strictEqual(saveLabelCount, 2, '多平台歌单迁移 v2.1.1：汽水 / QQ 两张扫码卡片提供保存高清到相册按钮');
+      assert.ok(saveActionCount === 2 && saveHandlerCount === 2 && code.includes('mliHandleQrSave(ctx, \'汽水音乐\'') && code.includes('mliHandleQrSave(ctx, \'QQ 音乐\'') && !code.includes("mliHandleQrSave(ctx, '网易云音乐'"), '多平台歌单迁移 v2.1.1：仅汽水 / QQ saveQr 动作接线，网易云不再接入');
+      assert.ok(code.includes('echo_sys_save_image') && code.includes('saveImageToGallery') && code.includes("createElement('a')") && code.includes('toDataURL(\'image/png\')'), '多平台歌单迁移 v2.1.1：保存通道覆盖 Tauri / Capacitor / 浏览器下载并输出 PNG');
 
       // 总览页：4 个入口卡片 + 5 段导航 + 自有图标 + 换行说明
       const homeView = panel.render();
       validateView(homeView, manifest.id);
       const homeBlocks = homeView.sections.flatMap((s) => s.blocks);
       const hero = homeBlocks.find((b) => b.type === 'hero-banner');
-      assert.ok(hero && hero.title === '全源导入' && String(hero.avatarUrl).startsWith('data:image/svg+xml') && hero.badge === 'v2.1.0', '全源导入 v2.1.0：总览 hero 图标与版本徽标正确');
+      assert.ok(hero && hero.title === '多平台歌单迁移' && String(hero.avatarUrl).startsWith('data:image/svg+xml') && hero.badge === 'v2.1.1', '多平台歌单迁移 v2.1.1：总览 hero 图标与版本徽标正确');
       const nav = homeBlocks.find((b) => b.type === 'segmented' && b.id === 'hubNav');
-      assert.ok(nav && nav.options.length === 5 && nav.value === 'home', '全源导入 v2.1.0：全局 5 段导航（总览 + 4 个入口，无酷狗）');
+      assert.ok(nav && nav.options.length === 5 && nav.value === 'home', '多平台歌单迁移 v2.1.1：全局 5 段导航（总览 + 4 个入口，无酷狗）');
       const cards = homeBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
-      assert.strictEqual(cards.length, 4, `全源导入 v2.1.0：总览 4 个来源卡片（实际 ${cards.length}）`);
+      assert.strictEqual(cards.length, 4, `多平台歌单迁移 v2.1.1：总览 4 个来源卡片（实际 ${cards.length}）`);
       for (const id of ['netease', 'qq', 'qishui', 'universal']) {
         const card = cards.find((c) => c.id === `hub-card-${id}`);
-        assert.ok(card && String(card.coverUrl).startsWith('data:image/svg+xml'), `全源导入 v2.1.0：${id} 卡片自带矢量图标`);
-        assert.ok(card.subtitle.length <= 8, `全源导入 v2.1.0：${id} 卡片副标题精简不截断（${card.subtitle}）`);
+        assert.ok(card && String(card.coverUrl).startsWith('data:image/svg+xml'), `多平台歌单迁移 v2.1.1：${id} 卡片自带矢量图标`);
+        assert.ok(card.subtitle.length <= 8, `多平台歌单迁移 v2.1.1：${id} 卡片副标题精简不截断（${card.subtitle}）`);
       }
-      assert.ok(!cards.some((c) => c.id === 'hub-card-kugou'), '全源导入 v2.1.0：总览不再出现酷狗入口');
+      assert.ok(!cards.some((c) => c.id === 'hub-card-kugou'), '多平台歌单迁移 v2.1.1：总览不再出现酷狗入口');
       const descList = homeBlocks.find((b) => b.type === 'action-list');
-      assert.ok(descList && descList.items.length === 4 && descList.items.every((it) => it.subtitle && it.subtitle.length > 10), '全源导入 v2.1.0：来源说明改走可换行副标题，长文案完整显示');
+      assert.ok(descList && descList.items.length === 4 && descList.items.every((it) => it.subtitle && it.subtitle.length > 10), '多平台歌单迁移 v2.1.1：来源说明改走可换行副标题，长文案完整显示');
       const smartInput = homeBlocks.find((b) => b.type === 'text-input' && b.id === 'hubLinkInput');
-      assert.ok(smartInput && smartInput.multiline, '全源导入 v2.1.0：总览智能链接支持多行粘贴');
-      assert.ok(!JSON.stringify(homeView).includes('酷狗'), '全源导入 v2.1.0：总览页文案不再出现酷狗');
+      assert.ok(smartInput && smartInput.multiline, '多平台歌单迁移 v2.1.1：总览智能链接支持多行粘贴');
+      assert.ok(!JSON.stringify(homeView).includes('酷狗'), '多平台歌单迁移 v2.1.1：总览页文案不再出现酷狗');
 
       // 三家来源面板均可正常切换渲染，子插件不抛异常
       const allBlockRows = [];
@@ -962,61 +984,52 @@ async function main() {
         const v = panel.render();
         validateView(v, manifest.id);
         const txt = JSON.stringify(v);
-        assert.ok(txt.includes(keyword), `全源导入 v2.1.0：${id} 来源面板可正常渲染`);
-        assert.ok(!txt.includes('页面渲染异常') && !txt.includes('尚未初始化完成'), `全源导入 v2.1.0：${id} 来源已完成初始化`);
+        assert.ok(txt.includes(keyword), `多平台歌单迁移 v2.1.1：${id} 来源面板可正常渲染`);
+        assert.ok(!txt.includes('页面渲染异常') && !txt.includes('尚未初始化完成'), `多平台歌单迁移 v2.1.1：${id} 来源已完成初始化`);
         const n = v.sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'hubNav');
-        assert.strictEqual(n && n.value, id, `全源导入 v2.1.0：${id} 来源页保持全局导航选中态`);
+        assert.strictEqual(n && n.value, id, `多平台歌单迁移 v2.1.1：${id} 来源页保持全局导航选中态`);
         if (id === 'qq') {
-          assert.ok(!txt.includes('手机号') && !txt.includes('验证码') && !txt.includes('短信'), '全源导入 v2.1.0：QQ 音乐页不再出现手机号 / 验证码 / 短信入口');
+          assert.ok(!txt.includes('手机号') && !txt.includes('验证码') && !txt.includes('短信'), '多平台歌单迁移 v2.1.1：QQ 音乐页不再出现手机号 / 验证码 / 短信入口');
         }
         allBlockRows.push(...collectRows(v));
       }
 
-      // 网易云扫码 -> 保存高清到相册（mock 微信扫码 unikey 接口 + Capacitor 相册桥）
-      const originalRequest = ctx.http.request;
-      ctx.http.request = async (opts) => {
-        const url = String((opts && opts.url) || '');
-        if (url.includes('/eapi/login/qrcode/unikey')) {
-          return { status: 200, body: JSON.stringify({ code: 200, unikey: 'mock-unikey-123456' }) };
-        }
-        if (url.includes('/eapi/login/qrcode/client/login')) {
-          return { status: 200, body: JSON.stringify({ code: 800 }) };
-        }
-        return { status: 200, body: '{}' };
-      };
+      // 网易云连接页：只剩网页安全登录 + Cookie 登录，PC 扫码入口与二维码卡片均已消失
       await panel.onAction('switchHub', { value: 'netease' });
       await panel.onAction('switchTab', { value: 'connect' });
-      await panel.onAction('startQr', {});
       let ncmView = panel.render();
       validateView(ncmView, manifest.id);
-      const ncmRows = collectRows(ncmView);
-      allBlockRows.push(...ncmRows);
-      const ncmQr = ncmView.sections.flatMap((s) => s.blocks).flatMap((b) => (b.type === 'collapsible' ? b.blocks || [] : [b])).find((b) => b.type === 'qr-card' && b.id === 'ncmQrLogin');
-      assert.ok(ncmQr && ncmQr.value.includes('mock-unikey-123456') && ncmQr.action === 'saveQr' && ncmQr.actionLabel === '保存高清二维码到相册', '全源导入 v2.1.0：网易云二维码卡片主按钮为保存高清到相册');
-      let neteaseSaved = null;
-      let prevWin2 = globalThis.window;
-      globalThis.window = {
-        Capacitor: {
-          Plugins: {
-            EchoSystem: {
-              saveImageToGallery: async (arg) => {
-                neteaseSaved = arg;
-                return { saved: true };
-              },
-            },
-          },
-        },
-      };
-      await panel.onAction('saveQr', {});
-      if (prevWin2 === undefined) delete globalThis.window;
-      else globalThis.window = prevWin2;
-      ctx.http.request = originalRequest;
-      assert.ok(neteaseSaved && /^data:image\/(gif|png);base64,/.test(neteaseSaved.base64Image), '全源导入 v2.1.0：网易云 saveQr 动作成功把位图交给相册桥');
-      assert.ok(toasts.some((t) => String(t).includes('网易云音乐') && String(t).includes('高清二维码已保存到本地相册')), '全源导入 v2.1.0：保存成功后有明确 toast 提示');
-      await panel.onAction('hubPasteLink', {});
+      allBlockRows.push(...collectRows(ncmView));
+      const ncmText = JSON.stringify(ncmView);
+      const ncmCookieGuide = ncmView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'collapsible' && b.id === 'ncmCookieGuide');
+      assert.ok(ncmCookieGuide && ncmCookieGuide.blocks.filter((b) => b.type === 'notice').length >= 6, '多平台歌单迁移 v2.1.1：网易云 Cookie 登录附 6 步以上详细教程');
+      assert.ok(ncmText.includes('网页安全登录') && ncmText.includes('Cookie 获取教程') && ncmText.includes('MUSIC_U'), '多平台歌单迁移 v2.1.1：网易云连接页保留网页登录与 MUSIC_U 教程');
+      assert.ok(!ncmText.includes('PC 扫码') && !ncmText.includes('生成登录二维码') && !ncmText.includes('扫码登录（解锁 VIP 歌单）'), '多平台歌单迁移 v2.1.1：网易云连接页不再出现 PC 扫码入口');
+
+      // QQ 音乐连接页：Cookie 教程齐全
+      await panel.onAction('switchHub', { value: 'qq' });
+      await panel.onAction('switchTab', { value: 'connect' });
+      const qqConnectView = panel.render();
+      validateView(qqConnectView, manifest.id);
+      allBlockRows.push(...collectRows(qqConnectView));
+      const qqText = JSON.stringify(qqConnectView);
+      const qqCookieGuide = qqConnectView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'collapsible' && b.id === 'qqCookieGuide');
+      assert.ok(qqCookieGuide && qqCookieGuide.blocks.filter((b) => b.type === 'notice').length >= 6, '多平台歌单迁移 v2.1.1：QQ 音乐 Cookie 登录附 6 步以上详细教程');
+      assert.ok(qqText.includes('Cookie 获取教程') && qqText.includes('qqmusic_key') && qqText.includes('uin'), '多平台歌单迁移 v2.1.1：QQ 音乐教程写明 uin + qqmusic_key 关键字段');
+      assert.ok(!qqText.includes('手机号') && !qqText.includes('验证码') && !qqText.includes('短信'), '多平台歌单迁移 v2.1.1：QQ 音乐连接页仍无手机号 / 验证码 / 短信入口');
+
+      // 汽水音乐连接页：Cookie 教程齐全；未生成二维码时 saveQr 给出友好提示
       await panel.onAction('switchHub', { value: 'qishui' });
+      await panel.onAction('switchTab', { value: 'connect' });
+      const qsConnectView = panel.render();
+      validateView(qsConnectView, manifest.id);
+      allBlockRows.push(...collectRows(qsConnectView));
+      const qsText = JSON.stringify(qsConnectView);
+      const qsCookieGuide = qsConnectView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'collapsible' && b.id === 'qsCookieGuide');
+      assert.ok(qsCookieGuide && qsCookieGuide.blocks.filter((b) => b.type === 'notice').length >= 7, '多平台歌单迁移 v2.1.1：汽水音乐 Cookie 登录附 7 步详细教程');
+      assert.ok(qsText.includes('Cookie 获取教程') && qsText.includes('sessionid') && qsText.includes('api.qishui.com'), '多平台歌单迁移 v2.1.1：汽水音乐教程写明 sessionid 与鉴权域说明');
       await panel.onAction('saveQr', {});
-      assert.ok(toasts.some((t) => String(t).includes('请先生成登录二维码')), '全源导入 v2.1.0：二维码未生成时保存动作给出友好提示');
+      assert.ok(toasts.some((t) => String(t).includes('请先生成登录二维码')), '多平台歌单迁移 v2.1.1：二维码未生成时保存动作给出友好提示');
 
       // 通用歌单导入：文本清单 -> 并行匹配 -> 预览 -> 建单写入
       const createdNames = [];
@@ -1030,26 +1043,26 @@ async function main() {
       let uniView = panel.render();
       validateView(uniView, manifest.id);
       const uniInput = uniView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'text-input' && b.id === 'uniInput');
-      assert.ok(uniInput && uniInput.multiline, '全源导入 v2.1.0：通用导入提供多行文本输入');
-      assert.ok(!JSON.stringify(uniView).includes('酷狗'), '全源导入 v2.1.0：通用导入页不再出现酷狗链接文案');
+      assert.ok(uniInput && uniInput.multiline, '多平台歌单迁移 v2.1.1：通用导入提供多行文本输入');
+      assert.ok(!JSON.stringify(uniView).includes('酷狗'), '多平台歌单迁移 v2.1.1：通用导入页不再出现酷狗链接文案');
       await panel.onAction('uniParse', { value: '青花瓷 - 周杰伦\n晴天 - 周杰伦\n稻香 - 周杰伦' });
       uniView = panel.render();
       validateView(uniView, manifest.id);
       allBlockRows.push(...collectRows(uniView));
       const uniText = JSON.stringify(uniView);
-      assert.ok(uniText.includes('导入 3 首'), '全源导入 v2.1.0：通用导入三条文本全部匹配并给出导入按钮');
-      assert.ok(uniView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'track-list' && b.items && b.items.length === 3), '全源导入 v2.1.0：通用导入展示已匹配曲目预览');
+      assert.ok(uniText.includes('导入 3 首'), '多平台歌单迁移 v2.1.1：通用导入三条文本全部匹配并给出导入按钮');
+      assert.ok(uniView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'track-list' && b.items && b.items.length === 3), '多平台歌单迁移 v2.1.1：通用导入展示已匹配曲目预览');
       await panel.onAction('uniImport', {});
       uniView = panel.render();
       validateView(uniView, manifest.id);
-      assert.ok(JSON.stringify(uniView).includes('导入完成') && JSON.stringify(uniView).includes('已写入'), '全源导入 v2.1.0：通用导入完成并提示新歌单');
-      assert.ok(createdNames.some((n) => n.includes('全源导入')), '全源导入 v2.1.0：通用导入按默认安全名称创建歌单');
+      assert.ok(JSON.stringify(uniView).includes('导入完成') && JSON.stringify(uniView).includes('已写入'), '多平台歌单迁移 v2.1.1：通用导入完成并提示新歌单');
+      assert.ok(createdNames.some((n) => n.includes('多平台歌单迁移')), '多平台歌单迁移 v2.1.1：通用导入按默认安全名称创建歌单');
 
       // 排版规范：所有按钮行最多 2 列（避免 3 列被截断），按钮文案长度受限
       for (const row of allBlockRows) {
-        assert.ok(row.buttons.length <= 2, `全源导入 v2.1.0：按钮行不超过 2 个（实际 ${row.buttons.length}：${row.buttons.map((b) => b.label).join(' / ')}）`);
+        assert.ok(row.buttons.length <= 2, `多平台歌单迁移 v2.1.1：按钮行不超过 2 个（实际 ${row.buttons.length}：${row.buttons.map((b) => b.label).join(' / ')}）`);
         for (const btn of row.buttons) {
-          assert.ok(String(btn.label || '').length <= 8, `全源导入 v2.1.0：按钮文案精简不截断（${btn.label}）`);
+          assert.ok(String(btn.label || '').length <= 8, `多平台歌单迁移 v2.1.1：按钮文案精简不截断（${btn.label}）`);
         }
       }
 
@@ -1057,17 +1070,17 @@ async function main() {
       await panel.onAction('switchHub', { value: 'kugou' });
       const fallbackView = panel.render();
       const fallbackNav = fallbackView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'hubNav');
-      assert.ok(fallbackNav && fallbackNav.value === 'home', '全源导入 v2.1.0：旧 kugou 入口回退到总览，不再渲染酷狗页面');
+      assert.ok(fallbackNav && fallbackNav.value === 'home', '多平台歌单迁移 v2.1.1：旧 kugou 入口回退到总览，不再渲染酷狗页面');
 
       // 返回总览与条带可用性
       await panel.onAction('switchHub', { value: 'home' });
       const backHome = panel.render();
       validateView(backHome, manifest.id);
       const badge = panel.getBadge();
-      assert.ok(badge && typeof badge.text === 'string' && badge.text.length > 0, '全源导入 v2.1.0：入口徽标正常');
+      assert.ok(badge && typeof badge.text === 'string' && badge.text.length > 0, '多平台歌单迁移 v2.1.1：入口徽标正常');
       if (typeof globalThis.__meluneMultiImportCleanup === 'function') globalThis.__meluneMultiImportCleanup();
 
-      ok('全源导入 v2.1.0：4 入口无酷狗 · 三平台扫码高清存相册 · QQ 无手机验证码 · 按钮两列文案不截断 · 通用匹配导入闭环');
+      ok('多平台歌单迁移 v2.1.1：改名兼容 · 网易云无 PC 扫码 · 三平台 Cookie 详细教程 · 汽水 / QQ 扫码高清存相册 · 按钮两列文案不截断 · 通用匹配导入闭环');
     }
 
     if (manifest.id === 'melune-song-recognition') {
@@ -1207,7 +1220,7 @@ async function main() {
         name: '第三方',
         plugins: [
           { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-          { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+          { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
           { protocol: 'melune-ext/v1', id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: SHA('c'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/c.js' },
           { protocol: 'melune-ext/v1', id: 'melune-song-recognition', name: '听歌识曲-PC', version: '1.2.5', sha256: SHA('e'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/e.js' },
         ],
@@ -1224,7 +1237,7 @@ async function main() {
       const updatable = lists.find((l) => l.items.some((i) => i.id === 'up-melune-genre-radio'));
       assert.ok(updatable, '更新器：曲风电台被识别为可更新条目');
       const latestList = lists.find((l) => l.items.some((i) => i.id === 'log-melune-multi-import' || i.id === 'log-melune-updater'));
-      assert.ok(latestList, '更新器：全源导入 / 更新器自身归入已装插件清单');
+      assert.ok(latestList, '更新器：多平台歌单迁移 / 更新器自身归入已装插件清单');
       const latestItem = latestList && latestList.items.find((i) => i.id === 'log-melune-multi-import');
       assert.ok(latestItem && latestItem.badge === '已最新' && latestItem.badgeTone === 'success', '更新器 1.0.6：已是最新插件在合并分组内带「已最新」徽标');
       assert.ok(!titles.includes('已是最新'), '更新器 1.0.6：不再单独出现「已是最新」分组（已合并）');
@@ -1271,7 +1284,7 @@ async function main() {
       const storeCalls = { confirm: [], refresh: 0, cancelled: 0 };
       const storeInstalled = [
         { manifest: { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: SHA('a') }, enabled: true, registryUrl: '', updatedAt: 0 },
-        { manifest: { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
+        { manifest: { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
         { manifest: { id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: SHA('c') }, enabled: true, registryUrl: '', updatedAt: 0 },
       ];
       const storeMock = {
@@ -1306,7 +1319,7 @@ async function main() {
           name: '第三方',
           plugins: [
             { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
             { protocol: 'melune-ext/v1', id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: SHA('c'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/c.js' },
             { protocol: 'melune-ext/v1', id: 'melune-song-recognition', name: '听歌识曲-PC', version: '1.2.5', sha256: SHA('e'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/e.js' },
           ],
@@ -1360,7 +1373,7 @@ async function main() {
         const sStore = {
           installed: [
             { manifest: { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: SHA('a') }, enabled: true, registryUrl: '', updatedAt: 0 },
-            { manifest: { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
+            { manifest: { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
           ],
           registries: [{ id: 'tp', url: THIRDPARTY_URL }],
           pendingReview: null,
@@ -1387,7 +1400,7 @@ async function main() {
             protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
             plugins: [
               { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
             ],
           });
           vCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: [] };
@@ -1447,12 +1460,12 @@ async function main() {
           assert.ok(silentToggle1 && silentToggle1.value === true, '更新器 1.0.7：面板开关显示静默更新开启态');
           assert.ok(vView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '静默更新' && i.value === '已开启')), '更新器 1.0.7：状态区显示静默更新已开启');
 
-          // 再次自动巡检发现新的可更新插件（全源导入 1.1.11 → 1.1.12）：无需手动点更新，自动静默更新
+          // 再次自动巡检发现新的可更新插件（多平台歌单迁移 1.1.11 → 1.1.12）：无需手动点更新，自动静默更新
           vCtx.registryByUrl[THIRDPARTY_URL] = {
             protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
             plugins: [
               { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.13', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.13', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
             ],
           };
           const before2 = vCtx.toasts.length;
@@ -1485,7 +1498,7 @@ async function main() {
         const aStore = {
           installed: [
             { manifest: { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: SHA('a') }, enabled: true, registryUrl: '', updatedAt: 0 },
-            { manifest: { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
+            { manifest: { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b') }, enabled: true, registryUrl: '', updatedAt: 0 },
           ],
           registries: [{ id: 'tp', url: THIRDPARTY_URL }],
           pendingReview: null,
@@ -1520,7 +1533,7 @@ async function main() {
               return {
                 protocol: 'melune-registry/v1', id: 'off-m', name: '官方手机源',
                 plugins: [
-                  { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.12', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+                  { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.12', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
                 ],
               };
             }
@@ -1565,7 +1578,7 @@ async function main() {
       const invokeCalls = [];
       const kvInstalled = [
         { manifest: { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: SHA('a') }, enabled: true, updatedAt: 0 },
-        { manifest: { id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b') }, enabled: true, updatedAt: 0 },
+        { manifest: { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b') }, enabled: true, updatedAt: 0 },
       ];
       globalThis.window = globalThis;
       globalThis.__TAURI_INTERNALS__ = {
@@ -1588,7 +1601,7 @@ async function main() {
           name: '第三方',
           plugins: [
             { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
           ],
         };
         const kPlugin = loadPlugin(code, kCtx.ctx);
@@ -1821,7 +1834,7 @@ async function main() {
           name: '第三方',
           plugins: [
             { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
             { protocol: 'melune-ext/v1', id: 'melune-updater', name: '更新器-PC', version: '1.0.7', sha256: SHA('c'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/c.js' },
           ],
         };
@@ -1925,7 +1938,7 @@ async function main() {
           id: 'tp',
           name: '第三方',
           plugins: [
-            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], tagline: '手机号 / 扫码直登 · 通用歌单导入', description: '账号歌单一键迁入。', downloadUrl: 'https://example.com/b.js' },
+            { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], tagline: '手机号 / 扫码直登 · 通用歌单导入', description: '账号歌单一键迁入。', downloadUrl: 'https://example.com/b.js' },
           ],
         };
         T2.ctx.http.getText = async () => { throw new Error('404'); };
@@ -1957,7 +1970,7 @@ async function main() {
             },
             {
               manifest: {
-                protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11',
+                protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11',
                 sha256: SHA('b'), permissions: ['ui.panel'], icon: 'package', category: 'utility',
                 downloadUrl: 'https://example.com/b-1.1.11.js',
               },
@@ -1991,7 +2004,7 @@ async function main() {
             protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
             plugins: [
               { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.2.0', sha256: SHA('d'), permissions: ['ui.panel'], icon: 'layout-grid', category: 'music', downloadUrl: 'https://example.com/a.js' },
-              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], icon: 'package', category: 'utility', downloadUrl: 'https://example.com/b.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], icon: 'package', category: 'utility', downloadUrl: 'https://example.com/b.js' },
             ],
           };
           const uPlugin = loadPlugin(code, uCtx.ctx);
@@ -2162,7 +2175,7 @@ async function main() {
         const mStore = {
           installed: [
             mkLocal('melune-genre-radio', '曲风电台', '1.1.0', SHA('a'), 1000),
-            mkLocal('melune-multi-import', '全源导入', '1.1.11', SHA('b'), 3000),
+            mkLocal('melune-multi-import', '多平台歌单迁移', '1.1.11', SHA('b'), 3000),
             mkLocal('melune-updater', '更新器-PC', '1.0.0', SHA('c'), 2000),
           ],
           registries: [{ id: 'tp', url: THIRDPARTY_URL }],
@@ -2193,7 +2206,7 @@ async function main() {
             protocol: 'melune-registry/v1', id: 'tp', name: '第三方',
             plugins: [
               { protocol: 'melune-ext/v1', id: 'melune-genre-radio', name: '曲风电台', version: '1.1.1', sha256: SHA('d'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/a.js' },
-              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '全源导入', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
+              { protocol: 'melune-ext/v1', id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: SHA('b'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/b.js' },
               { protocol: 'melune-ext/v1', id: 'melune-updater', name: '更新器-PC', version: '1.0.0', sha256: SHA('c'), permissions: ['ui.panel'], downloadUrl: 'https://example.com/c.js' },
             ],
           };
