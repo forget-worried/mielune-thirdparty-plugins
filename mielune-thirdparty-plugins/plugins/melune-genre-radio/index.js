@@ -1,5 +1,11 @@
-// melune-genre-radio v1.5.4 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.5.5 — 曲风电台 (melune-ext/v1)
 // 44 个汽水音乐同款听歌模式；分类图标为 Fluent Emoji 3D（© Microsoft, MIT License，https://github.com/microsoft/fluentui-emoji）渐变底 PNG 内嵌 data-URI，离线可用。
+//
+// v1.5.5：重做频道选中 / 暂停 / 上次播放三种图标状态效果
+//   - 播放中：主题色渐变相框（圆角 7.2）+ 内嵌缩小 3D 图标 + 白色内描边，形成与彩色 3D 图标一致的贴纸卡片；
+//   - 已暂停：相框与图标轻度降透明，右下角加主题色暂停徽标（白描边 + 对比色双竖条）；
+//   - 上次播放（历史选中）：主题色半透明磨砂卡片 + 1.25 细描边，图标本体保持全亮，不再显示成褪色外框；
+//   - 移除旧版细线外框与右上角小圆点。
 //
 // v1.5.4：全部 44 个分类图标重做为 Fluent Emoji 3D 渐变底彩色图标（MIT）
 //   - 全部改用 160×160 彩色 3D 手绘风图标：沙发 / 派对笑脸 / 四叶草 / 沉思脸 / 碎心 / 床上躺平 /
@@ -384,27 +390,44 @@ function buildIconUri(art, state, palette) {
   const base = String(art || '');
   if (!base) return '';
   if (state === 'idle') return base;
-  let ring = palette.accentRingHex;
-  let strokeWidth = 1.6;
-  let opacity = 1;
-  let dash = '';
-  if (state === 'paused') {
-    opacity = 0.75;
-    dash = ' stroke-dasharray="2.2 1.6"';
-  } else if (state === 'saved') {
-    strokeWidth = 1.4;
-    opacity = 0.58;
+
+  // 播放中 / 已暂停：主题色渐变相框 + 内嵌 3D 彩色图标 + 白色内描边，
+  // 让选中态与彩色 3D 图标成为同一套贴纸卡片视觉，不再使用旧细线外框 + 小圆点。
+  if (state === 'active' || state === 'paused') {
+    const dim = state === 'paused';
+    const frameOpacity = dim ? '0.72' : '1';
+    const iconOpacity = dim ? '0.84' : '1';
+    const inset = dim ? '3.1' : '2.9';
+    const inner = dim ? '17.8' : '18.2';
+    const borderX = dim ? '3.45' : '3.25';
+    const borderSize = dim ? '17.1' : '17.5';
+    const pauseBadge = dim
+      ? `<circle cx="18.7" cy="18.7" r="3.9" fill="${palette.accentHex}" stroke="#ffffff" stroke-width="1.1"/>` +
+        `<rect x="16.95" y="16.6" width="1.15" height="4.2" rx="0.57" fill="${palette.onAccentHex}"/>` +
+        `<rect x="19.35" y="16.6" width="1.15" height="4.2" rx="0.57" fill="${palette.onAccentHex}"/>`
+      : '';
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      '<defs><linearGradient id="sel" x1="0" y1="0" x2="1" y2="1">' +
+      `<stop offset="0" stop-color="${palette.accentRingHex}"/>` +
+      `<stop offset="1" stop-color="${palette.accentHex}"/>` +
+      '</linearGradient></defs>' +
+      `<rect x="0.6" y="0.6" width="22.8" height="22.8" rx="7.2" fill="url(#sel)" opacity="${frameOpacity}"/>` +
+      `<image href="${base}" x="${inset}" y="${inset}" width="${inner}" height="${inner}" opacity="${iconOpacity}"/>` +
+      `<rect x="${borderX}" y="${borderX}" width="${borderSize}" height="${borderSize}" rx="4.3" fill="none" stroke="#ffffff" stroke-opacity="${dim ? '0.48' : '0.55'}" stroke-width="0.65"/>` +
+      pauseBadge +
+      '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
-  const playDot = state === 'active'
-    ? `<circle cx="19.4" cy="4.6" r="2.1" fill="${palette.accentHex}" stroke="#ffffff" stroke-width="0.9"/>`
-    : '';
-  const svg =
+
+  // 上次播放（历史选中）：主题色半透明磨砂卡片 + 细描边，保留彩色图标本体亮度，
+  // 与「播放中」的实心主题色相框明确区分，不再显示成褪色描边。
+  const savedSvg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
-    `<image href="${base}" x="0" y="0" width="24" height="24"/>` +
-    `<rect x="1.1" y="1.1" width="21.8" height="21.8" rx="6.2" fill="none" stroke="${ring}" stroke-width="${strokeWidth}" stroke-opacity="${opacity}"${dash}/>` +
-    playDot +
+    `<rect x="0.7" y="0.7" width="22.6" height="22.6" rx="7" fill="${palette.accentHex}" fill-opacity="${palette.savedFillOpacity}" stroke="${palette.accentHex}" stroke-opacity="0.92" stroke-width="1.25"/>` +
+    `<image href="${base}" x="2.1" y="2.1" width="19.8" height="19.8"/>` +
     '</svg>';
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(savedSvg);
 }
 
 function tokensOf(genre) {
