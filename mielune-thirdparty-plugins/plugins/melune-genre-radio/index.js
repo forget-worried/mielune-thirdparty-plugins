@@ -1,5 +1,10 @@
-// melune-genre-radio v1.5.6 — 曲风电台 (melune-ext/v1)
+// melune-genre-radio v1.5.7 — 曲风电台 (melune-ext/v1)
 // 44 个汽水音乐同款听歌模式；分类图标为 Fluent Emoji 3D（© Microsoft, MIT License，https://github.com/microsoft/fluentui-emoji）渐变底 PNG 内嵌 data-URI，离线可用。
+//
+// v1.5.7：音源失效自动跳过
+//   - 新增短周期起播校验与播放守卫：歌曲源不可用导致无法起播或瞬间中断时，自动跳过当前歌曲并继续播放队列下一首；
+//   - 连续失效多首时快速接续，若整轮队列末尾仍不可用则自动进入下一轮；连续失效过多会短路保护并提示换一批；
+//   - 稳定播放后的用户暂停不会被误判为音源失效，暂停状态保持不动。
 //
 // v1.5.6：再次重做频道选中 / 暂停 / 上次播放状态，去掉厚相框、嵌套方框与巨大的暂停徽标
 //   - 所有非未选中状态统一为「圆角裁切 + 极窄主题色边框」，内嵌图标 21.7×21.7 接近满尺寸；
@@ -628,6 +633,16 @@ module.exports = defineMelunePlugin({
     let tickTimer = null;
     let fastTimer = null;
     let retryTimer = null;
+    // 音源不可用自动跳过：短周期观察播放器是否真正起播，避免卡死在失效音源上
+    let autoSkipTimer = null;
+    let autoSkipGuard = null; // { hash, startedAt, firstPlayingAt, lastPlayingAt, sawPlaying }
+    let autoSkipBusy = false;
+    let autoSkipBurstAt = 0;
+    let autoSkipBurstCount = 0;
+    const AUTO_SKIP_CHECK_MS = 800;
+    const AUTO_SKIP_GRACE_MS = 2800;
+    const AUTO_SKIP_BURST_WINDOW_MS = 30000;
+    const AUTO_SKIP_BURST_MAX = 8;
 
     const rounds = new Map(); // genreId -> 已推轮次（内存）
     const pools = new Map(); // `genreId:mode:round` -> { at, items, source }
@@ -1152,6 +1167,7 @@ module.exports = defineMelunePlugin({
 
     await restoreSession();
     if (!isAlive()) return;
+    if (playingGenreId) startAutoSkipWatcher();
 
     // ---- 候选池 ----
     async function runLimited(tasks, limit) {
@@ -1936,8 +1952,172 @@ module.exports = defineMelunePlugin({
       }, delay);
     }
 
+    function stopAutoSkipWatcher() {
+      if (autoSkipTimer) {
+        instClearInterval(autoSkipTimer);
+        autoSkipTimer = null;
+      }
+    }
+
+    function resetAutoSkipBurst() {
+      autoSkipBurstAt = 0;
+      autoSkipBurstCount = 0;
+    }
+
+    function primeAutoSkipGuard(track, playing) {
+      const h = trackHashOf(track);
+      if (!h) {
+        autoSkipGuard = null;
+        return;
+      }
+      const now = Date.now();
+      const isPlaying = Boolean(playing);
+      autoSkipGuard = {
+        hash: h,
+        startedAt: now,
+        firstPlayingAt: isPlaying ? now : 0,
+        lastPlayingAt: isPlaying ? now : 0,
+        sawPlaying: isPlaying,
+      };
+    }
+
+    function startAutoSkipWatcher() {
+      if (!isAlive() || !playingGenreId) return;
+      if (autoSkipTimer) return;
+      autoSkipTimer = instSetInterval(() => {
+        void checkAutoSkip();
+      }, AUTO_SKIP_CHECK_MS);
+    }
+
+    async function autoSkipUnavailableTrack(cur, failedHash, reason) {
+      if (!isAlive() || autoSkipBusy || !playingGenreId || switchingRound || loadingGenre) return;
+      const genre = genreById(playingGenreId);
+      if (!genre) return;
+      const seq = sessionSeq;
+      const now = Date.now();
+      if (now - autoSkipBurstAt > AUTO_SKIP_BURST_WINDOW_MS) {
+        autoSkipBurstAt = now;
+        autoSkipBurstCount = 0;
+      }
+      if (autoSkipBurstCount >= AUTO_SKIP_BURST_MAX) {
+        autoSkipGuard = null;
+        stopAutoSkipWatcher();
+        poolTip = `「${genre.label}」连续多首音源不可用，已暂停自动跳过，请稍后换一批重试`;
+        refresh();
+        return;
+      }
+      autoSkipBurstCount += 1;
+      const curIdx = Math.max(queuePositionOf(cur), Number(queueIndex) || 0);
+      const nextIdx = curIdx + 1;
+      if (nextIdx >= queueList.length) {
+        autoSkipGuard = null;
+        poolTip = `「${genre.label}」当前音源不可用，正在接续下一轮…`;
+        refresh();
+        void handleQueueEnded(true);
+        return;
+      }
+      const nextSong = queueList[nextIdx];
+      if (!nextSong) {
+        autoSkipGuard = null;
+        return;
+      }
+      autoSkipBusy = true;
+      try {
+        queueIndex = nextIdx;
+        nowPlayingLabel = `${nextSong.title}${nextSong.artist ? ' · ' + nextSong.artist : ''}`;
+        autoSkipGuard = {
+          hash: trackHashOf(nextSong),
+          startedAt: Date.now(),
+          firstPlayingAt: 0,
+          lastPlayingAt: 0,
+          sawPlaying: false,
+        };
+        poolTip = `已自动跳过音源不可用歌曲：${(cur && cur.title) || '当前曲目'}`;
+        if (autoSkipBurstCount === 1) toast(poolTip, 2600);
+        refresh();
+        await ctx.player.playTracks(queueList, nextIdx);
+        if (!isAlive() || seq !== sessionSeq || playingGenreId !== genre.id) return;
+        playingPaused = false;
+        await persistSession();
+        verifyPlaybackStarted(seq);
+        refresh();
+      } catch (err) {
+        ctx.log('warn', `自动跳过音源不可用歌曲失败：${(err && err.message) || err}（${reason}）`);
+      } finally {
+        autoSkipBusy = false;
+      }
+    }
+
+    async function checkAutoSkip() {
+      if (!isAlive() || !playingGenreId || switchingRound || loadingGenre || autoSkipBusy || playingPaused) return;
+      if (!ctx.player || typeof ctx.player.getCurrentTrack !== 'function') return;
+      let cur = null;
+      let playing = false;
+      try {
+        cur = ctx.player.getCurrentTrack();
+        playing = typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
+      } catch (err) {
+        return;
+      }
+      if (!cur) {
+        autoSkipGuard = null;
+        return;
+      }
+      const h = trackHashOf(cur);
+      if (!h || !currentHashes.has(h)) {
+        autoSkipGuard = null;
+        return;
+      }
+      const now = Date.now();
+      if (!autoSkipGuard || autoSkipGuard.hash !== h) {
+        primeAutoSkipGuard(cur, playing);
+        return;
+      }
+      if (playing) {
+        if (!autoSkipGuard.sawPlaying) autoSkipGuard.firstPlayingAt = now;
+        autoSkipGuard.sawPlaying = true;
+        autoSkipGuard.lastPlayingAt = now;
+        if (autoSkipBurstCount && now - autoSkipBurstAt <= AUTO_SKIP_BURST_WINDOW_MS) {
+          // 一旦真正恢复播放，清空连续失败计数，避免误伤后续正常队列
+          resetAutoSkipBurst();
+        }
+        return;
+      }
+      if (autoSkipGuard.sawPlaying) {
+        const playedFor = Math.max(0, autoSkipGuard.lastPlayingAt - autoSkipGuard.startedAt);
+        const silentFor = now - autoSkipGuard.lastPlayingAt;
+        // 短促起播即停按失效音源处理；稳定播放后的停止交给宿主暂停逻辑，避免把用户暂停当故障
+        if (playedFor > 1500 || silentFor < 1800) return;
+      } else if (now - autoSkipGuard.startedAt < AUTO_SKIP_GRACE_MS) {
+        return;
+      }
+      await autoSkipUnavailableTrack(cur, h, 'watch');
+    }
+
+    function verifyPlaybackStarted(seq) {
+      instSetTimeout(() => {
+        if (!isAlive() || seq !== sessionSeq || !playingGenreId || switchingRound || loadingGenre || autoSkipBusy) return;
+        let cur = null;
+        let playing = false;
+        try {
+          cur = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
+          playing = ctx.player && typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
+        } catch (err) {
+          return;
+        }
+        if (!cur || playing) return;
+        const h = trackHashOf(cur);
+        if (!h || !currentHashes.has(h)) return;
+        if (!autoSkipGuard || autoSkipGuard.hash !== h) {
+          primeAutoSkipGuard(cur, false);
+          if (autoSkipGuard) autoSkipGuard.startedAt = Date.now() - AUTO_SKIP_GRACE_MS;
+        }
+        void autoSkipUnavailableTrack(cur, h, 'start_failed');
+      }, 450);
+    }
+
     // 队列播完：优先直接消费已预取的下一轮 120 首（毫秒级衔接）；没预取到就现场拉取，失败自动重试
-    async function handleQueueEnded() {
+    async function handleQueueEnded(force = false) {
       if (!isAlive() || !playingGenreId || switchingRound || playingPaused) return;
       const genre = genreById(playingGenreId);
       if (!genre) return;
@@ -1945,7 +2125,7 @@ module.exports = defineMelunePlugin({
       const mode = listenMode;
       try {
         const c = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
-        if (c) return; // 瞬态 null，已经恢复到下一首，不要换队列
+        if (c && !force) return; // 瞬态 null，已经恢复到下一首，不要换队列
       } catch (err) {
         // 读不到就当结束处理
       }
@@ -1990,6 +2170,19 @@ module.exports = defineMelunePlugin({
         savedGenreId = genre.id;
         retryDelayMs = 2500;
         poolTip = '';
+        let curAfter = null;
+        let playingAfter = false;
+        try {
+          curAfter = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
+          playingAfter = ctx.player && typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
+        } catch (err) {
+          curAfter = null;
+        }
+        autoSkipGuard = null;
+        resetAutoSkipBurst();
+        primeAutoSkipGuard(curAfter || queueList[0], playingAfter);
+        startAutoSkipWatcher();
+        verifyPlaybackStarted(seq);
         await persistGenre(genre.id);
         await rememberPushed(queueList);
         await persistSession();
@@ -2010,7 +2203,11 @@ module.exports = defineMelunePlugin({
       if (!playingGenreId && !queueList.length) return;
       sessionSeq += 1;
       stopFastWatcher();
+      stopAutoSkipWatcher();
       clearRetryTimer();
+      autoSkipGuard = null;
+      autoSkipBusy = false;
+      resetAutoSkipBurst();
       prefetched = null;
       prefetchTask = null;
       switchingRound = false;
@@ -2041,7 +2238,11 @@ module.exports = defineMelunePlugin({
       sessionSeq += 1;
       const seq = sessionSeq;
       stopFastWatcher();
+      stopAutoSkipWatcher();
       clearRetryTimer();
+      autoSkipGuard = null;
+      autoSkipBusy = false;
+      resetAutoSkipBurst();
       prefetched = null;
       prefetchTask = null;
       switchingRound = false;
@@ -2073,6 +2274,19 @@ module.exports = defineMelunePlugin({
         playingPaused = false;
         savedGenreId = genre.id;
         nowPlayingLabel = `${queue[0].title}${queue[0].artist ? ' · ' + queue[0].artist : ''}`;
+        let curAfter = null;
+        let playingAfter = false;
+        try {
+          curAfter = ctx.player && typeof ctx.player.getCurrentTrack === 'function' ? ctx.player.getCurrentTrack() : null;
+          playingAfter = ctx.player && typeof ctx.player.isPlaying === 'function' ? Boolean(ctx.player.isPlaying()) : false;
+        } catch (err) {
+          curAfter = null;
+        }
+        autoSkipGuard = null;
+        resetAutoSkipBurst();
+        primeAutoSkipGuard(curAfter || queue[0], playingAfter);
+        startAutoSkipWatcher();
+        verifyPlaybackStarted(seq);
         await persistGenre(genre.id);
         await rememberPushed(queue);
         await persistSession();
@@ -2101,7 +2315,11 @@ module.exports = defineMelunePlugin({
       if (!isAlive()) return;
       sessionSeq += 1;
       stopFastWatcher();
+      stopAutoSkipWatcher();
       clearRetryTimer();
+      autoSkipGuard = null;
+      autoSkipBusy = false;
+      resetAutoSkipBurst();
       prefetched = null;
       prefetchTask = null;
       switchingRound = false;

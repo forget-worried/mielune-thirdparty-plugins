@@ -1,4 +1,4 @@
-// melune-multi-import v2.1.1 — 多平台歌单迁移 · 网易云 / QQ音乐 / 汽水音乐 / 通用歌单工作台 (melune-ext/v1)
+// melune-multi-import v2.1.2 — 多平台歌单迁移 · 网易云 / QQ音乐 / 汽水音乐 / 通用歌单工作台 (melune-ext/v1)
 // 底层重写：整合 网易云源 v1.6.3 / QQ音乐 v1.4.2 / 汽水音乐 v1.4.2（Hayden Xue @HaydenXue, MIT）
 // 的端侧登录、歌单直读、4 并发匹配导入与音源解析能力；另含智能链接路由、高清二维码相册保存与通用文本导入。
 // 所有请求均由本机直连平台官方公开接口，不经任何中转服务器；登录凭证只保存在插件隔离沙箱。
@@ -243,6 +243,8 @@ async function setupNetease(ctx) {
     });
 
     let activeTab = 'browse'; // 'browse' | 'search' | 'connect' | 'settings'
+    let qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
+    let qrPollTimer = null;
     let webLoginBusy = false;
     let manualCookieInput = '';
     let linkInput = '';
@@ -256,12 +258,20 @@ async function setupNetease(ctx) {
     let selectedPlaylist = null;
     let importing = { active: false, playlistName: '', done: 0, total: 0, matched: 0, statusText: '' };
 
+    function stopQrPolling() {
+      if (qrPollTimer) {
+        ctx.__clearInterval(qrPollTimer);
+        qrPollTimer = null;
+      }
+    }
+
     async function startNeteaseWebLogin() {
       if (!ctx.auth || typeof ctx.auth.openWebLogin !== 'function') {
         ctx.ui.toast('请先更新弥音客户端至 v2.8.3-beta.6 以上，即可使用官方网页安全登录', 3600);
         return;
       }
       if (webLoginBusy) return;
+      stopQrPolling();
       webLoginBusy = true;
       ctx.ui.refreshPanel();
       try {
@@ -685,6 +695,73 @@ async function setupNetease(ctx) {
         ctx.ui.toast('未识别到网易云歌单链接或 UID，请在网易云点击「分享 → 复制链接」');
       } finally {
         parsingLink = false;
+        ctx.ui.refreshPanel();
+      }
+    }
+
+    async function startQrLogin() {
+      stopQrPolling();
+      qrState = { unikey: '', url: '', status: 'waiting', statusText: '正在生成 PC 通道安全二维码…' };
+      ctx.ui.refreshPanel();
+      try {
+        const keyRes = await eapiPost('/api/login/qrcode/unikey', { type: 3 });
+        const keyCode = Number((keyRes && keyRes.json && keyRes.json.code) || 0);
+        const unikey = String((keyRes && keyRes.json && keyRes.json.unikey) || '').trim();
+        if (keyCode === -462 || keyCode === 8821) {
+          qrState = { unikey: '', url: '', status: 'blocked', statusText: `触发网易风控 (${keyCode})，建议改用上方免登录直读或 Cookie` };
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (!unikey) throw new Error('获取二维码凭证失败');
+        qrState = {
+          unikey,
+          url: `https://music.163.com/login?codekey=${unikey}`,
+          status: 'waiting',
+          statusText: '建议用手机镜头直接扫电脑/另一台设备屏幕确认',
+        };
+        ctx.ui.refreshPanel();
+        qrPollTimer = ctx.__setInterval(async () => {
+          if (!qrState.unikey || qrState.status === 'success' || qrState.status === 'expired' || qrState.status === 'blocked') {
+            stopQrPolling();
+            return;
+          }
+          try {
+            const chk = await eapiPost('/api/login/qrcode/client/login', { key: qrState.unikey, type: 3 });
+            const code = Number((chk && chk.json && chk.json.code) || 0);
+            if (code === 800) {
+              qrState = { ...qrState, status: 'expired', statusText: '二维码已过期，点击刷新重新生成' };
+              stopQrPolling();
+              ctx.ui.refreshPanel();
+            } else if (code === 802) {
+              qrState = { ...qrState, status: 'scanned', statusText: '已扫码，请在网易云 App 点击确认登录' };
+              ctx.ui.refreshPanel();
+            } else if (code === -462 || code === 8821) {
+              qrState = { ...qrState, status: 'blocked', statusText: `网易环境校验拦截 (${code})，请改用免登录直读或 Cookie` };
+              stopQrPolling();
+              ctx.ui.refreshPanel();
+            } else if (code === 803) {
+              const musicU = extractMusicU(chk.setCookies) || extractMusicU((chk.json && chk.json.cookie) || '');
+              stopQrPolling();
+              if (!musicU) {
+                qrState = { ...qrState, status: 'expired', statusText: '未捕获登录凭证，请改用 Cookie 登录' };
+                ctx.ui.refreshPanel();
+                return;
+              }
+              auth = { ...auth, musicU };
+              await ctx.storage.set(STORAGE_AUTH_KEY, auth);
+              await fetchAccountProfile();
+              qrState = { ...qrState, status: 'success', statusText: `欢迎回来，${auth.nickname}` };
+              activeTab = 'browse';
+              ctx.ui.haptic('success');
+              ctx.ui.toast(`网易云登录成功：${auth.nickname || '已认证'}`);
+              void loadUserPlaylists();
+            }
+          } catch {
+            // retry next tick
+          }
+        }, 2500);
+      } catch (e) {
+        qrState = { unikey: '', url: '', status: 'expired', statusText: `生成失败：${(e && e.message) || '网络异常'}` };
         ctx.ui.refreshPanel();
       }
     }
@@ -1250,6 +1327,7 @@ async function setupNetease(ctx) {
                       action: 'startWebLogin',
                       variant: 'primary',
                     },
+                    { id: 'ncmStartQrTop', label: 'PC 扫码', action: 'startQr', variant: 'secondary' },
                   ],
                 },
               ],
@@ -1285,6 +1363,36 @@ async function setupNetease(ctx) {
           if (!loggedIn) {
             sections.push({
               blocks: [
+                {
+                  type: 'collapsible',
+                  id: 'ncmQrFold',
+                  title: '扫码登录（解锁 VIP 歌单）',
+                  badge: 'type: 3',
+                  defaultOpen: Boolean(qrState.url),
+                  blocks: qrState.url
+                    ? [
+                        {
+                          type: 'qr-card',
+                          id: 'ncmQrLogin',
+                          value: qrState.url,
+                          title: '网易云音乐 PC 通道扫码',
+                          statusText: qrState.statusText,
+                          subtitle: '请用另一台手机扫码；也可点下方按钮把高清二维码保存到相册。',
+                          actionLabel: '保存高清二维码到相册',
+                          action: 'saveQr',
+                        },
+                        {
+                          type: 'button-row',
+                          buttons: [{ id: 'ncmRefreshQr', label: '刷新二维码', action: 'startQr', variant: 'secondary' }],
+                        },
+                      ]
+                    : [
+                        {
+                          type: 'button-row',
+                          buttons: [{ id: 'ncmGenQr', label: '生成登录二维码', action: 'startQr', variant: 'primary' }],
+                        },
+                      ],
+                },
                 {
                   type: 'collapsible',
                   id: 'ncmCookieFold',
@@ -1391,6 +1499,7 @@ async function setupNetease(ctx) {
       async onAction(action, payload) {
         if (action === 'switchTab' && payload && payload.value) {
           activeTab = String(payload.value);
+          if (activeTab !== 'connect') stopQrPolling();
           ctx.ui.refreshPanel();
           return;
         }
@@ -1414,6 +1523,22 @@ async function setupNetease(ctx) {
         }
         if (action === 'startWebLogin') {
           await startNeteaseWebLogin();
+          return;
+        }
+        if (action === 'startQr') {
+          await startQrLogin();
+          return;
+        }
+        if (action === 'saveQr') {
+          if (!qrState.url) {
+            ctx.ui.toast('请先生成登录二维码');
+            return;
+          }
+          await mliHandleQrSave(ctx, '网易云音乐', {
+            text: qrState.url,
+            fileName: `MELUNE_NETEASE_QR_${Date.now()}`,
+            size: 1080,
+          });
           return;
         }
         if (action === 'openPublicLink') {
@@ -1490,14 +1615,17 @@ async function setupNetease(ctx) {
         if (action === 'resetDeviceId') {
           deviceProfile = { deviceId: randomHex(52, true), nmtid: randomHex(32, false), createdAt: Date.now() };
           await ctx.storage.set(STORAGE_DEVICE_KEY, deviceProfile);
+          qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
           ctx.ui.toast('已刷新全新 52 位随机设备指纹');
           ctx.ui.refreshPanel();
           return;
         }
         if (action === 'logout') {
+          stopQrPolling();
           auth = { musicU: '', uid: '', nickname: '', avatar: '', vipType: 0 };
           playlists = [];
           selectedPlaylist = null;
+          qrState = { unikey: '', url: '', status: 'idle', statusText: '' };
           await ctx.storage.set(STORAGE_AUTH_KEY, auth);
           if (publicProfile && publicProfile.uid) void loadUserPlaylists(publicProfile.uid);
           ctx.ui.toast('已退出网易云登录');
@@ -6081,7 +6209,7 @@ async function mliHandleQrSave(ctx, platformLabel, opts) {
 // ===== 主壳 =====
 const HUB_SHELL_KEY = 'hub.shell.v1';
 const HUB_TAB_IDS = ['home', 'netease', 'qq', 'qishui', 'universal'];
-const HUB_VERSION = '2.1.1';
+const HUB_VERSION = '2.1.2';
 
 module.exports = defineMelunePlugin({
   async setup(ctx) {
@@ -6091,6 +6219,7 @@ module.exports = defineMelunePlugin({
       } catch {}
     }
 
+    const cleanups = [];
     let disposed = false;
     const panels = { netease: null, qq: null, qishui: null };
     const platformMeta = [
@@ -6098,7 +6227,7 @@ module.exports = defineMelunePlugin({
         id: 'netease',
         name: '网易云音乐',
         tag: '登录 / 直读',
-        desc: '官方网页安全登录或 Cookie 登录；免登录热榜 / 搜索 / 公开歌单链接与 UID 直读；支持无损音源。',
+        desc: '官方网页登录或 PC 扫码登录；免登录热榜 / 搜索 / 公开歌单链接与 UID 直读；支持无损音源。',
         icon: 'music',
         from: '#e60026',
         to: '#ff4b6e',
@@ -6167,6 +6296,7 @@ module.exports = defineMelunePlugin({
     // ---------- 子插件隔离上下文 ----------
     function makeChildCtx(prefix, platform) {
       const proxy = Object.create(ctx);
+      const myTimers = new Set();
       proxy.storage = {
         get: (k, fallback) => ctx.storage.get(prefix + k, fallback),
         set: (k, v) => ctx.storage.set(prefix + k, v),
@@ -6193,6 +6323,23 @@ module.exports = defineMelunePlugin({
         if (typeof baseUi[k] === 'function') rawUi[k] = baseUi[k].bind(baseUi);
       });
       proxy.ui = rawUi;
+      proxy.__setInterval = (fn, ms) => {
+        const id = setInterval(() => {
+          if (disposed) return;
+          try {
+            fn();
+          } catch {}
+        }, ms);
+        myTimers.add(id);
+        return id;
+      };
+      proxy.__clearInterval = (id) => {
+        if (id == null) return;
+        try {
+          clearInterval(id);
+        } catch {}
+        myTimers.delete(id);
+      };
       proxy.registerPanel = (panel) => {
         panels[platform] = panel;
       };
@@ -6206,6 +6353,15 @@ module.exports = defineMelunePlugin({
         if (typeof regSearch === 'function') return regSearch.call(ctx, def);
         return undefined;
       };
+      const cleanup = () => {
+        for (const id of myTimers) {
+          try {
+            clearInterval(id);
+          } catch {}
+        }
+        myTimers.clear();
+      };
+      cleanups.push(cleanup);
       return proxy;
     }
 
@@ -6989,6 +7145,12 @@ module.exports = defineMelunePlugin({
 
     const cleanupAll = () => {
       disposed = true;
+      for (const fn of cleanups) {
+        try {
+          fn();
+        } catch {}
+      }
+      cleanups.length = 0;
       if (globalThis.__meluneMultiImportCleanup === cleanupAll) {
         try {
           delete globalThis.__meluneMultiImportCleanup;

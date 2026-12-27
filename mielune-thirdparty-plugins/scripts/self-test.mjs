@@ -23,7 +23,7 @@ function makeCtx() {
   const queries = [];
   let panel = null;
   let trackHandler = null;
-  const playerState = { current: null, playing: false };
+  const playerState = { current: null, playing: false, failNext: false };
   const registryByUrl = {};
   const installedCalls = { install: [], all: 0 };
   const installedMock = [
@@ -121,6 +121,11 @@ function makeCtx() {
       playTracks: async (tracks, startIndex = 0) => {
         played.push(tracks);
         playerState.current = tracks[startIndex || 0] || null;
+        if (playerState.failNext) {
+          playerState.failNext = false;
+          playerState.playing = false;
+          return;
+        }
         playerState.playing = true;
       },
       onTrackChange: (h) => { trackHandler = h; },
@@ -333,7 +338,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.6', '曲风电台：版本号 1.5.6');
+      assert.strictEqual(manifest.version, '1.5.7', '曲风电台：版本号 1.5.7');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -847,12 +852,28 @@ async function main() {
       assert.strictEqual(filledChannels, 44, '曲风电台 1.4.0：44 个频道在严格分类规则下均满 120 首');
       allPlugin.teardown();
 
-      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道实测满 120 首 · 分类严格校验 · 当前队列已清除 · 模式切换/热更新/睡眠定时/取色适配/换一批双份可达`);
+      // v1.5.7：当前歌曲音源不可用（起播失败）时自动跳过并继续播放下一首
+      const skipCtx = makeCtx();
+      const skipPlugin = loadPlugin(code, skipCtx.ctx);
+      await skipPlugin.setup(skipCtx.ctx);
+      const skipPanel = skipCtx.getPanel();
+      skipCtx.playerState.failNext = true;
+      await skipPanel.onAction('playGenre', { id: 'chill' });
+      await new Promise((r) => setTimeout(r, 900));
+      const skipQueue = skipCtx.played[0] || [];
+      assert.ok(skipCtx.played.length >= 2 && skipCtx.played[1] === skipQueue, '曲风电台 1.5.7：首曲起播失败后自动用同队列跳过并继续播放');
+      assert.strictEqual(skipCtx.playerState.current && skipCtx.playerState.current.hash, skipQueue[1] && skipQueue[1].hash, '曲风电台 1.5.7：自动切到队列下一首，不卡在失效音源');
+      assert.strictEqual(skipCtx.playerState.playing, true, '曲风电台 1.5.7：跳过失效歌曲后恢复播放');
+      assert.ok(skipCtx.toasts.some((t) => String(t).includes('自动跳过')), '曲风电台 1.5.7：自动跳过时给出提示');
+      assert.ok(code.includes('checkAutoSkip') && code.includes('verifyPlaybackStarted') && code.includes('autoSkipUnavailableTrack') && code.includes('AUTO_SKIP_BURST_MAX'), '曲风电台 1.5.7：起播校验 / 自动跳过 / 连续失效保护逻辑在位');
+      skipPlugin.teardown();
+
+      ok(`曲风电台：点选频道随机开播（队列 ${played[0].length} 首）· 全 44 频道实测满 120 首 · 分类严格校验 · 源失效自动跳过 · 当前队列已清除 · 模式切换/热更新/睡眠定时/取色适配/换一批双份可达`);
     }
 
     if (manifest.id === 'melune-multi-import') {
-      // v2.1.1：改名「多平台歌单迁移」、删除网易云 PC 扫码、三平台 Cookie 详细教程、保留扫码高清存相册与排版规范
-      assert.strictEqual(manifest.version, '2.1.1', '多平台歌单迁移：版本号 2.1.1');
+      // v2.1.2：恢复网易云 PC 扫码登录，保留改名、三平台 Cookie 详细教程、扫码高清存相册与排版规范
+      assert.strictEqual(manifest.version, '2.1.2', '多平台歌单迁移：版本号 2.1.2');
       assert.strictEqual(manifest.name, '多平台歌单迁移', '多平台歌单迁移：显示名已改为「多平台歌单迁移」');
       assert.strictEqual(manifest.id, 'melune-multi-import', '多平台歌单迁移：插件 ID 保持不变以兼容更新');
       assert.strictEqual(manifest.icon, 'playlist-add', '多平台歌单迁移 v2.1.1：保留歌单导入 playlist-add 图标');
@@ -868,21 +889,21 @@ async function main() {
         assert.ok(code.includes(`async function ${fn}(ctx)`), `多平台歌单迁移 v2.1.1：内嵌 ${fn} 来源实现`);
       }
       assert.ok(code.includes('makeChildCtx') && code.includes("'src.ncm.'") && code.includes("'src.qq.'") && code.includes("'src.qishui.'"), '多平台歌单迁移 v2.1.1：三平台存储命名空间隔离');
-      assert.ok(code.includes('__meluneMultiImportCleanup') && code.includes('teardown()') && code.includes('disposed = true'), '多平台歌单迁移 v2.1.1：热更新清理槽与 teardown 在位（网易云扫码定时器已一并删除）');
-      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '多平台歌单迁移 v2.1.1：三平台均接入官方网页登录桥');
+      assert.ok(code.includes('__meluneMultiImportCleanup') && code.includes('teardown()') && code.includes('disposed = true') && code.includes('__setInterval') && code.includes('__clearInterval'), '多平台歌单迁移 v2.1.2：热更新清理槽、teardown 与网易云扫码定时器回收在位');
+      assert.ok(code.includes('openWebLogin') && code.includes('startNeteaseWebLogin') && code.includes('startQishuiWebLogin') && code.includes('startQqWebLogin'), '多平台歌单迁移 v2.1.2：三平台均接入官方网页登录桥');
       assert.ok(
-        !code.includes('startQrLogin') &&
-          !code.includes('/api/login/qrcode/unikey') &&
-          !code.includes('/api/login/qrcode/client/login') &&
-          !code.includes('ncmQrFold') &&
-          !code.includes('ncmQrLogin') &&
-          !code.includes('ncmStartQrTop') &&
-          !code.includes('ncmGenQr') &&
-          !code.includes('ncmRefreshQr') &&
-          !code.includes("mliHandleQrSave(ctx, '网易云音乐'"),
-        '多平台歌单迁移 v2.1.1：网易云 PC 扫码界面、状态、接口与轮询代码已彻底删除',
+        code.includes('startQrLogin') &&
+          code.includes('/api/login/qrcode/unikey') &&
+          code.includes('/api/login/qrcode/client/login') &&
+          code.includes('ncmQrFold') &&
+          code.includes('ncmQrLogin') &&
+          code.includes('ncmStartQrTop') &&
+          code.includes('ncmGenQr') &&
+          code.includes('ncmRefreshQr') &&
+          code.includes("mliHandleQrSave(ctx, '网易云音乐'"),
+        '多平台歌单迁移 v2.1.2：网易云 PC 扫码界面、状态、接口与轮询代码已恢复',
       );
-      assert.ok(code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin') && code.includes('startWxQr'), '多平台歌单迁移 v2.1.1：汽水协议扫码与 QQ 微信 / QQ 扫码登录链路保留');
+      assert.ok(code.includes('startQishuiQrLogin') && code.includes('startQqQrLogin') && code.includes('startWxQr'), '多平台歌单迁移 v2.1.2：汽水协议扫码与 QQ 微信 / QQ 扫码登录链路保留');
       assert.ok(
         code.includes("id: 'ncmCookieGuide'") &&
           code.includes("id: 'qqCookieGuide'") &&
@@ -935,12 +956,12 @@ async function main() {
       assert.ok(capRes.ok && capRes.via === 'capacitor' && capSaved && /^data:image\/(gif|png);base64,/.test(capSaved.base64Image), '多平台歌单迁移 v2.1.1：安卓/iOS Capacitor 通道可把高清二维码写入相册');
       assert.ok(/^MELUNE_SELF_TEST\.(gif|png)$/.test(capSaved.fileName) && capRes.width >= 1000, '多平台歌单迁移 v2.1.1：保存文件名为高清位图且尺寸达标');
 
-      // 汽水 / QQ 两张扫码卡片接入保存高清按钮（网易云 PC 扫码已删除）
+      // 网易云 / 汽水 / QQ 三张扫码卡片接入保存高清按钮
       const saveLabelCount = (code.match(/actionLabel: '保存高清二维码到相册'/g) || []).length;
       const saveActionCount = (code.match(/action: 'saveQr'/g) || []).length;
       const saveHandlerCount = (code.match(/action === 'saveQr'/g) || []).length;
-      assert.strictEqual(saveLabelCount, 2, '多平台歌单迁移 v2.1.1：汽水 / QQ 两张扫码卡片提供保存高清到相册按钮');
-      assert.ok(saveActionCount === 2 && saveHandlerCount === 2 && code.includes('mliHandleQrSave(ctx, \'汽水音乐\'') && code.includes('mliHandleQrSave(ctx, \'QQ 音乐\'') && !code.includes("mliHandleQrSave(ctx, '网易云音乐'"), '多平台歌单迁移 v2.1.1：仅汽水 / QQ saveQr 动作接线，网易云不再接入');
+      assert.strictEqual(saveLabelCount, 3, '多平台歌单迁移 v2.1.2：网易云 / 汽水 / QQ 三张扫码卡片提供保存高清到相册按钮');
+      assert.ok(saveActionCount === 3 && saveHandlerCount === 3 && code.includes('mliHandleQrSave(ctx, \'汽水音乐\'') && code.includes('mliHandleQrSave(ctx, \'QQ 音乐\'') && code.includes("mliHandleQrSave(ctx, '网易云音乐'"), '多平台歌单迁移 v2.1.2：网易云 / 汽水 / QQ 三端 saveQr 动作全部接线');
       assert.ok(code.includes('echo_sys_save_image') && code.includes('saveImageToGallery') && code.includes("createElement('a')") && code.includes('toDataURL(\'image/png\')'), '多平台歌单迁移 v2.1.1：保存通道覆盖 Tauri / Capacitor / 浏览器下载并输出 PNG');
 
       // 总览页：4 个入口卡片 + 5 段导航 + 自有图标 + 换行说明
@@ -948,7 +969,7 @@ async function main() {
       validateView(homeView, manifest.id);
       const homeBlocks = homeView.sections.flatMap((s) => s.blocks);
       const hero = homeBlocks.find((b) => b.type === 'hero-banner');
-      assert.ok(hero && hero.title === '多平台歌单迁移' && String(hero.avatarUrl).startsWith('data:image/svg+xml') && hero.badge === 'v2.1.1', '多平台歌单迁移 v2.1.1：总览 hero 图标与版本徽标正确');
+      assert.ok(hero && hero.title === '多平台歌单迁移' && String(hero.avatarUrl).startsWith('data:image/svg+xml') && hero.badge === 'v2.1.2', '多平台歌单迁移 v2.1.2：总览 hero 图标与版本徽标正确');
       const nav = homeBlocks.find((b) => b.type === 'segmented' && b.id === 'hubNav');
       assert.ok(nav && nav.options.length === 5 && nav.value === 'home', '多平台歌单迁移 v2.1.1：全局 5 段导航（总览 + 4 个入口，无酷狗）');
       const cards = homeBlocks.filter((b) => b.type === 'media-grid').flatMap((b) => b.items);
@@ -994,7 +1015,7 @@ async function main() {
         allBlockRows.push(...collectRows(v));
       }
 
-      // 网易云连接页：只剩网页安全登录 + Cookie 登录，PC 扫码入口与二维码卡片均已消失
+      // 网易云连接页：网页安全登录 + PC 扫码 + Cookie 登录与教程齐全
       await panel.onAction('switchHub', { value: 'netease' });
       await panel.onAction('switchTab', { value: 'connect' });
       let ncmView = panel.render();
@@ -1002,9 +1023,9 @@ async function main() {
       allBlockRows.push(...collectRows(ncmView));
       const ncmText = JSON.stringify(ncmView);
       const ncmCookieGuide = ncmView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'collapsible' && b.id === 'ncmCookieGuide');
-      assert.ok(ncmCookieGuide && ncmCookieGuide.blocks.filter((b) => b.type === 'notice').length >= 6, '多平台歌单迁移 v2.1.1：网易云 Cookie 登录附 6 步以上详细教程');
-      assert.ok(ncmText.includes('网页安全登录') && ncmText.includes('Cookie 获取教程') && ncmText.includes('MUSIC_U'), '多平台歌单迁移 v2.1.1：网易云连接页保留网页登录与 MUSIC_U 教程');
-      assert.ok(!ncmText.includes('PC 扫码') && !ncmText.includes('生成登录二维码') && !ncmText.includes('扫码登录（解锁 VIP 歌单）'), '多平台歌单迁移 v2.1.1：网易云连接页不再出现 PC 扫码入口');
+      assert.ok(ncmCookieGuide && ncmCookieGuide.blocks.filter((b) => b.type === 'notice').length >= 6, '多平台歌单迁移 v2.1.2：网易云 Cookie 登录附 6 步以上详细教程');
+      assert.ok(ncmText.includes('网页安全登录') && ncmText.includes('Cookie 获取教程') && ncmText.includes('MUSIC_U'), '多平台歌单迁移 v2.1.2：网易云连接页保留网页登录与 MUSIC_U 教程');
+      assert.ok(ncmText.includes('PC 扫码') && ncmText.includes('生成登录二维码') && ncmText.includes('扫码登录（解锁 VIP 歌单）'), '多平台歌单迁移 v2.1.2：网易云连接页恢复 PC 扫码入口与二维码折叠区');
 
       // QQ 音乐连接页：Cookie 教程齐全
       await panel.onAction('switchHub', { value: 'qq' });
@@ -1080,7 +1101,7 @@ async function main() {
       assert.ok(badge && typeof badge.text === 'string' && badge.text.length > 0, '多平台歌单迁移 v2.1.1：入口徽标正常');
       if (typeof globalThis.__meluneMultiImportCleanup === 'function') globalThis.__meluneMultiImportCleanup();
 
-      ok('多平台歌单迁移 v2.1.1：改名兼容 · 网易云无 PC 扫码 · 三平台 Cookie 详细教程 · 汽水 / QQ 扫码高清存相册 · 按钮两列文案不截断 · 通用匹配导入闭环');
+      ok('多平台歌单迁移 v2.1.2：改名兼容 · 网易云 PC 扫码恢复 · 三平台 Cookie 详细教程 · 网易云 / 汽水 / QQ 扫码高清存相册 · 按钮两列文案不截断 · 通用匹配导入闭环');
     }
 
     if (manifest.id === 'melune-song-recognition') {
