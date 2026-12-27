@@ -271,13 +271,13 @@ async function main() {
       assert.ok(queries.some((q) => ['周杰伦', '许嵩', '音阙诗听'].includes(q)), '曲风电台 1.1.5：按频道精选歌手池轮换检索');
       // 选中频道写入本机存储，跨重启记住
       assert.strictEqual(JSON.parse(ctx.store.get('lastGenre')), 'guofeng', '曲风电台：上次选中频道持久化到本机存储');
-      // 选中态：主题色渐变相框 + 内嵌 3D 图标 + 白色内描边（自测环境强调色回退 #5B8DEF）
+      // 选中态：近满尺寸圆角裁切图标 + 极窄主题色边框（自测环境强调色回退 #5B8DEF）
       const activeSvg = decodeURIComponent(activeItem.coverUrl);
-      assert.ok(activeItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,'), '曲风电台 1.5.5：选中频道改为主题色渐变相框贴纸卡片');
-      assert.ok(activeSvg.includes('<linearGradient id="sel"') && activeSvg.includes('fill="url(#sel)"') && activeSvg.includes('rx="7.2"'), '曲风电台 1.5.5：选中态使用圆角主题色渐变相框');
-      assert.ok(activeItem.coverUrl.includes('5B8DEF') && activeSvg.includes('stroke="#ffffff" stroke-opacity="0.55"'), '曲风电台 1.5.5：相框跟随宿主强调色并带白色内描边');
-      assert.ok(activeSvg.includes('<image href="data:image/png;base64,') && activeSvg.includes('x="2.9" y="2.9" width="18.2" height="18.2"'), '曲风电台 1.5.5：选中态内嵌缩小 3D 图标');
-      assert.ok(!activeSvg.includes('cx="19.4"'), '曲风电台 1.5.5：移除旧版右上角小圆点');
+      assert.ok(activeItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,'), '曲风电台 1.5.6：选中频道改为近满尺寸圆角图标 + 极窄主题色边框');
+      assert.ok(activeSvg.includes('<linearGradient id="sel"') && activeSvg.includes('fill="url(#sel)"') && activeSvg.includes('<clipPath id="ic"><rect x="1.15" y="1.15" width="21.7" height="21.7" rx="5.5"/>'), '曲风电台 1.5.6：选中态使用圆角裁切与主题色渐变窄边');
+      assert.ok(activeItem.coverUrl.includes('5B8DEF') && activeSvg.includes('stroke="#ffffff" stroke-opacity="0.62"'), '曲风电台 1.5.6：窄边跟随宿主强调色并带白色内描边');
+      assert.ok(activeSvg.includes('<image href="data:image/png;base64,') && activeSvg.includes('x="1.15" y="1.15" width="21.7" height="21.7"'), '曲风电台 1.5.6：内嵌图标接近满尺寸，不再缩小成小方框');
+      assert.ok(!activeSvg.includes('cx="19.4"') && !activeSvg.includes('x="2.9" y="2.9"'), '曲风电台 1.5.6：移除旧版小圆点与缩小内框');
       assert.ok(!activeItem.coverUrl.includes('2E3A52') && !activeItem.coverUrl.includes('33415C'), '曲风电台：不再使用旧深色强调底');
       // 未选中：直接输出内嵌 3D 彩色 PNG，不再重绘单色线条
       assert.ok(idleItem && idleItem.coverUrl.startsWith('data:image/png;base64,'), '曲风电台 1.5.4：未选中频道直接显示彩色 3D 图标');
@@ -333,7 +333,7 @@ async function main() {
       assert.ok(code.includes('ensureTailPrefetch') && code.includes('startFastWatcher') && code.includes('scheduleRetry'), '曲风电台 1.1.3：尾段预取 / 250ms 快检 / 失败重试逻辑在位');
 
       // v1.1.4：热更新前已把当前频道 / 模式 / 轮次 / 队列写入 session.v2 轻量快照
-      assert.strictEqual(manifest.version, '1.5.5', '曲风电台：版本号 1.5.5');
+      assert.strictEqual(manifest.version, '1.5.6', '曲风电台：版本号 1.5.6');
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), '曲风电台 1.4.0：permissions 正式声明 player.control，宿主运行时才会授予播放控制权限');
       const sessionRaw = ctx.store.get('session.v2');
       assert.ok(sessionRaw, '曲风电台 1.1.4：播放中写入 session.v2 会话快照');
@@ -443,7 +443,7 @@ async function main() {
       const afterActive = afterItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(afterActive && afterActive.badge === '上次', '曲风电台：外部曲目后清除播放中，保留上次选中');
       const afterSvg = decodeURIComponent(afterActive.coverUrl);
-      assert.ok(afterActive.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && afterSvg.includes('fill-opacity="0.16"') && afterSvg.includes('stroke-opacity="0.92"') && afterSvg.includes('width="19.8" height="19.8"'), '曲风电台 1.5.5：上次频道改为半透明磨砂卡片 + 细描边且图标保持全亮');
+      assert.ok(afterActive.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && afterSvg.includes('fill-opacity="0.16"') && afterSvg.includes('stroke-opacity="0.9"') && afterSvg.includes('stroke-width="1.1"') && afterSvg.includes('x="1.15" y="1.15" width="21.7" height="21.7"'), '曲风电台 1.5.6：上次频道改为半透明主题色窄边单层描边且图标保持全亮');
       assert.strictEqual(hostReload.store.has('session.v2'), false, '曲风电台 1.1.4：切到外部曲目后清理会话快照');
 
       // 已暂停状态恢复：宿主当前曲目为空时也必须按 session.v2 恢复暂停态、队列与当前曲目
@@ -461,7 +461,7 @@ async function main() {
       const pausedActive = pausedItems.find((i) => i.id === 'genre-guofeng');
       assert.ok(pausedActive && pausedActive.badge === '已暂停', '曲风电台 1.3.0：从快照恢复「已暂停」状态');
       const pausedSvg = decodeURIComponent(pausedActive.coverUrl);
-      assert.ok(pausedSvg.includes('opacity="0.72"') && pausedSvg.includes('cx="18.7" cy="18.7" r="3.9"') && pausedSvg.includes('width="1.15" height="4.2"'), '曲风电台 1.5.5：已暂停态使用半透明渐变相框 + 右下角暂停徽标');
+      assert.ok(pausedSvg.includes('opacity="0.82"') && pausedSvg.includes('fill-opacity="0.08"') && !pausedSvg.includes('cx="18.7"') && pausedSvg.includes('x="1.15" y="1.15" width="21.7" height="21.7"'), '曲风电台 1.5.6：已暂停态使用一致窄边 + 图标轻降透明柔光，不再放大暂停徽标');
       const pausedHero = pausedBlocks.find((b) => b.type === 'hero-banner');
       assert.ok(pausedHero && /已暂停 · 分类：国风 · 暂停恢复测试曲/.test(pausedHero.subtitle), '曲风电台 1.3.0：暂停恢复后副标题显示已暂停 / 分类 / 当前曲目');
       const pausedKv = pausedBlocks.find((b) => b.type === 'kv-grid');
@@ -482,7 +482,7 @@ async function main() {
       const idle2 = items2.find((i) => i.id === 'genre-chill');
       assert.ok(savedItem && savedItem.badge === '上次', '曲风电台：重启恢复上次选中频道');
       const savedSvg = decodeURIComponent(savedItem.coverUrl);
-      assert.ok(savedItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && savedSvg.includes('fill-opacity="0.16"') && savedSvg.includes('stroke-opacity="0.92"') && savedSvg.includes('width="19.8" height="19.8"'), '曲风电台 1.5.5：重启恢复上次频道保留磨砂卡片历史选中态');
+      assert.ok(savedItem.coverUrl.startsWith('data:image/svg+xml;charset=utf-8,') && savedSvg.includes('fill-opacity="0.16"') && savedSvg.includes('stroke-opacity="0.9"') && savedSvg.includes('stroke-width="1.1"') && savedSvg.includes('x="1.15" y="1.15" width="21.7" height="21.7"'), '曲风电台 1.5.6：重启恢复上次频道保留半透明窄边历史选中态');
       assert.ok(idle2 && idle2.badge === undefined, '曲风电台：其余频道保持未选中');
 
       // v1.2.0：热门主题歌单优先 → 歌名与歌手严格双匹配 → 纯精选池满 120，不掺入无关歌与歌单外曲目
@@ -773,7 +773,7 @@ async function main() {
         assert.strictEqual(buf.readUInt32BE(20), 160, `曲风电台 1.5.4：${id} 图标高 160`);
       }
       assert.ok(code.includes('Fluent Emoji 3D') && !code.includes('const FALLBACK_ICON'), '曲风电台 1.5.4：图标升级为 Fluent Emoji 3D 且移除旧线性回退');
-      assert.ok(code.includes("if (state === 'idle') return base;") && code.includes('pauseBadge') && code.includes('linearGradient id="sel"') && !code.includes('playDot'), '曲风电台 1.5.5：播放中 / 暂停 / 上次状态使用渐变相框、暂停徽标与磨砂卡片');
+      assert.ok(code.includes("if (state === 'idle') return base;") && code.includes('clipPath id="ic"') && code.includes('linearGradient id="sel"') && !code.includes('playDot') && !code.includes('pauseBadge'), '曲风电台 1.5.6：播放中 / 暂停 / 上次状态统一使用近满尺寸圆角窄边，无角落圆点或暂停徽标');
       djPlugin.teardown();
 
       // v1.5.3：打游戏频道必须高燃，不混入综合流行歌与安静纯音乐
