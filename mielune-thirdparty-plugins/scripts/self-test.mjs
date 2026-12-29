@@ -15,6 +15,11 @@ function ok(name) {
   console.log(`  ✓ ${name}`);
 }
 
+async function showTab(panel, tab) {
+  await panel.onAction('switchTab', { id: 'mainTab', value: tab });
+  return panel.render();
+}
+
 function makeCtx() {
   const store = new Map();
   const logs = [];
@@ -1373,7 +1378,7 @@ async function main() {
     if (manifest.id === 'melune-updater') {
       // 跨平台（手机 + 桌面）+ 独立页面 + 资料库入口；不申请 kugou / 播控权限
       assert.strictEqual(manifest.name, '插件更新', '插件更新 1.0.10：插件显示名为四字「插件更新」');
-      assert.strictEqual(manifest.version, '1.2.4', '插件更新 1.2.4：版本号 1.2.4');
+      assert.strictEqual(manifest.version, '1.2.5', '插件更新 1.2.5：版本号 1.2.5');
       assert.deepStrictEqual(manifest.platforms, ['android', 'desktop'], '更新器 1.0.8：声明手机端与桌面端双平台');
       assert.strictEqual(manifest.presentation, 'page', '更新器：独立页面呈现');
       assert.strictEqual(manifest.entrySurface, 'library', '更新器：资料库入口挂载');
@@ -1407,17 +1412,27 @@ async function main() {
       validateView(view, manifest.id);
       const lists = view.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'action-list' || b.type === 'track-list');
       const titles = view.sections.map((s) => s.title).filter(Boolean);
+      const mainTabs = view.sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented' && b.id === 'mainTab');
+      assert.ok(mainTabs && mainTabs.options.map((o) => o.label).join('/') === '已装/更新/源端/备份/历史/设置', '插件更新 1.2.5：主面板改为 6 个分类页签（已装/更新/源端/备份/历史/设置）');
 
-      const updatable = lists.find((l) => l.items.some((i) => i.id === 'up-melune-genre-radio'));
+      const updateView = await showTab(panel, 'updates');
+      const updateLists = updateView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'action-list' || b.type === 'track-list');
+      const updatable = updateLists.find((l) => l.items.some((i) => i.id === 'up-melune-genre-radio'));
       assert.ok(updatable, '更新器：曲风电台被识别为可更新条目');
-      const latestList = lists.find((l) => l.items.some((i) => i.id === 'log-melune-multi-import' || i.id === 'log-melune-updater'));
+      const updateTitles = updateView.sections.map((s) => s.title).filter(Boolean);
+      assert.ok(updateTitles.includes('可更新插件'), '更新器：更新页含可更新插件分组标题');
+      const missingView = await showTab(panel, 'sources');
+      const missingLists = missingView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'action-list' || b.type === 'track-list');
+      const missing = missingLists.find((l) => l.items.some((i) => i.id === 'miss-melune-song-recognition'));
+      assert.ok(missing, '更新器：听歌识曲归入本机未装分组');
+
+      const installedView = await showTab(panel, 'installed');
+      const installedListsNow = installedView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'action-list' || b.type === 'track-list');
+      const latestList = installedListsNow.find((l) => l.items.some((i) => i.id === 'log-melune-multi-import' || i.id === 'log-melune-updater'));
       assert.ok(latestList, '更新器：多平台歌单迁移 / 更新器自身归入已装插件清单');
       const latestItem = latestList && latestList.items.find((i) => i.id === 'log-melune-multi-import');
       assert.ok(latestItem && latestItem.badge === '已最新' && latestItem.badgeTone === 'success', '更新器 1.0.6：已是最新插件在合并分组内带「已最新」徽标');
       assert.ok(!titles.includes('已是最新'), '更新器 1.0.6：不再单独出现「已是最新」分组（已合并）');
-      const missing = lists.find((l) => l.items.some((i) => i.id === 'miss-melune-song-recognition'));
-      assert.ok(missing, '更新器：听歌识曲归入本机未装分组');
-      assert.ok(titles.includes('可更新插件'), '更新器：面板含可更新插件分组标题');
 
       // 单插件更新走宿主桥接 installOrUpdate
       await panel.onAction('updateOne', { id: 'melune-genre-radio' });
@@ -1443,9 +1458,10 @@ async function main() {
       await dPlugin.setup(degraded.ctx);
       await new Promise((r) => setTimeout(r, 40));
       const dPanel = degraded.getPanel();
-      const dView = dPanel.render();
-      const notices = dView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'notice');
+      const dSettingsView = await showTab(dPanel, 'settings');
+      const notices = dSettingsView.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'notice');
       assert.ok(notices.some((n) => n.tone === 'warning'), '更新器：无桥接时展示桥接缺失警告提示');
+      const dView = await showTab(dPanel, 'sources');
       const dList = dView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list');
       assert.ok(dList && dList.items.length === 1, '更新器：无桥接时源条目完整列出');
       const dItem = dList.items[0];
@@ -1502,12 +1518,13 @@ async function main() {
         await sPlugin.setup(sCtx.ctx);
         await new Promise((r) => setTimeout(r, 40));
         const sPanel = sCtx.getPanel();
-        const sView0 = sPanel.render();
+        const sView0 = await showTab(sPanel, 'settings');
 
         const sKv = sView0.sections.flatMap((s) => s.blocks).find((b) => b.type === 'kv-grid');
         assert.ok(sKv && sKv.items.some((i) => i.value === '插件中心'), '更新器 1.0.2：识别到桌面插件中心直连通道');
         assert.ok(sKv && sKv.items.some((i) => i.value === '3 款'), '更新器 1.0.2：直连插件中心读到本机已装 3 款');
-        const sUpList = sView0.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
+        const sUpdateView = await showTab(sPanel, 'updates');
+        const sUpList = sUpdateView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
         assert.ok(sUpList, '更新器 1.0.2：直连通道下识别出可更新插件');
         const sUpItem = sUpList.items.find((i) => i.id === 'up-melune-genre-radio');
         assert.strictEqual(sUpItem.action, 'updateOne', '更新器 1.0.2：可更新条目动作指向一键更新');
@@ -1529,7 +1546,7 @@ async function main() {
         await sPanel.onAction('toggleAutoCheck', { id: 'autoCheck', value: true });
         const autoSaved = JSON.parse(sCtx.store.get('updater.auto.v1') || '{}');
         assert.strictEqual(autoSaved.enabled, true, '更新器 1.0.2：自动检查开关开启持久化');
-        const sView1 = sPanel.render();
+        const sView1 = await showTab(sPanel, 'settings');
         const toggleBlk = sView1.sections.flatMap((s) => s.blocks).find((b) => b.type === 'toggle' && b.id === 'autoCheck');
         assert.ok(toggleBlk && toggleBlk.value === true, '更新器 1.0.2：面板开关显示开启态');
         assert.ok(sCtx.toasts.some((t) => t.includes('发现插件更新')), '更新器 1.0.2：自动检查发现新版发出提醒');
@@ -1583,7 +1600,7 @@ async function main() {
           await vPlugin.setup(vCtx.ctx);
           await new Promise((r) => setTimeout(r, 60));
           const vPanel = vCtx.getPanel();
-          let vView = vPanel.render();
+          let vView = await showTab(vPanel, 'settings');
           const autoSection = vView.sections.find((s) => s.title === '自动检查');
           assert.ok(autoSection && autoSection.blocks.some((b) => b.type === 'toggle' && b.id === 'autoCheck'), '更新器 1.0.7：自动检查分组保留自动检查开关');
           const silentToggle0 = autoSection && autoSection.blocks.find((b) => b.type === 'toggle' && b.id === 'autoSilent');
@@ -1731,10 +1748,11 @@ async function main() {
           assert.ok(!aCalls.requested.includes(OFFICIAL_URL), '更新器 1.0.8：手机端不请求 PC 桌面官方源');
           const aHero = aView.sections[0].blocks[0];
           assert.strictEqual(aHero.title, '插件更新', '插件更新 1.0.10：面板主标题为四字「插件更新」');
-          const aBlocks = aView.sections.flatMap((s) => s.blocks);
-          assert.ok(aBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '接入通道' && i.value === '插件中心')), '更新器 1.0.8：手机端识别到手机插件中心直连通道');
-          assert.ok(aBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '已装插件' && i.value === '2 款')), '更新器 1.0.8：手机端读到本机已装 2 款插件');
-          const aUpList = aBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
+          const aSettingsBlocks = (await showTab(aPanel, 'settings')).sections.flatMap((s) => s.blocks);
+          assert.ok(aSettingsBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '接入通道' && i.value === '插件中心')), '更新器 1.0.8：手机端识别到手机插件中心直连通道');
+          assert.ok(aSettingsBlocks.some((b) => b.type === 'kv-grid' && b.items.some((i) => i.label === '已装插件' && i.value === '2 款')), '更新器 1.0.8：手机端读到本机已装 2 款插件');
+          const aUpdateBlocks = (await showTab(aPanel, 'updates')).sections.flatMap((s) => s.blocks);
+          const aUpList = aUpdateBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
           assert.ok(aUpList && aUpList.items.some((i) => i.id === 'up-melune-multi-import'), '更新器 1.0.8：手机端同样能识别出可更新插件');
           await aPanel.onAction('updateOne', { id: 'melune-genre-radio' });
           const aReq = aCalls.confirm.find((c) => c && c.manifest && c.manifest.id === 'melune-genre-radio');
@@ -1782,7 +1800,7 @@ async function main() {
         await kPlugin.setup(kCtx.ctx);
         await new Promise((r) => setTimeout(r, 40));
         const kPanel = kCtx.getPanel();
-        const kView = kPanel.render();
+        const kView = await showTab(kPanel, 'updates');
         assert.ok(invokeCalls.some(([cmd, args]) => cmd === 'echo_sys_kv_get' && args && args.key === 'plugins.installed.v1'), '更新器 1.0.2：只读通道读取本机 plugins.installed.v1 安装记录');
         const kUp = kView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
         assert.ok(kUp, '更新器 1.0.2：只读通道也能识别出可更新插件');
@@ -1819,12 +1837,13 @@ async function main() {
         const mPlugin = loadPlugin(code, mCtx.ctx);
         await mPlugin.setup(mCtx.ctx);
         await new Promise((r) => setTimeout(r, 60));
-        const mView = mCtx.getPanel().render();
-        const mBlocks = mView.sections.flatMap((s) => s.blocks);
+        const mPanel = mCtx.getPanel();
+        const mBlocks = (await showTab(mPanel, 'settings')).sections.flatMap((s) => s.blocks);
         const mSrcList = mBlocks.find((b) => b.type === 'action-list' && b.items.some((i) => i.id && String(i.id).startsWith('source-status-')));
         assert.ok(mSrcList && mSrcList.items.some((i) => String(i.subtitle || '') === '1 条 · ghfast 加速'), '更新器 1.0.3：直连不可达时自动切换 ghfast 镜像线路并显示命中线路');
         assert.ok(!mBlocks.some((b) => b.type === 'notice' && b.tone === 'error'), '更新器 1.0.3：镜像线路命中后不再报「源不可达」');
-        const mMiss = mBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-song-recognition'));
+        const mMissBlocks = (await showTab(mPanel, 'sources')).sections.flatMap((s) => s.blocks);
+        const mMiss = mMissBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-song-recognition'));
         assert.ok(mMiss, '更新器 1.0.3：镜像线路取回的源条目正常展示');
         const savedEp = JSON.parse(mCtx.store.get('updater.endpoints.v1') || '{}');
         assert.strictEqual(savedEp['official-desktop'], ghfast(OFFICIAL_URL), '更新器 1.0.3：官方源记住可用镜像线路');
@@ -1841,7 +1860,7 @@ async function main() {
         const fPlugin = loadPlugin(code, fCtx.ctx);
         await fPlugin.setup(fCtx.ctx);
         await new Promise((r) => setTimeout(r, 60));
-        const fBlocks = fCtx.getPanel().render().sections.flatMap((s) => s.blocks);
+        const fBlocks = (await showTab(fCtx.getPanel(), 'settings')).sections.flatMap((s) => s.blocks);
         const fNotice = fBlocks.find((b) => b.type === 'notice' && b.tone === 'error');
         assert.ok(fNotice && /已尝试 \d+ 条线路均失败/.test(fNotice.text), '更新器 1.0.3：全部线路失败时错误信息列出已尝试线路数');
         if (typeof fPlugin.teardown === 'function') await fPlugin.teardown();
@@ -1899,7 +1918,7 @@ async function main() {
           await cPlugin.setup(cCtx.ctx);
           await new Promise((r) => setTimeout(r, 60));
           const cPanel = cCtx.getPanel();
-          let cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          let cBlocks = (await showTab(cPanel, 'settings')).sections.flatMap((s) => s.blocks);
           const cHero = cBlocks.find((b) => b.type === 'hero-banner');
           assert.ok(cHero && !cHero.secondaryAction, '更新器 1.2.1：主卡片保持精简无额外按钮');
           assert.ok(!cBlocks.some((b) => b.action === 'copySources'), '更新器 1.2.1：面板中不再有复制源地址动作');
@@ -1915,17 +1934,21 @@ async function main() {
           assert.ok(hostItem.secondaryAction && hostItem.secondaryAction.action === 'removeSource' && hostItem.secondaryAction.label === '删除', '更新器 1.2.1：每个第三方源右侧提供「删除」按钮');
           assert.ok(!srcList.items.some((i) => String(i.title || '').includes('官方')), '更新器 1.2.1：官方默认源不会混入第三方源列表');
           assert.ok(!srcList.items.some((i) => i.id === 'src-thirdparty' || String(i.title || '').includes('自有') || String(i.title || '').includes('第三方扩展源')), '更新器 1.2.1：自有插件源不归入第三方插件源列表（应用内添加同地址也不单列）');
-          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '自有插件源')), '更新器 1.2.1：自有插件源作为自有源参与巡检（源状态区可见）');
+          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '弥音-官方插件')), '插件更新 1.2.5：官方源状态名称改为「弥音-官方插件」');
+          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '弥音-扩展插件')), '插件更新 1.2.5：扩展源状态名称改为「弥音-扩展插件」（原自有插件源）');
           assert.ok(!cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => String(i.title || '').includes('第三方扩展源'))), '更新器 1.2.1：面板不再把咱们的插件标成第三方扩展源');
           assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '朋友的第三方源' && String(i.subtitle || '').includes('2 条'))), '更新器 1.2.1：源状态区显示应用内源命中条数');
 
           // 应用内源直接参与版本比对与未装列表
-          let cUp = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
+          const cUpdatesBlocks = (await showTab(cPanel, 'updates')).sections.flatMap((s) => s.blocks);
+          let cUp = cUpdatesBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
           assert.ok(cUp && cUp.items.find((i) => i.id === 'up-melune-genre-radio').subtitle.includes('1.1.2'), '更新器 1.2.1：应用内源里的插件参与版本比对并被识别为可更新');
-          let cMiss = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-lyric-plus'));
+          const cSourcesBlocks = (await showTab(cPanel, 'sources')).sections.flatMap((s) => s.blocks);
+          let cMiss = cSourcesBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-lyric-plus'));
           assert.ok(cMiss, '更新器 1.2.1：应用内源里本机未装的插件也正常列出');
 
           // 已装插件列表：整行看日志，右侧按钮改为卸载
+          cBlocks = (await showTab(cPanel, 'installed')).sections.flatMap((s) => s.blocks);
           let installedList = cBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'log-melune-genre-radio'));
           assert.ok(installedList, '更新器 1.2.1：已装插件列表正常展示');
           let genreRow = installedList.items.find((i) => i.id === 'log-melune-genre-radio');
@@ -1953,17 +1976,19 @@ async function main() {
           assert.ok(hostCalls.removed.includes(HOST_URL), '更新器 1.2.1：删除应用内源时同步调用宿主 removeRegistry');
           assert.ok(!hostStore.registries.some((r) => r.url === HOST_URL), '更新器 1.2.1：应用内插件源存储中已移除该源');
           assert.ok(cCtx.toasts.some((t) => t.includes('已删除第三方源') && t.includes('朋友的第三方源')), '更新器 1.2.1：删除源给出明确提示');
-          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          cBlocks = (await showTab(cPanel, 'settings')).sections.flatMap((s) => s.blocks);
           assert.ok(!cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.id === 'src-' + HOST_ID)), '更新器 1.2.1：删除后源列表不再显示该源');
-          assert.ok(!cBlocks.some((b) => (b.type === 'action-list' || b.type === 'track-list') && b.items.some((i) => i.id === 'miss-melune-lyric-plus' || i.id === 'up-melune-genre-radio')), '更新器 1.2.1：删除后该源插件不再参与版本比对');
+          const afterRemoveUpdates = (await showTab(cPanel, 'updates')).sections.flatMap((s) => s.blocks);
+          const afterRemoveSources = (await showTab(cPanel, 'sources')).sections.flatMap((s) => s.blocks);
+          assert.ok(![...afterRemoveUpdates, ...afterRemoveSources].some((b) => (b.type === 'action-list' || b.type === 'track-list') && b.items.some((i) => i.id === 'miss-melune-lyric-plus' || i.id === 'up-melune-genre-radio')), '更新器 1.2.1：删除后该源插件不再参与版本比对');
           const hiddenSaved = JSON.parse(cCtx.store.get('updater.hidden-sources.v1') || '[]');
           assert.ok(hiddenSaved.includes(HOST_URL.toLowerCase()), '更新器 1.2.1：已删除源的隐藏记录持久化到 updater.hidden-sources.v1');
 
           // 其它第三方源清空后回到空态，自有插件源仍固定保留并参与巡检
-          cBlocks = cPanel.render().sections.flatMap((s) => s.blocks);
+          cBlocks = (await showTab(cPanel, 'settings')).sections.flatMap((s) => s.blocks);
           assert.ok(cBlocks.some((b) => b.type === 'notice' && b.title === '还没有其它第三方插件源'), '更新器 1.2.1：其它第三方源清空后显示空态提示并引导去应用内添加');
           assert.ok(!cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => String(i.id || '').startsWith('src-'))), '更新器 1.2.1：第三方源列表清空');
-          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '自有插件源')), '更新器 1.2.1：其它第三方源清空不影响自有插件源');
+          assert.ok(cBlocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title === '弥音-扩展插件')), '更新器 1.2.5：其它第三方源清空不影响「弥音-扩展插件」源');
           if (typeof cPlugin.teardown === 'function') await cPlugin.teardown();
         } finally {
           delete globalThis.document;
@@ -2065,7 +2090,7 @@ async function main() {
         const selfSvg = selfUpItem ? decodeURIComponent(selfUpItem.coverUrl) : '';
         assert.ok(selfSvg.includes('M7 10h3V7L6.5 3.5') && !selfSvg.includes('M4 15a2 2 0 0 1 2-2h1'), '插件更新 1.0.10：插件更新自身恢复小扳手图标（Tabler tool），不再是耳机样式');
         assert.ok(tHeader && tHeader.subtitle.includes('v1.1.0') && tHeader.subtitle.includes('v1.1.1'), '更新器 1.0.5：详情页头部显示已装 / 源端版本');
-        assert.ok(tBlocks.some((b) => b.type === 'notice' && String(b.text || '').includes('来源：自有插件源')), '更新器 1.2.1：日志详情来源显示为自有插件源而非第三方');
+        assert.ok(tBlocks.some((b) => b.type === 'notice' && String(b.text || '').includes('来源：弥音-扩展插件')), '插件更新 1.2.5：日志详情来源显示为「弥音-扩展插件」');
         const cols = tBlocks.filter((b) => b.type === 'collapsible');
         assert.strictEqual(cols.length, 3, '更新器 1.0.5：只展示该插件的 3 条更新日志记录（不串入其它插件条目）');
         assert.ok(cols[0].title.startsWith('v1.1.1') && cols[0].summary.includes('可更新'), '更新器 1.0.5：日志按新到旧排序，可更新版本标注「可更新」');
@@ -2185,7 +2210,7 @@ async function main() {
           await uPlugin.setup(uCtx.ctx);
           await new Promise((r) => setTimeout(r, 60));
           const uPanel = uCtx.getPanel();
-          let uView = uPanel.render();
+          let uView = await showTab(uPanel, 'updates');
           validateView(uView, manifest.id);
           let uBlocks = uView.sections.flatMap((s) => s.blocks);
           const uUpList = uBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio'));
@@ -2205,7 +2230,7 @@ async function main() {
           assert.ok(uHistory.length > 0 && uHistory[0].action === 'update' && uHistory[0].ok === false && uHistory[0].pluginId === 'melune-genre-radio', '插件更新 1.2.2：更新失败写入更新历史');
           assert.strictEqual(uStore.installed.find((p) => p.manifest.id === 'melune-genre-radio').manifest.version, '1.1.0', '插件更新 1.2.2：更新失败后本机旧版保持 1.1.0 不丢失');
 
-          uView = uPanel.render();
+          uView = await showTab(uPanel, 'updates');
           uBlocks = uView.sections.flatMap((s) => s.blocks);
           const failSection = uView.sections.find((s) => s.title === '更新失败保护');
           assert.ok(failSection && failSection.blocks.some((b) => b.type === 'notice' && b.tone === 'error' && /1.1.0/.test(String(b.text))), '插件更新 1.2.2：面板展示更新失败保护与旧版信息');
@@ -2213,10 +2238,13 @@ async function main() {
           assert.ok(failBtns.some((x) => x.action === 'retryFailed'), '插件更新 1.2.2：失败保护提供重试更新');
           assert.ok(failBtns.some((x) => x.action === 'rollbackVersion'), '插件更新 1.2.2：失败保护提供恢复旧版');
           assert.ok(failBtns.some((x) => x.action === 'dismissFailure'), '插件更新 1.2.2：失败保护提供知道了');
-          assert.ok(uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'bk-melune-genre-radio' && i.badge === '可恢复')), '插件更新 1.2.2：旧版备份列表显示可恢复备份');
-          const histSection = uView.sections.find((s) => s.title === '更新历史');
+          const backupView = await showTab(uPanel, 'backups');
+          assert.ok(backupView.sections.flatMap((s) => s.blocks).some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'bk-melune-genre-radio' && i.badge === '可恢复' && String(i.subtitle || '').startsWith('第三方 · '))), '插件更新 1.2.2：旧版备份列表显示可恢复备份，并在副标题标注第三方来源');
+          const histView0 = await showTab(uPanel, 'history');
+          const histSection = histView0.sections.find((s) => s.title === '更新历史');
           assert.ok(histSection && histSection.blocks.some((b) => b.type === 'action-list' && b.items.some((i) => i.title.includes('曲风电台') && i.badge === '失败')), '插件更新 1.2.2：更新历史展示失败记录');
           assert.ok(histSection.blocks.some((b) => b.type === 'button-row' && b.buttons.some((x) => x.action === 'copyDiagnostics') && b.buttons.some((x) => x.action === 'clearHistory')), '插件更新 1.2.2：更新历史提供复制诊断与清空历史');
+          await showTab(uPanel, 'updates');
 
           // 失败后重试成功 → 清除失败保护，历史记录成功
           failNextUpdate = false;
@@ -2243,7 +2271,7 @@ async function main() {
           await new Promise((r) => setTimeout(r, 20));
           const ignoredSaved = JSON.parse(uCtx.store.get('updater.ignored.v1') || '{}');
           assert.strictEqual(ignoredSaved['melune-genre-radio'].version, '1.2.0', '插件更新 1.2.2：忽略版本写入本机存储');
-          uView = uPanel.render();
+          uView = await showTab(uPanel, 'updates');
           uBlocks = uView.sections.flatMap((s) => s.blocks);
           assert.ok(!uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio')), '插件更新 1.2.2：已忽略版本不再出现在可更新列表');
           const ignSection = uView.sections.find((s) => s.title === '已忽略版本');
@@ -2256,7 +2284,7 @@ async function main() {
           await uPanel.onAction('unignoreVersion', { id: 'melune-genre-radio' });
           await new Promise((r) => setTimeout(r, 20));
           assert.strictEqual(Object.keys(JSON.parse(uCtx.store.get('updater.ignored.v1') || '{}')).length, 0, '插件更新 1.2.2：取消忽略后移除记录');
-          uView = uPanel.render();
+          uView = await showTab(uPanel, 'updates');
           uBlocks = uView.sections.flatMap((s) => s.blocks);
           assert.ok(uBlocks.some((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'up-melune-genre-radio')), '插件更新 1.2.2：取消忽略后插件重新出现在可更新列表');
           await uPanel.onAction('viewChangelog', { id: 'melune-genre-radio' });
@@ -2270,7 +2298,7 @@ async function main() {
           assert.ok(uCtx.toasts.some((t) => String(t).includes('已复制诊断信息')), '插件更新 1.2.2：可复制诊断信息');
           await uPanel.onAction('clearHistory');
           assert.deepStrictEqual(JSON.parse(uCtx.store.get('updater.history.v1') || '[]'), [], '插件更新 1.2.2：清空更新历史持久化');
-          uView = uPanel.render();
+          uView = await showTab(uPanel, 'history');
           assert.ok(uView.sections.find((s) => s.title === '更新历史').blocks.some((b) => b.type === 'notice' && /暂无更新历史/.test(String(b.text))), '插件更新 1.2.2：清空后显示历史空态');
           if (typeof uPlugin.teardown === 'function') await uPlugin.teardown();
         } finally {
@@ -2317,7 +2345,7 @@ async function main() {
           await mPlugin.setup(mCtx.ctx);
           await new Promise((r) => setTimeout(r, 60));
           const mPanel = mCtx.getPanel();
-          let mView = mPanel.render();
+          let mView = await showTab(mPanel, 'sources');
           validateView(mView, manifest.id);
           const missList1 = mView.sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id === 'miss-melune-new-plugin'));
           assert.ok(missList1 && missList1.items.find((i) => i.id === 'miss-melune-new-plugin').action === 'installMissing', '插件更新 1.2.3：源端可安装条目在直连宿主时提供「安装」直装动作，不再只跳深链');
@@ -2419,7 +2447,86 @@ async function main() {
         }
       }
 
-      ok('插件更新（v1.2.4）：入口角标常显（N 个更新 / 0 个更新）· 已装列表按最近更新倒序 · 最近更新置顶 · 插件内直接安装 · 更新历史 · 失败保护与旧版恢复 · 忽略版本 · 双源巡检与日志')
+      // —— v1.2.5：分类页签 · 已装插件分类筛选（全部/账号/音频/歌词/工具）· 官方/第三方来源标记 · 源名称改为弥音-官方插件 / 弥音-扩展插件 ——
+      {
+        const V_MANIFEST = (id, name, version, sha, icon, category) => ({
+          protocol: 'melune-ext/v1', id, name, version, sha256: sha, permissions: ['ui.panel'], icon, category,
+          downloadUrl: `https://example.com/${id}.js`,
+        });
+        const vOwn = [
+          V_MANIFEST('melune-daily-checkin', '畅听签到', '1.3.2', SHA('1'), 'calendar-check', 'account'),
+          V_MANIFEST('melune-genre-radio', '曲风电台', '1.5.7', SHA('2'), 'layout-grid', 'audio'),
+          V_MANIFEST('melune-multi-import', '多平台歌单迁移', '2.1.2', SHA('3'), 'playlist-add', 'utility'),
+          V_MANIFEST('melune-updater', '插件更新', '1.2.5', SHA('4'), 'tool', 'utility'),
+        ];
+        const vOfficial = [V_MANIFEST('melune-lyrics-plus', '歌词增强', '1.0.0', SHA('5'), 'music', 'lyrics')];
+        const vStore = {
+          installed: [
+            ...vOwn.map((m) => ({ manifest: m, enabled: true, registryUrl: THIRDPARTY_URL, updatedAt: 1000 })),
+            { manifest: vOfficial[0], enabled: true, registryUrl: OFFICIAL_URL, updatedAt: 500 },
+          ],
+          registries: [{ id: 'tp', url: THIRDPARTY_URL }],
+          pendingReview: null,
+          getAvailableUpdate: () => null,
+          refreshAllRegistries: async () => ({ syncedCount: 1, updatesCount: 0 }),
+          confirmPendingInstall: async () => true,
+          cancelInstallReview: () => { vStore.pendingReview = null; },
+        };
+        const vApp = { config: { globalProperties: { $pinia: { _s: new Map([['plugins', vStore]]) } } } };
+        globalThis.document = { getElementById: (id) => (id === 'app' ? { __vue_app__: vApp } : null) };
+        try {
+          const vCtx = makeCtx();
+          vCtx.ctx.plugins = null;
+          vCtx.registryByUrl[OFFICIAL_URL] = { protocol: 'melune-registry/v1', id: 'off', name: '官方', plugins: vOfficial };
+          vCtx.registryByUrl[THIRDPARTY_URL] = { protocol: 'melune-registry/v1', id: 'tp', name: '第三方', plugins: vOwn };
+          const vPlugin = loadPlugin(code, vCtx.ctx);
+          await vPlugin.setup(vCtx.ctx);
+          await new Promise((r) => setTimeout(r, 60));
+          const vPanel = vCtx.getPanel();
+          let vView = vPanel.render();
+          validateView(vView, manifest.id);
+          const vBlocks = vView.sections.flatMap((s) => s.blocks);
+          const vSeg = vBlocks.find((b) => b.type === 'segmented' && b.id === 'mainTab');
+          assert.ok(vSeg && vSeg.action === 'switchTab' && vSeg.value === 'installed' && vSeg.options.length === 6, '插件更新 1.2.5：主面板使用分段胶囊页签分类，默认停留在「已装」');
+          assert.ok(!vView.sections.some((s) => s.title === '更新历史' || s.title === '自动检查' || s.title === '旧版备份'), '插件更新 1.2.5：分类后默认页只展示「已装」，其它分组收进对应页签');
+          const chips = vBlocks.find((b) => b.type === 'filter-chips');
+          assert.ok(chips && chips.items.map((i) => i.label).join('/') === '全部/账号/音频/歌词/工具', '插件更新 1.2.5：已装插件提供「全部/账号/音频/歌词/工具」分类筛选胶囊');
+          assert.deepStrictEqual(chips.items.map((i) => i.count), [5, 1, 1, 1, 2], '插件更新 1.2.5：分类胶囊显示各分类插件数量');
+          assert.ok(chips.items.every((i) => i.action === 'setInstalledCategory') && chips.items.find((i) => i.label === '全部').active === true, '插件更新 1.2.5：分类胶囊默认选中「全部」并绑定筛选动作');
+          let vList = vBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id.startsWith('log-')));
+          assert.ok(vList && vList.items.length === 5, '插件更新 1.2.5：「全部」下展示全部已装插件');
+          const vThirdItem = vList.items.find((i) => i.id === 'log-melune-daily-checkin');
+          const vOfficialItem = vList.items.find((i) => i.id === 'log-melune-lyrics-plus');
+          assert.ok(vThirdItem && String(vThirdItem.subtitle).startsWith('第三方 · '), '插件更新 1.2.5：扩展源插件条目显示「第三方」分类');
+          assert.ok(vOfficialItem && String(vOfficialItem.subtitle).startsWith('官方 · '), '插件更新 1.2.5：官方源插件条目显示「官方」分类');
+
+          await vPanel.onAction('setInstalledCategory', { value: 'audio' });
+          vView = vPanel.render();
+          const vAudioBlocks = vView.sections.flatMap((s) => s.blocks);
+          const vAudioChips = vAudioBlocks.find((b) => b.type === 'filter-chips');
+          assert.ok(vAudioChips && vAudioChips.items.find((i) => i.label === '音频').active === true, '插件更新 1.2.5：点击「音频」后筛选胶囊切换选中态');
+          let vFiltered = vAudioBlocks.find((b) => b.type === 'track-list' && b.items.some((i) => i.id.startsWith('log-')));
+          assert.deepStrictEqual(vFiltered.items.map((i) => i.id), ['log-melune-genre-radio'], '插件更新 1.2.5：点击「音频」后只展示音频分类已装插件');
+          assert.strictEqual(JSON.parse(vCtx.store.get('updater.installed-filter.v1') || 'null'), 'audio', '插件更新 1.2.5：已装插件分类筛选持久化');
+          await vPanel.onAction('setInstalledCategory', { value: 'lyrics' });
+          vFiltered = vPanel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'track-list' && b.items.some((i) => i.id.startsWith('log-')));
+          assert.deepStrictEqual(vFiltered.items.map((i) => i.id), ['log-melune-lyrics-plus'], '插件更新 1.2.5：点击「歌词」后只展示歌词分类插件（官方）');
+
+          const vSettings = await showTab(vPanel, 'settings');
+          const vSettingsBlocks = vSettings.sections.flatMap((s) => s.blocks);
+          const vStatusList = vSettingsBlocks.find((b) => b.type === 'action-list' && b.items.some((i) => String(i.id || '').startsWith('source-status-')));
+          assert.ok(vStatusList && vStatusList.items.some((i) => i.title === '弥音-官方插件' && i.subtitle.includes('1 条')), '插件更新 1.2.5：设置页源状态显示「弥音-官方插件」');
+          assert.ok(vStatusList && vStatusList.items.some((i) => i.title === '弥音-扩展插件' && i.subtitle.includes('4 条')), '插件更新 1.2.5：设置页源状态显示「弥音-扩展插件」');
+          assert.ok(!vStatusList.items.some((i) => String(i.title || '').includes('官方手机源') || String(i.title || '').includes('自有插件源')), '插件更新 1.2.5：旧源名称「官方手机源 / 自有插件源」不再显示');
+          const vHistory = await showTab(vPanel, 'history');
+          assert.ok(vHistory.sections.some((s) => s.title === '更新历史'), '插件更新 1.2.5：点击「历史」页签展示更新历史');
+          if (typeof vPlugin.teardown === 'function') await vPlugin.teardown();
+        } finally {
+          delete globalThis.document;
+        }
+      }
+
+      ok('插件更新（v1.2.5）：分类页签 · 已装插件账号/音频/歌词/工具筛选 · 官方/第三方来源标记 · 弥音-官方插件/弥音-扩展插件源名称 · 入口角标常显 · 最近更新倒序 · 更新历史 · 失败保护 · 忽略版本 · 双源巡检')
     }
   }
 

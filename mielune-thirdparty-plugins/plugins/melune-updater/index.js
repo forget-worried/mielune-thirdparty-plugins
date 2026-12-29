@@ -49,6 +49,8 @@ module.exports = defineMelunePlugin({
     const IGNORED_KEY = 'updater.ignored.v1';
     const FAILURE_KEY = 'updater.last-failure.v1';
     const UPDATED_KEY = 'updater.updatedAt.v1';
+    const TAB_KEY = 'updater.tab.v1';
+    const FILTER_KEY = 'updater.installed-filter.v1';
     const HISTORY_MAX = 80;
     const MAX_CUSTOM_SOURCES = 20;
     const HOST_INSTALLED_KEY = 'plugins.installed.v1';
@@ -163,16 +165,16 @@ module.exports = defineMelunePlugin({
     // 官方源随平台切换：桌面端读 PC 桌面官方源，手机端读手机官方源
     function officialSources() {
       if (isMobilePlatform()) {
-        return [{ id: 'official-mobile', name: '官方手机源', registryUrl: OFFICIAL_MOBILE_URL }];
+        return [{ id: 'official-mobile', name: '弥音-官方插件', kind: 'official', registryUrl: OFFICIAL_MOBILE_URL }];
       }
-      return [{ id: 'official-desktop', name: '官方 PC 桌面源', registryUrl: OFFICIAL_DESKTOP_URL }];
+      return [{ id: 'official-desktop', name: '弥音-官方插件', kind: 'official', registryUrl: OFFICIAL_DESKTOP_URL }];
     }
 
     // 自有插件源（原 id 保留 thirdparty 以兼容已记住的线路与历史状态；对外不再归类为第三方插件）
     const SOURCES = [
       {
         id: 'thirdparty',
-        name: '自有插件源',
+        name: '弥音-扩展插件',
         registryUrl: THIRDPARTY_URL,
       },
     ];
@@ -394,6 +396,8 @@ module.exports = defineMelunePlugin({
     let lastUpdateFailure = null; // 最近一次更新失败信息（用于失败保护和重试）
     let lastUpdatedMap = {};      // 插件 ID → { at, name } 最近一次更新 / 安装 / 恢复时间
     let historySeq = 0;
+    let activeTab = 'installed';   // 主面板分类页签：已装 / 更新 / 源端 / 备份 / 历史 / 设置
+    let installedCategoryFilter = 'all'; // 已装插件筛选：全部 / 账号 / 音频 / 歌词 / 工具
 
     // ---------- 通用小工具 ----------
     function globalScope() {
@@ -830,6 +834,74 @@ module.exports = defineMelunePlugin({
         });
       }
       return out;
+    }
+
+    // ---------- 插件分类 / 来源（官方 / 第三方）与主面板页签 ----------
+    const MAIN_TABS = [
+      { id: 'installed', label: '已装' },
+      { id: 'updates', label: '更新' },
+      { id: 'sources', label: '源端' },
+      { id: 'backups', label: '备份' },
+      { id: 'history', label: '历史' },
+      { id: 'settings', label: '设置' },
+    ];
+    const INSTALLED_CATEGORY_OPTIONS = [
+      { id: 'all', label: '全部' },
+      { id: 'account', label: '账号' },
+      { id: 'audio', label: '音频' },
+      { id: 'lyrics', label: '歌词' },
+      { id: 'utility', label: '工具' },
+    ];
+
+    function normalizeMainTab(v) {
+      const id = String(v || '').trim();
+      return MAIN_TABS.some((t) => t.id === id) ? id : 'installed';
+    }
+
+    function normalizeCategoryFilter(v) {
+      const id = String(v || '').trim();
+      return INSTALLED_CATEGORY_OPTIONS.some((c) => c.id === id) ? id : 'all';
+    }
+
+    function normalizePluginCategory(raw, p) {
+      const c = String(raw || '').trim().toLowerCase();
+      if (c === 'account' || c === '账号') return 'account';
+      if (c === 'audio' || c === 'music' || c === '音频') return 'audio';
+      if (c === 'lyrics' || c === 'lyric' || c === '歌词') return 'lyrics';
+      if (c === 'utility' || c === 'tool' || c === 'tools' || c === '工具' || c === '系统') return 'utility';
+      // 清单未写分类时按 ID / 名称做保守兜底
+      const text = `${(p && p.id) || ''} ${(p && p.name) || ''}`.toLowerCase();
+      if (/lyric|歌词/.test(text)) return 'lyrics';
+      if (/checkin|sign|account|login|签到|账号/.test(text)) return 'account';
+      if (/radio|song|music|audio|listen|recogni|识曲|电台|音乐|音频|听歌|一起听|封面/.test(text)) return 'audio';
+      return 'utility';
+    }
+
+    function pluginCategoryOf(p) {
+      const entry = p && p.id && remoteMap ? remoteMap[p.id] : null;
+      const rm = entry && entry.manifest ? entry.manifest : null;
+      const lm = p && p.manifest && typeof p.manifest === 'object' ? p.manifest : null;
+      const raw = (p && p.category) || (lm && lm.category) || (rm && rm.category) || '';
+      return normalizePluginCategory(raw, p || rm || {});
+    }
+
+    function pluginOriginOf(p) {
+      const entry = p && p.id && remoteMap ? remoteMap[p.id] : null;
+      if (entry) {
+        if (entry.origin === 'official' || entry.sourceKind === 'official') return 'official';
+        return 'third';
+      }
+      const url = String((p && p.registryUrl) || '');
+      if (url && isOfficialRegistryUrl(url)) return 'official';
+      return 'third';
+    }
+
+    function originTagOf(p) {
+      return pluginOriginOf(p) === 'official' ? '官方' : '第三方';
+    }
+
+    function originToneOf(p) {
+      return pluginOriginOf(p) === 'official' ? 'accent' : 'muted';
     }
 
     async function readInstalledList() {
@@ -1397,13 +1469,21 @@ module.exports = defineMelunePlugin({
               lastGoodEndpoints[r.src.id] = r.template;
               endpointChanged = true;
             }
-            const regName = (r.src && (r.src.own || isOwnRegistryUrl(r.src.registryUrl))) ? '自有插件源' : String(r.reg.name || r.src.name);
+            const isOfficialSrc = Boolean((r.src && r.src.kind === 'official') || isOfficialRegistryUrl(r.src.registryUrl));
+            const isOwnSrc = Boolean(r.src && (r.src.own || isOwnRegistryUrl(r.src.registryUrl)));
+            const regName = isOfficialSrc
+              ? '弥音-官方插件'
+              : isOwnSrc
+                ? '弥音-扩展插件'
+                : String(r.reg.name || r.src.name);
             for (const m of list) {
               nextMap[m.id] = {
                 manifest: m,
                 registry: r.reg,
                 registryUrl: r.src.registryUrl,
                 registryName: regName,
+                sourceKind: isOfficialSrc ? 'official' : (r.src.kind || 'third'),
+                origin: isOfficialSrc ? 'official' : 'third',
               };
             }
           }
@@ -2676,8 +2756,25 @@ module.exports = defineMelunePlugin({
       else if (canList && lastCheckedAt > 0) hero.badge = '已是最新';
       sections.push({ title: '', blocks: [hero] });
 
-      // 1.5) 更新失败保护：保留旧版、给出原因与重试 / 恢复 / 忽略入口
-      if (lastUpdateFailure) {
+      // 2) 分类页签（与宿主设置页一致的分段胶囊样式）
+      const tab = normalizeMainTab(activeTab);
+      const tabOptions = MAIN_TABS.map((t) => ({ id: t.id, label: t.label }));
+      sections.push({
+        title: '',
+        blocks: [
+          {
+            type: 'segmented',
+            id: 'mainTab',
+            value: tab,
+            action: 'switchTab',
+            options: tabOptions,
+          },
+        ],
+      });
+
+      // 3) 更新失败保护：保留旧版、给出原因与重试 / 恢复 / 忽略入口
+      const pushFailureSection = () => {
+        if (!lastUpdateFailure) return;
         const f = lastUpdateFailure;
         const fBackup = f.id ? backups[f.id] : null;
         const canRetry = !f.id || updatable.some((u) => u.local.id === f.id);
@@ -2708,10 +2805,11 @@ module.exports = defineMelunePlugin({
             { type: 'button-row', buttons: fButtons },
           ],
         });
-      }
+      };
 
-      // 1.6) 已忽略版本：不参与可更新提醒，可随时取消忽略
-      if (canList && ignored.length > 0) {
+      // 4) 已忽略版本
+      const pushIgnoredSection = () => {
+        if (!(canList && ignored.length > 0)) return;
         sections.push({
           title: '已忽略版本',
           blocks: [
@@ -2724,7 +2822,7 @@ module.exports = defineMelunePlugin({
               type: 'track-list',
               items: ignored.map((u) => {
                 const name = u.local.name || u.manifest.name || u.local.id;
-                const subtitle = `v${u.local.version} → v${u.manifest.version} · 已忽略`;
+                const subtitle = `${originTagOf(u.manifest || u.local)} · v${u.local.version} → v${u.manifest.version} · 已忽略`;
                 return {
                   id: `ign-${u.local.id}`,
                   title: name,
@@ -2742,286 +2840,210 @@ module.exports = defineMelunePlugin({
             },
           ],
         });
-      }
-
-      // 2) 自动检查 + 通道状态
-      const kvItems = [
-        { label: '接入通道', value: shortChannelLabel(chan.id), accent: chan.id === 'bridge' || chan.id === 'store' },
-        { label: '上次巡检', value: fmtTime(lastCheckedAt) },
-        { label: '检查间隔', value: describeInterval(autoIntervalMin), accent: autoCheck },
-        { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
-        { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
-      ];
-      if (canList && chan.canUpdate) {
-        kvItems.push({ label: '静默更新', value: autoSilent ? '已开启' : '未开启', accent: autoSilent });
-      }
-      if (lastSilentAt > 0) {
-        kvItems.push({ label: '上次静默', value: fmtTime(lastSilentAt) });
-      }
-      const sourceStatusBlocks = sourceStatus.length
-        ? [
-            {
-              type: 'action-list',
-              items: sourceStatus.map((s, idx) => ({
-                id: `source-status-${idx}`,
-                title: s.source,
-                subtitle: s.ok ? `${s.count} 条 · ${s.via || '直连'}` : '不可达',
-                badge: s.ok ? '正常' : '异常',
-                badgeTone: s.ok ? 'success' : 'warning',
-              })),
-            },
-          ]
-        : [];
-      sections.push({
-        title: '自动检查',
-        blocks: [
-          {
-            type: 'toggle',
-            id: 'autoCheck',
-            label: '自动检查插件更新',
-            sub: `按下方间隔（当前每 ${describeInterval(autoIntervalMin)}）自动检查，有新版立即提醒并在入口显示角标。`,
-            value: autoCheck,
-            action: 'toggleAutoCheck',
-          },
-          ...(canList && chan.canUpdate
-            ? [
-                {
-                  type: 'toggle',
-                  id: 'autoSilent',
-                  label: '自动静默更新',
-                  sub: '发现新版后后台自动完成下载、校验、安装与热重载，不弹窗、不打断使用。',
-                  value: autoSilent,
-                  action: 'toggleAutoSilent',
-                },
-              ]
-            : []),
-          {
-            type: 'text-input',
-            id: 'autoIntervalInput',
-            label: '自定义自动拉取间隔',
-            placeholder: '例：30分钟 / 2小时 / 1天',
-            value: String(autoIntervalMin),
-            submitLabel: '保存间隔',
-            action: 'setAutoInterval',
-            hint: `当前每 ${describeInterval(autoIntervalMin)} 检查一次，可填 1 分钟 ~ 7 天，保存后立即重新计时。`,
-            clearable: false,
-          },
-          {
-            type: 'kv-grid',
-            columns: 2,
-            items: kvItems,
-          },
-          ...sourceStatusBlocks,
-        ],
-      });
-
-      // 3) 其它第三方插件源（自有插件源固定内置，不归入这里；这里只列应用内添加的其它源 + 旧版手动源，支持删除）
-      const tpSources = thirdPartySources();
-      const tpBlocks = [];
-      const kindMeta = {
-        host: { short: '应用内', full: '应用内添加源' },
-        custom: { short: '旧版', full: '旧版手动源' },
       };
-      if (tpSources.length > 0) {
-        tpBlocks.push({
-          type: 'notice',
-          tone: 'info',
-          text: '已自动识别并同步应用「扩展插件 → 插件源」里添加的其它第三方源，无需在本插件内重复添加；点「删除」会同步把应用内该源移除。',
-        });
-        tpBlocks.push({
-          type: 'action-list',
-          items: tpSources.map((src) => {
-            const meta = kindMeta[src.kind] || { short: '第三方', full: '第三方源' };
-            const uk = urlKey(src.registryUrl);
-            const st = sourceStatus.find((x) => x.id === src.id) || sourceStatus.find((x) => urlKey(x.url) === uk);
-            const stat = st ? (st.ok ? `${st.count} 条 · ${st.via || '直连'}` : '不可达') : '待检查';
-            return {
-              id: `src-${src.id}`,
-              title: src.name || shortUrl(src.registryUrl),
-              subtitle: `${meta.full} · ${stat} · ${shortUrl(src.registryUrl)}`,
-              badge: meta.short,
-              badgeTone: src.kind === 'host' ? 'accent' : 'muted',
-              secondaryAction: { label: '删除', action: 'removeSource', payload: { id: src.id } },
-            };
-          }),
-        });
-      } else {
-        tpBlocks.push({
-          type: 'notice',
-          tone: 'info',
-          title: '还没有其它第三方插件源',
-          text: '在应用「我的 → 扩展插件 → 插件源」添加其它第三方源后，这里会自动识别并纳入更新检查，不需要在插件内重复添加。',
-        });
-      }
-      sections.push({ title: '第三方插件源', blocks: tpBlocks });
 
-      // 4) 未接入宿主的提示
-      if (!canList) {
-        sections.push({
-          blocks: [
-            {
-              type: 'notice',
-              tone: 'warning',
-              title: '未接入本机安装记录',
-              text: '宿主未开放插件管理桥接，也未发现可直连的宿主插件中心：当前只做源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
-            },
-          ],
-        });
+      // 5) 已装插件（含分类筛选与最近更新倒序）
+      const installedSorted = canList ? sortInstalledByRecent(installed) : [];
+      const installedCatCounts = {};
+      for (const p of installedSorted) {
+        const c = pluginCategoryOf(p);
+        installedCatCounts[c] = (installedCatCounts[c] || 0) + 1;
       }
-
-      // 5) 源不可达提示
-      if (sourceErrors.length > 0) {
-        const totalSources = allSources().length;
-        const allDown = sourceErrors.length >= totalSources;
-        sections.push({
-          blocks: [
-            {
-              type: 'notice',
-              tone: allDown ? 'error' : 'warning',
-              title: allDown
-                ? (totalSources <= 2 ? '两个插件源都不可达' : `全部 ${totalSources} 个插件源都不可达`)
-                : '部分插件源不可达',
-              text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。每个源已自动并发尝试 ghfast / gh-proxy 加速、GitHub Raw 直连及 jsDelivr 备用线路；不可达源的插件条目暂不显示，稍后点「立即检查更新」重试。`,
-            },
-          ],
-        });
-      }
-
-      // 5) 可更新插件
-      if (canList && updatable.length > 0) {
-        const blocks = [
-          {
-            // track-list 是宿主少数支持 coverUrl 的列表块：每行都能显示对应插件的真实图标
-            type: 'track-list',
-            items: updatable.map((u) => {
-              const name = u.local.name || u.manifest.name || u.local.id;
-              const isUpdating = updatingId === u.local.id;
-              const subtitle = u.newer
-                ? `v${u.local.version} → v${u.manifest.version}`
-                : `v${u.local.version} · 同版热修复`;
-              const item = {
-                id: `up-${u.local.id}`,
-                title: name,
-                subtitle,
-                artist: subtitle,
-                coverUrl: pluginCover(u.manifest || u.local),
-              };
-              if (chan.canUpdate) {
-                const payload = { id: u.local.id };
-                const label = isUpdating ? '更新中' : '更新';
-                item.action = 'updateOne';
-                item.payload = payload;
-                item.actionLabel = isUpdating ? '更新中…' : '更新';
-                item.variant = 'primary';
-                item.disabled = busy || isUpdating;
-                item.secondaryAction = { label, action: 'updateOne', payload };
-              } else {
-                const fullLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
-                const shortLabel = canOpenDeepLink() ? '安装' : '复制';
-                const payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
-                item.action = 'openInstallLink';
-                item.payload = payload;
-                item.actionLabel = fullLabel;
-                item.secondaryAction = { label: shortLabel, action: 'openInstallLink', payload };
-              }
-              return item;
-            }),
-          },
-        ];
-        if (chan.canUpdate) {
-          blocks.push({
-            type: 'button-row',
-            buttons: [
+      const installedFilter = normalizeCategoryFilter(installedCategoryFilter);
+      installedCategoryFilter = installedFilter;
+      const pushInstalledSection = () => {
+        if (!(canList && installed.length > 0)) {
+          sections.push({
+            title: '已装插件 · 日志',
+            blocks: [
               {
-                id: 'updateAll',
-                label: busy ? '更新中…' : `全部更新（${updatable.length}）`,
-                action: 'updateAll',
-                variant: 'primary',
-                loading: busy,
-                disabled: busy,
+                type: 'notice',
+                tone: 'muted',
+                title: '暂未读取到已装插件',
+                text: '当前宿主未开放本机安装清单，或本机还没有安装插件。可先点顶部「立即检查更新」巡检源端，再到「源端」页查看可安装插件。',
               },
             ],
           });
+          return;
         }
-        sections.push({ title: '可更新插件', blocks });
-      }
-
-      // 6) 已装插件（已是最新 + 更新日志合并为一个分组，减少下拉）
-      //    本机全部已装插件统一列出：可更新 / 已是最新 / 无源记录，每条都能点「查看日志」打开该插件的更新日志详情页
-      if (canList && installed.length > 0) {
-        const installedSorted = sortInstalledByRecent(installed);
         const topRecentId = pluginUpdateStamp(installedSorted[0]) > 0 ? installedSorted[0].id : '';
+        const filteredInstalled = installedSorted.filter((p) => installedFilter === 'all' || pluginCategoryOf(p) === installedFilter);
         const installedBlocks = [];
         installedBlocks.push({
           type: 'notice',
           tone: 'info',
-          text: '已装插件按最近更新倒序排列，刚更新的插件排最前；点条目可查看更新日志，右侧「卸载」会立即移除本机插件（不清除插件隔离存储）。',
+          text: '已装插件按最近更新倒序排列；先按分类筛选，再点条目查看更新日志，右侧「卸载」会立即移除本机插件（不清除插件隔离存储）。',
         });
         installedBlocks.push({
-              // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击进入更新日志，右侧按钮按通道能力显示「查看日志 / 卸载」
-              type: 'track-list',
-              emptyText: '暂无已装插件',
-              items: installedSorted.map((p) => {
-                const entry = remoteMap[p.id];
-                const up = updatable.find((u) => u.local.id === p.id);
-                const updateTs = pluginUpdateStamp(p);
-                const updatedLabel = updateTs > 0 ? fmtUpdatedLabel(updateTs) : '';
-                const subtitle = entry
-                  ? (up
-                    ? `v${p.version} → v${entry.manifest.version}`
-                    : `v${p.version}${updatedLabel ? ` · ${updatedLabel}` : ''}`)
-                  : `v${p.version} · 无源${updatedLabel ? ` · ${updatedLabel}` : ''}`;
-                const payload = { id: p.id };
-                const item = {
-                  id: `log-${p.id}`,
-                  title: p.name || p.id,
-                  coverUrl: pluginCover(entry ? (entry.manifest && (entry.manifest.icon || entry.manifest.iconUrl || entry.manifest.coverUrl) ? entry.manifest : p) : p),
-                  subtitle,
-                  artist: subtitle,
-                  action: 'viewChangelog',
-                  actionLabel: '查看日志',
-                  payload,
-                  secondaryAction: chan.canUninstall
-                    ? { label: uninstallingId === p.id ? '卸载中' : '卸载', action: 'uninstall', payload }
-                    : { label: '查看日志', action: 'viewChangelog', payload },
-                };
-                if (up) {
-                  item.badge = '可更新';
-                  item.badgeTone = 'warning';
-                } else if (p.id === topRecentId) {
-                  item.badge = '最近更新';
-                  item.badgeTone = 'accent';
-                } else if (entry) {
-                  item.badge = '已最新';
-                  item.badgeTone = 'success';
-                } else {
-                  item.badge = '无源记录';
-                  item.badgeTone = 'muted';
-                }
-                return item;
-              }),
-            });
+          type: 'filter-chips',
+          items: INSTALLED_CATEGORY_OPTIONS.map((opt) => ({
+            id: `cat-${opt.id}`,
+            label: opt.label,
+            count: opt.id === 'all' ? installedSorted.length : (installedCatCounts[opt.id] || 0),
+            active: installedFilter === opt.id,
+            action: 'setInstalledCategory',
+            payload: { value: opt.id },
+            allowWhileBusy: true,
+          })),
+        });
+        installedBlocks.push({
+          // 使用 track-list 才能在每一行渲染 coverUrl 图标；整行点击进入更新日志，右侧按钮按通道能力显示「查看日志 / 卸载」
+          type: 'track-list',
+          emptyText: '该分类下暂无已装插件',
+          items: filteredInstalled.map((p) => {
+            const entry = remoteMap[p.id];
+            const up = updatable.find((u) => u.local.id === p.id);
+            const updateTs = pluginUpdateStamp(p);
+            const updatedLabel = updateTs > 0 ? fmtUpdatedLabel(updateTs) : '';
+            const subtitleParts = [originTagOf(p)];
+            if (entry) {
+              subtitleParts.push(up ? `v${p.version} → v${entry.manifest.version}` : `v${p.version}${updatedLabel ? ` · ${updatedLabel}` : ''}`);
+            } else {
+              subtitleParts.push(`v${p.version} · 无源记录${updatedLabel ? ` · ${updatedLabel}` : ''}`);
+            }
+            const subtitle = subtitleParts.join(' · ');
+            const payload = { id: p.id };
+            const item = {
+              id: `log-${p.id}`,
+              title: p.name || p.id,
+              coverUrl: pluginCover(entry ? (entry.manifest && (entry.manifest.icon || entry.manifest.iconUrl || entry.manifest.coverUrl) ? entry.manifest : p) : p),
+              subtitle,
+              artist: subtitle,
+              action: 'viewChangelog',
+              actionLabel: '查看日志',
+              payload,
+              secondaryAction: chan.canUninstall
+                ? { label: uninstallingId === p.id ? '卸载中' : '卸载', action: 'uninstall', payload }
+                : { label: '查看日志', action: 'viewChangelog', payload },
+            };
+            if (up) {
+              item.badge = '可更新';
+              item.badgeTone = 'warning';
+            } else if (p.id === topRecentId) {
+              item.badge = '最近更新';
+              item.badgeTone = 'accent';
+            } else if (entry) {
+              item.badge = '已最新';
+              item.badgeTone = 'success';
+            } else {
+              item.badge = '无源记录';
+              item.badgeTone = 'muted';
+            }
+            return item;
+          }),
+        });
         sections.push({
           title: '已装插件 · 日志',
           blocks: installedBlocks,
         });
-      }
+      };
 
-      // 8) 源端可安装（本机未装）
-      if (missing.length > 0) {
-        const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
-        sections.push({
-          title: canList ? '源端可安装' : '源仓库条目',
-          blocks: [
+      // 6) 可更新插件
+      const pushUpdatesSection = () => {
+        if (canList && updatable.length > 0) {
+          const blocks = [
             {
+              // track-list 是宿主少数支持 coverUrl 的列表块：每行都能显示对应插件的真实图标
               type: 'track-list',
-              items: missing.map((u) => {
-                const name = u.manifest.name || u.manifest.id;
-                const subtitle = `v${u.manifest.version}`;
-                const payload = { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name };
+              items: updatable.map((u) => {
+                const name = u.local.name || u.manifest.name || u.local.id;
+                const isUpdating = updatingId === u.local.id;
+                const subtitle = `${originTagOf(u.manifest || u.local)} · ${u.newer
+                  ? `v${u.local.version} → v${u.manifest.version}`
+                  : `v${u.local.version} · 同版热修复`}`;
+                const item = {
+                  id: `up-${u.local.id}`,
+                  title: name,
+                  subtitle,
+                  artist: subtitle,
+                  coverUrl: pluginCover(u.manifest || u.local),
+                };
                 if (chan.canUpdate) {
-                  const isInstalling = updatingId === u.manifest.id;
-                  const directPayload = { id: u.manifest.id };
+                  const payload = { id: u.local.id };
+                  const label = isUpdating ? '更新中' : '更新';
+                  item.action = 'updateOne';
+                  item.payload = payload;
+                  item.actionLabel = isUpdating ? '更新中…' : '更新';
+                  item.variant = 'primary';
+                  item.disabled = busy || isUpdating;
+                  item.secondaryAction = { label, action: 'updateOne', payload };
+                } else {
+                  const fullLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+                  const shortLabel = canOpenDeepLink() ? '安装' : '复制';
+                  const payload = { registryUrl: u.registryUrl, pluginId: u.local.id, pluginName: name };
+                  item.action = 'openInstallLink';
+                  item.payload = payload;
+                  item.actionLabel = fullLabel;
+                  item.secondaryAction = { label: shortLabel, action: 'openInstallLink', payload };
+                }
+                return item;
+              }),
+            },
+          ];
+          if (chan.canUpdate) {
+            blocks.push({
+              type: 'button-row',
+              buttons: [
+                {
+                  id: 'updateAll',
+                  label: busy ? '更新中…' : `全部更新（${updatable.length}）`,
+                  action: 'updateAll',
+                  variant: 'primary',
+                  loading: busy,
+                  disabled: busy,
+                },
+              ],
+            });
+          }
+          sections.push({ title: '可更新插件', blocks });
+        } else {
+          sections.push({
+            title: '可更新插件',
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'muted',
+                text: canList
+                  ? '当前没有可更新插件，已装插件均为最新版本；点顶部「立即检查更新」可重新巡检源端。'
+                  : '当前未接入本机安装记录，无法判断可更新插件；可前往「源端」页查看源仓库条目。',
+              },
+            ],
+          });
+        }
+      };
+
+      // 7) 源端可安装
+      const pushSourcesSection = () => {
+        if (missing.length > 0) {
+          const linkLabel = canOpenDeepLink() ? '打开安装窗' : '复制安装链接';
+          sections.push({
+            title: canList ? '源端可安装' : '源仓库条目',
+            blocks: [
+              {
+                type: 'track-list',
+                items: missing.map((u) => {
+                  const name = u.manifest.name || u.manifest.id;
+                  const subtitle = `${originTagOf(u.manifest)} · v${u.manifest.version}`;
+                  const payload = { registryUrl: u.registryUrl, pluginId: u.manifest.id, pluginName: name };
+                  if (chan.canUpdate) {
+                    const isInstalling = updatingId === u.manifest.id;
+                    const directPayload = { id: u.manifest.id };
+                    return {
+                      id: `miss-${u.manifest.id}`,
+                      title: name,
+                      coverUrl: pluginCover(u.manifest),
+                      subtitle,
+                      artist: subtitle,
+                      badge: '未装',
+                      badgeTone: 'muted',
+                      action: 'installMissing',
+                      actionLabel: isInstalling ? '安装中…' : '安装',
+                      payload: directPayload,
+                      variant: 'primary',
+                      disabled: busy || isInstalling,
+                      secondaryAction: { label: isInstalling ? '安装中' : '安装', action: 'installMissing', payload: directPayload },
+                    };
+                  }
                   return {
                     id: `miss-${u.manifest.id}`,
                     title: name,
@@ -3030,136 +3052,306 @@ module.exports = defineMelunePlugin({
                     artist: subtitle,
                     badge: '未装',
                     badgeTone: 'muted',
-                    action: 'installMissing',
-                    actionLabel: isInstalling ? '安装中…' : '安装',
-                    payload: directPayload,
-                    variant: 'primary',
-                    disabled: busy || isInstalling,
-                    secondaryAction: { label: isInstalling ? '安装中' : '安装', action: 'installMissing', payload: directPayload },
+                    action: 'openInstallLink',
+                    actionLabel: linkLabel,
+                    payload,
+                    secondaryAction: { label: linkLabel === '打开安装窗' ? '安装' : '复制', action: 'openInstallLink', payload },
                   };
-                }
-                return {
-                  id: `miss-${u.manifest.id}`,
-                  title: name,
-                  coverUrl: pluginCover(u.manifest),
-                  subtitle,
-                  artist: subtitle,
-                  badge: '未装',
-                  badgeTone: 'muted',
-                  action: 'openInstallLink',
-                  actionLabel: linkLabel,
-                  payload,
-                  secondaryAction: { label: linkLabel === '打开安装窗' ? '安装' : '复制', action: 'openInstallLink', payload },
-                };
-              }),
-            },
-          ],
-        });
-      }
+                }),
+              },
+            ],
+          });
+        }
+        if (canList && unknown.length > 0) {
+          sections.push({
+            title: '无源记录插件',
+            blocks: [
+              {
+                type: 'track-list',
+                items: unknown.map((u) => {
+                  const subtitle = `${originTagOf(u.local)} · v${u.local.version} · 无源记录`;
+                  const payload = { id: u.local.id };
+                  return {
+                    id: `unk-${u.local.id}`,
+                    title: u.local.name || u.local.id,
+                    coverUrl: pluginCover(u.local),
+                    subtitle,
+                    artist: subtitle,
+                    badge: '无源',
+                    badgeTone: 'muted',
+                    action: 'viewChangelog',
+                    actionLabel: '查看日志',
+                    payload,
+                    secondaryAction: { label: '查看日志', action: 'viewChangelog', payload },
+                  };
+                }),
+              },
+            ],
+          });
+        }
+        if (missing.length === 0 && !(canList && unknown.length > 0)) {
+          sections.push({
+            title: canList ? '源端可安装' : '源仓库条目',
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'muted',
+                text: '源端暂无可安装的新插件，也没有无源记录插件。',
+              },
+            ],
+          });
+        }
+      };
 
-      // 8) 未在源端找到记录
-      if (canList && unknown.length > 0) {
-        sections.push({
-          title: '无源记录插件',
-          blocks: [
-            {
-              type: 'track-list',
-              items: unknown.map((u) => {
-                const subtitle = `v${u.local.version} · 无源`;
-                const payload = { id: u.local.id };
-                return {
-                  id: `unk-${u.local.id}`,
-                  title: u.local.name || u.local.id,
-                  coverUrl: pluginCover(u.local),
-                  subtitle,
-                  artist: subtitle,
-                  badge: '无源',
-                  badgeTone: 'muted',
-                  action: 'viewChangelog',
-                  actionLabel: '查看日志',
-                  payload,
-                  secondaryAction: { label: '查看日志', action: 'viewChangelog', payload },
-                };
-              }),
-            },
-          ],
-        });
-      }
-
-      // 9) 旧版备份：更新前自动记录，可恢复旧版（宿主保留旧版清单时）
+      // 8) 旧版备份
       const backupList = Object.keys(backups)
         .map((id) => backups[id])
         .filter((b) => b && b.id)
         .sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
-      if (backupList.length > 0) {
+      const pushBackupsSection = () => {
+        if (backupList.length > 0) {
+          sections.push({
+            title: '旧版备份',
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'info',
+                text: '每次更新前都会记录旧版版本与哈希；若宿主安装记录保留了旧版下载地址，可直接点「恢复旧版」回滚。',
+              },
+              {
+                type: 'track-list',
+                items: backupList.slice(0, 10).map((b) => {
+                  const entry = remoteMap[b.id];
+                  const meta = { id: b.id, registryUrl: '' };
+                  const subtitle = `${originTagOf(meta)} · v${b.version} · ${b.rollbackable ? '可恢复' : '仅记录（旧版包未保留）'} · 备份于 ${fmtTime(b.savedAt)}`;
+                  return {
+                    id: `bk-${b.id}`,
+                    title: b.name || b.id,
+                    coverUrl: pluginCover((entry && entry.manifest) || { id: b.id, name: b.name }),
+                    subtitle,
+                    artist: subtitle,
+                    badge: b.rollbackable ? '可恢复' : '仅记录',
+                    badgeTone: b.rollbackable ? 'success' : 'muted',
+                    secondaryAction: { label: '恢复旧版', action: 'rollbackVersion', payload: { id: b.id } },
+                  };
+                }),
+              },
+            ],
+          });
+        } else {
+          sections.push({
+            title: '旧版备份',
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'muted',
+                text: '暂无旧版备份：每次更新前会自动记录旧版版本与哈希，宿主保留旧版安装包时可一键恢复。',
+              },
+            ],
+          });
+        }
+      };
+
+      // 9) 更新历史
+      const pushHistorySection = () => {
+        const historyBlocks = [];
+        if (historyLog.length === 0) {
+          historyBlocks.push({
+            type: 'notice',
+            tone: 'muted',
+            text: '暂无更新历史：手动检查、更新、静默更新、忽略版本与旧版恢复都会记录在这里。',
+          });
+        } else {
+          historyBlocks.push({
+            type: 'action-list',
+            items: historyLog.slice(0, 12).map((h) => {
+              const ver = h.fromVersion && h.toVersion
+                ? `v${h.fromVersion} → v${h.toVersion}`
+                : h.toVersion
+                  ? `v${h.toVersion}`
+                  : '';
+              const subtitle = [fmtTime(h.at), ver, h.message].filter(Boolean).join(' · ');
+              return {
+                id: `hist-${h.key}`,
+                title: `${h.name || h.pluginId || '系统'} · ${historyActionLabel(h.action)}`,
+                subtitle,
+                badge: h.ok ? '成功' : '失败',
+                badgeTone: h.ok ? 'success' : 'warning',
+              };
+            }),
+          });
+          historyBlocks.push({
+            type: 'button-row',
+            buttons: [
+              { id: 'copyDiag', label: '复制诊断', action: 'copyDiagnostics', variant: 'secondary' },
+              { id: 'clearHistory', label: '清空历史', action: 'clearHistory', variant: 'ghost' },
+            ],
+          });
+          if (historyLog.length > 12) {
+            historyBlocks.push({ type: 'notice', tone: 'muted', text: `仅展示最近 12 条，共保留 ${historyLog.length} 条记录。` });
+          }
+        }
+        sections.push({ title: '更新历史', blocks: historyBlocks });
+      };
+
+      // 10) 设置：自动检查 / 源状态 / 第三方源 / 异常提示
+      const pushSettingsSections = () => {
+        const kvItems = [
+          { label: '接入通道', value: shortChannelLabel(chan.id), accent: chan.id === 'bridge' || chan.id === 'store' },
+          { label: '上次巡检', value: fmtTime(lastCheckedAt) },
+          { label: '检查间隔', value: describeInterval(autoIntervalMin), accent: autoCheck },
+          { label: '已装插件', value: canList ? `${installed.length} 款` : '未接入', muted: !canList },
+          { label: '可更新', value: canList ? `${updatable.length} 款` : '—', accent: updatable.length > 0 },
+        ];
+        if (canList && chan.canUpdate) {
+          kvItems.push({ label: '静默更新', value: autoSilent ? '已开启' : '未开启', accent: autoSilent });
+        }
+        if (lastSilentAt > 0) {
+          kvItems.push({ label: '上次静默', value: fmtTime(lastSilentAt) });
+        }
+        const sourceStatusBlocks = sourceStatus.length
+          ? [
+              {
+                type: 'action-list',
+                items: sourceStatus.map((s, idx) => ({
+                  id: `source-status-${idx}`,
+                  title: s.source,
+                  subtitle: s.ok ? `${s.count} 条 · ${s.via || '直连'}` : '不可达',
+                  badge: s.ok ? '正常' : '异常',
+                  badgeTone: s.ok ? 'success' : 'warning',
+                })),
+              },
+            ]
+          : [];
         sections.push({
-          title: '旧版备份',
+          title: '自动检查',
           blocks: [
             {
-              type: 'notice',
-              tone: 'info',
-              text: '每次更新前都会记录旧版版本与哈希；若宿主安装记录保留了旧版下载地址，可直接点「恢复旧版」回滚。',
+              type: 'toggle',
+              id: 'autoCheck',
+              label: '自动检查插件更新',
+              sub: `按下方间隔（当前每 ${describeInterval(autoIntervalMin)}）自动检查，有新版立即提醒并在入口显示角标。`,
+              value: autoCheck,
+              action: 'toggleAutoCheck',
+            },
+            ...(canList && chan.canUpdate
+              ? [
+                  {
+                    type: 'toggle',
+                    id: 'autoSilent',
+                    label: '自动静默更新',
+                    sub: '发现新版后后台自动完成下载、校验、安装与热重载，不弹窗、不打断使用。',
+                    value: autoSilent,
+                    action: 'toggleAutoSilent',
+                  },
+                ]
+              : []),
+            {
+              type: 'text-input',
+              id: 'autoIntervalInput',
+              label: '自定义自动拉取间隔',
+              placeholder: '例：30分钟 / 2小时 / 1天',
+              value: String(autoIntervalMin),
+              submitLabel: '保存间隔',
+              action: 'setAutoInterval',
+              hint: `当前每 ${describeInterval(autoIntervalMin)} 检查一次，可填 1 分钟 ~ 7 天，保存后立即重新计时。`,
+              clearable: false,
             },
             {
-              type: 'track-list',
-              items: backupList.slice(0, 10).map((b) => {
-                const entry = remoteMap[b.id];
-                const subtitle = `v${b.version} · 备份于 ${fmtTime(b.savedAt)} · ${b.rollbackable ? '可恢复' : '仅记录（旧版包未保留）'}`;
-                return {
-                  id: `bk-${b.id}`,
-                  title: b.name || b.id,
-                  coverUrl: pluginCover((entry && entry.manifest) || { id: b.id, name: b.name }),
-                  subtitle,
-                  artist: subtitle,
-                  badge: b.rollbackable ? '可恢复' : '仅记录',
-                  badgeTone: b.rollbackable ? 'success' : 'muted',
-                  secondaryAction: { label: '恢复旧版', action: 'rollbackVersion', payload: { id: b.id } },
-                };
-              }),
+              type: 'kv-grid',
+              columns: 2,
+              items: kvItems,
             },
+            ...sourceStatusBlocks,
           ],
         });
-      }
 
-      // 10) 更新历史：检查 / 更新 / 静默更新 / 回滚 / 忽略操作留痕
-      const historyBlocks = [];
-      if (historyLog.length === 0) {
-        historyBlocks.push({
-          type: 'notice',
-          tone: 'muted',
-          text: '暂无更新历史：手动检查、更新、静默更新、忽略版本与旧版恢复都会记录在这里。',
-        });
-      } else {
-        historyBlocks.push({
-          type: 'action-list',
-          items: historyLog.slice(0, 12).map((h) => {
-            const ver = h.fromVersion && h.toVersion
-              ? `v${h.fromVersion} → v${h.toVersion}`
-              : h.toVersion
-                ? `v${h.toVersion}`
-                : '';
-            const subtitle = [fmtTime(h.at), ver, h.message].filter(Boolean).join(' · ');
-            return {
-              id: `hist-${h.key}`,
-              title: `${h.name || h.pluginId || '系统'} · ${historyActionLabel(h.action)}`,
-              subtitle,
-              badge: h.ok ? '成功' : '失败',
-              badgeTone: h.ok ? 'success' : 'warning',
-            };
-          }),
-        });
-        historyBlocks.push({
-          type: 'button-row',
-          buttons: [
-            { id: 'copyDiag', label: '复制诊断', action: 'copyDiagnostics', variant: 'secondary' },
-            { id: 'clearHistory', label: '清空历史', action: 'clearHistory', variant: 'ghost' },
-          ],
-        });
-        if (historyLog.length > 12) {
-          historyBlocks.push({ type: 'notice', tone: 'muted', text: `仅展示最近 12 条，共保留 ${historyLog.length} 条记录。` });
+        // 其它第三方插件源（自有插件源固定内置，不归入这里）
+        const tpSources = thirdPartySources();
+        const tpBlocks = [];
+        const kindMeta = {
+          host: { short: '应用内', full: '应用内添加源' },
+          custom: { short: '旧版', full: '旧版手动源' },
+        };
+        if (tpSources.length > 0) {
+          tpBlocks.push({
+            type: 'notice',
+            tone: 'info',
+            text: '已自动识别并同步应用「扩展插件 → 插件源」里添加的其它第三方源，无需在本插件内重复添加；点「删除」会同步把应用内该源移除。',
+          });
+          tpBlocks.push({
+            type: 'action-list',
+            items: tpSources.map((src) => {
+              const meta = kindMeta[src.kind] || { short: '第三方', full: '第三方源' };
+              const uk = urlKey(src.registryUrl);
+              const st = sourceStatus.find((x) => x.id === src.id) || sourceStatus.find((x) => urlKey(x.url) === uk);
+              const stat = st ? (st.ok ? `${st.count} 条 · ${st.via || '直连'}` : '不可达') : '待检查';
+              return {
+                id: `src-${src.id}`,
+                title: src.name || shortUrl(src.registryUrl),
+                subtitle: `${meta.full} · ${stat} · ${shortUrl(src.registryUrl)}`,
+                badge: meta.short,
+                badgeTone: src.kind === 'host' ? 'accent' : 'muted',
+                secondaryAction: { label: '删除', action: 'removeSource', payload: { id: src.id } },
+              };
+            }),
+          });
+        } else {
+          tpBlocks.push({
+            type: 'notice',
+            tone: 'info',
+            title: '还没有其它第三方插件源',
+            text: '在应用「我的 → 扩展插件 → 插件源」添加其它第三方源后，这里会自动识别并纳入更新检查，不需要在插件内重复添加。',
+          });
         }
+        sections.push({ title: '第三方插件源', blocks: tpBlocks });
+
+        if (!canList) {
+          sections.push({
+            blocks: [
+              {
+                type: 'notice',
+                tone: 'warning',
+                title: '未接入本机安装记录',
+                text: '宿主未开放插件管理桥接，也未发现可直连的宿主插件中心：当前只做源巡检。源端条目可点「打开安装窗 / 复制安装链接」生成 melune:// 安装深链，由弥音扩展中心完成安装与更新。',
+              },
+            ],
+          });
+        }
+        if (sourceErrors.length > 0) {
+          const totalSources = allSources().length;
+          const allDown = sourceErrors.length >= totalSources;
+          sections.push({
+            blocks: [
+              {
+                type: 'notice',
+                tone: allDown ? 'error' : 'warning',
+                title: allDown
+                  ? (totalSources <= 2 ? '两个插件源都不可达' : `全部 ${totalSources} 个插件源都不可达`)
+                  : '部分插件源不可达',
+                text: `${sourceErrors.map((e) => `${e.source}：${e.message}`).join('；')}。每个源已自动并发尝试 ghfast / gh-proxy 加速、GitHub Raw 直连及 jsDelivr 备用线路；不可达源的插件条目暂不显示，稍后点「立即检查更新」重试。`,
+              },
+            ],
+          });
+        }
+      };
+
+      // 按分类页签只渲染当前分组，避免整页过长
+      if (tab === 'installed') {
+        pushInstalledSection();
+      } else if (tab === 'updates') {
+        pushFailureSection();
+        pushIgnoredSection();
+        pushUpdatesSection();
+      } else if (tab === 'sources') {
+        pushSourcesSection();
+      } else if (tab === 'backups') {
+        pushBackupsSection();
+      } else if (tab === 'history') {
+        pushHistorySection();
+      } else {
+        pushSettingsSections();
       }
-      sections.push({ title: '更新历史', blocks: historyBlocks });
 
       return { displayMode: 'page', sections };
     }
@@ -3179,6 +3371,18 @@ module.exports = defineMelunePlugin({
     async function onAction(action, payload) {
       const p = payload && typeof payload === 'object' ? payload : {};
       try {
+        if (action === 'switchTab') {
+          activeTab = normalizeMainTab(p.value || p.id);
+          try { await ctx.storage.set(TAB_KEY, activeTab); } catch (err) { /* ignore */ }
+          ctx.ui.refreshPanel();
+          return;
+        }
+        if (action === 'setInstalledCategory') {
+          installedCategoryFilter = normalizeCategoryFilter(p.value);
+          try { await ctx.storage.set(FILTER_KEY, installedCategoryFilter); } catch (err) { /* ignore */ }
+          ctx.ui.refreshPanel();
+          return;
+        }
         if (action === 'refresh') {
           await refresh({ manual: true });
           return;
@@ -3374,6 +3578,14 @@ module.exports = defineMelunePlugin({
           at: Number(savedFailure.at) || Date.now(),
         };
       }
+    } catch (err) { /* ignore */ }
+    try {
+      const savedTab = await ctx.storage.get(TAB_KEY, null);
+      activeTab = normalizeMainTab(savedTab);
+    } catch (err) { /* ignore */ }
+    try {
+      const savedFilter = await ctx.storage.get(FILTER_KEY, null);
+      installedCategoryFilter = normalizeCategoryFilter(savedFilter);
     } catch (err) { /* ignore */ }
     try {
       const eps = await ctx.storage.get(ENDPOINTS_KEY, null);
