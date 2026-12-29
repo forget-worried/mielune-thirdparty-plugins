@@ -1,7 +1,7 @@
-// melune-daily-checkin / 畅听签到 v1.3.0 (melune-ext/v1)
+// melune-daily-checkin / 畅听签到 v1.3.1 (melune-ext/v1)
 // One-tap daily VIP claim, full 4-step concept tasks, full-month cloud calendar sync,
 // KuGou membership benefits matrix (超级 VIP / 豪华 VIP / 概念版 VIP / 畅听 VIP),
-// always-on silent auto check-in when the app launches / account logs in,
+// opt-in silent auto check-in when the app launches / account logs in (off by default),
 // and per-account KuGou risk-control circuit breaker (12h background cooldown).
 
 let autoFallbackCleanup = null;
@@ -14,6 +14,7 @@ module.exports = defineMelunePlugin({
     const BENEFITS_KEY = 'benefits.v1';
     const RISK_COOLDOWN_MS = 12 * 60 * 60_000;
     const AUTO_FALLBACK_DELAY_MS = 4500;
+    const CONFIG_VERSION = 2;
 
     const VIP_TIER_META = [
       { key: 'superVip', label: '超级 VIP' },
@@ -276,15 +277,15 @@ module.exports = defineMelunePlugin({
       return { ok: false, already: false, risk: null, status: 'failed', detail: getErrorMsg(err, fallback) };
     }
 
-    let config = await ctx.storage.get(CONFIG_KEY, {
-      autoRunOnLaunch: true,
-      enableConceptTasks: false,
-    });
-    if (!config || typeof config !== 'object') config = {};
-    config = {
-      enableConceptTasks: Boolean(config.enableConceptTasks),
-      // Kept for compatibility: auto check-in is now always enabled on app launch.
-      autoRunOnLaunch: true,
+    const rawConfig = await ctx.storage.get(CONFIG_KEY, null);
+    const storedConfig = rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig) ? rawConfig : {};
+    // configVersion 2: auto check-in is user-controlled and off by default.
+    // Older configs (including v1.3.0 where it was forced on) migrate to off once.
+    const legacyConfig = Number(storedConfig.configVersion) !== CONFIG_VERSION;
+    let config = {
+      enableConceptTasks: Boolean(storedConfig.enableConceptTasks),
+      autoRunOnLaunch: legacyConfig ? false : Boolean(storedConfig.autoRunOnLaunch),
+      configVersion: CONFIG_VERSION,
     };
     try {
       await ctx.storage.set(CONFIG_KEY, config);
@@ -936,9 +937,10 @@ module.exports = defineMelunePlugin({
       return list.filter((acc) => acc && acc.userid);
     }
 
-    // Always-on silent check-in: runs once per account per app process on launch/login,
-    // and also via a short bootstrap fallback in case the host launch hook fired before hydration.
+    // Opt-in silent check-in: only runs when the user has turned on the switch.
+    // Runs once per account per app process on launch/login, plus a short bootstrap fallback.
     async function autoClaimOnStart(reason = 'launch', preferredUserid = '') {
+      if (!config.autoRunOnLaunch) return;
       if (autoClaiming || running) return;
       const targets = getAutoTargets(preferredUserid);
       if (!targets.length) return;
@@ -1041,13 +1043,14 @@ module.exports = defineMelunePlugin({
         const tiers = benefitsCache[userKey]
           || (savedBenefits[userKey] && savedBenefits[userKey].tiers)
           || null;
-        const benefitItems = VIP_TIER_META.map((meta) => {
+        // Notice blocks wrap long text on phones/desktops; kv-grid truncates to one line.
+        const benefitBlocks = VIP_TIER_META.map((meta) => {
           const tier = tiers && tiers[meta.key];
           return {
-            label: meta.label,
-            value: tiers ? formatBenefitTier(tier) : '读取中…',
-            accent: Boolean(tier && tier.active),
-            muted: !tier || !tier.active,
+            type: 'notice',
+            tone: tier && tier.active ? 'success' : 'info',
+            title: meta.label,
+            text: tiers ? formatBenefitTier(tier) : '正在读取权益状态…',
           };
         });
         const activeBenefitCount = tiers
@@ -1133,11 +1136,7 @@ module.exports = defineMelunePlugin({
             {
               title: '酷狗会员权益矩阵',
               blocks: [
-                {
-                  type: 'kv-grid',
-                  columns: 2,
-                  items: benefitItems,
-                },
+                ...benefitBlocks,
                 {
                   type: 'button-row',
                   buttons: [
@@ -1159,10 +1158,24 @@ module.exports = defineMelunePlugin({
               title: '自动化设置',
               blocks: [
                 {
+                  type: 'toggle',
+                  id: 'autoRunOnLaunch',
+                  label: '软件运行自动静默签到',
+                  sub: config.autoRunOnLaunch
+                    ? '已开启：弥音启动或新账号登录时自动签到'
+                    : '首次安装默认关闭，开启后才会自动签到',
+                  value: Boolean(config.autoRunOnLaunch),
+                  action: 'toggle_config',
+                },
+                {
                   type: 'notice',
-                  tone: 'success',
-                  title: '软件运行自动静默签到已开启',
-                  text: '弥音启动时会自动为所有已登录的酷狗账号静默签到（无需手动开启）；已签到或处于风控冷却中的账号会自动跳过，新登录账号也会立即自动签到。',
+                  tone: config.autoRunOnLaunch ? 'success' : 'info',
+                  title: config.autoRunOnLaunch
+                    ? '软件运行自动静默签到已开启'
+                    : '软件运行自动静默签到已关闭',
+                  text: config.autoRunOnLaunch
+                    ? '弥音启动或新账号登录时，会自动为所有已登录的酷狗账号静默签到；已签到或处于风控冷却中的账号会自动跳过。关闭本开关后不再自动签到，仍可手动一键签到。'
+                    : '当前不会自动签到。打开上方开关后，弥音启动或新账号登录时会自动静默签到；也可以随时点击「一键今日签到」手动完成。',
                 },
                 {
                   type: 'toggle',
@@ -1202,10 +1215,17 @@ module.exports = defineMelunePlugin({
           return;
         }
         if (action === 'toggle_config' && payload && typeof payload.id === 'string') {
-          if (payload.id !== 'enableConceptTasks') return;
-          config = { ...config, enableConceptTasks: Boolean(payload.value), autoRunOnLaunch: true };
+          if (payload.id !== 'enableConceptTasks' && payload.id !== 'autoRunOnLaunch') return;
+          const next = { ...config, configVersion: CONFIG_VERSION };
+          if (payload.id === 'enableConceptTasks') next.enableConceptTasks = Boolean(payload.value);
+          if (payload.id === 'autoRunOnLaunch') next.autoRunOnLaunch = Boolean(payload.value);
+          config = next;
           await ctx.storage.set(CONFIG_KEY, config);
           ctx.ui.refreshPanel();
+          if (payload.id === 'autoRunOnLaunch' && config.autoRunOnLaunch) {
+            // Turning the switch on takes effect immediately for the current run.
+            void autoClaimOnStart('toggle');
+          }
         }
       },
     });
