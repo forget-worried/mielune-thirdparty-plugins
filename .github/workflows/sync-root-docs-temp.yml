@@ -1,0 +1,24 @@
+name: sync-root-docs-temp
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-root-docs-temp.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync root docs with latest plugin docs
+        run: |
+          set -euo pipefail
+          cp mielune-thirdparty-plugins/README.md README.md
+          cp mielune-thirdparty-plugins/更新日志.md 更新日志.md
+          cp mielune-thirdparty-plugins/插件详细介绍.md 插件详细介绍.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md 更新日志.md 插件详细介绍.md
+          git commit -m "docs: sync root README and changelog with 畅听签到 v1.3.2" || echo "no changes"
+          git push
