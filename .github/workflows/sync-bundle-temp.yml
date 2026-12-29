@@ -1,0 +1,31 @@
+name: sync-bundle-temp
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-bundle-temp.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and sync bundle
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 --retry-delay 3 -o /tmp/bundle.zip "https://aka.doubaocdn.com/s/0EPBNMkROM"
+          rm -rf /tmp/bundle && mkdir -p /tmp/bundle
+          unzip -q /tmp/bundle.zip -d /tmp/bundle
+          SRC="$(find /tmp/bundle -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          echo "SRC=$SRC"
+          test -f "$SRC/melune-registry.json"
+          rsync -a --delete "$SRC"/ mielune-thirdparty-plugins/
+          cp /tmp/bundle.zip bundle.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: sync bundle with 畅听签到 v1.3.1" || echo "no changes"
+          git push
