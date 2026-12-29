@@ -26,6 +26,9 @@ function makeCtx() {
   const playerState = { current: null, playing: false, failNext: false };
   const registryByUrl = {};
   const installedCalls = { install: [], all: 0 };
+  const kugouState = { account: null, accounts: [], routeHandler: null, routeCalls: [] };
+  const launchHooks = [];
+  const authLoginHooks = [];
   const installedMock = [
     { id: 'melune-genre-radio', name: '曲风电台', version: '1.1.0', sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', enabled: true, registryUrl: '', updatedAt: 0, icon: 'layout-grid', category: 'audio' },
     { id: 'melune-multi-import', name: '多平台歌单迁移', version: '1.1.11', sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', enabled: true, registryUrl: '', updatedAt: 0 },
@@ -35,7 +38,7 @@ function makeCtx() {
     pluginId: 'mock',
     appVersion: '2.7.2-beta.4',
     env: { platform: 'desktop', os: 'windows', isDesktop: true },
-    permissions: ['storage', 'network', 'kugou.api', 'ui.panel', 'kugou.playlist', 'player.control', 'audio.resolver'],
+    permissions: ['storage', 'network', 'kugou.api', 'kugou.auth', 'ui.panel', 'kugou.playlist', 'player.control', 'audio.resolver', 'lifecycle.launch'],
     storage: {
       get: async (k, f) => (store.has(k) ? JSON.parse(store.get(k)) : f),
       set: async (k, v) => void store.set(k, JSON.stringify(v)),
@@ -92,6 +95,16 @@ function makeCtx() {
       createPlaylist: async (name) => ({ id: 'new', listId: 'new', name, trackCount: 0, isOwner: true }),
       addTracksToPlaylist: async () => 0,
       refreshPlaylists: async () => [],
+      getActiveAccount: () => kugouState.account,
+      listAccounts: () => kugouState.accounts.slice(),
+      refreshAccount: async () => {},
+      callRoute: async (route, params, options) => {
+        kugouState.routeCalls.push({ route, params, options });
+        if (typeof kugouState.routeHandler === 'function') {
+          return kugouState.routeHandler(route, params, options);
+        }
+        return { status: 200, body: { status: 1, error_code: 0, data: {} } };
+      },
     },
     auth: {
       isWebLoginSupported: () => true,
@@ -157,9 +170,11 @@ function makeCtx() {
     },
     log: (lvl, msg) => logs.push([lvl, msg]),
     registerPanel: (p) => { panel = p; },
+    onAppLaunch: (h) => { launchHooks.push(h); },
+    onAuthLogin: (h) => { authLoginHooks.push(h); },
     store,
   };
-  return { ctx, getPanel: () => panel, played, toasts, store, logs, queries, trackHandler: () => trackHandler, registryByUrl, installedCalls, playerState };
+  return { ctx, getPanel: () => panel, played, toasts, store, logs, queries, trackHandler: () => trackHandler, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks };
 }
 
 function loadPlugin(code, ctx) {
@@ -193,7 +208,7 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
-  const { ctx, getPanel, played, toasts, trackHandler, queries, store, registryByUrl, installedCalls, playerState } = makeCtx();
+  const { ctx, getPanel, played, toasts, trackHandler, queries, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);
   await plugin.setup(ctx);
@@ -208,7 +223,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState };
+  return { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks };
 }
 
 async function main() {
@@ -219,7 +234,94 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState } = await runPlugin(dir);
+    const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks } = await runPlugin(dir);
+
+    if (manifest.id === 'melune-daily-checkin') {
+      assert.strictEqual(manifest.name, '畅听签到', '畅听签到 1.3.0：显示名改为四字「畅听签到」');
+      assert.strictEqual(manifest.version, '1.3.0', '畅听签到 1.3.0：版本号正确');
+      assert.strictEqual(panel.getBadge().tone, 'muted', '畅听签到：未登录徽标 tone 合法');
+      const today = (() => {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      })();
+      const account = { userid: '10001', nickname: '测试用户', isVip: true, tvipEndTime: '2027-02-10 11:14:07', vipEndTime: '' };
+      kugouState.account = account;
+      kugouState.accounts = [account];
+      kugouState.routeHandler = (route) => {
+        if (route === '/youth/day/vip') return { status: 200, body: { status: 1, error_code: 0, error_msg: '领取成功' } };
+        if (route === '/youth/day/vip/upgrade') return { status: 200, body: { status: 1, error_code: 0, error_msg: '升级成功' } };
+        if (route === '/youth/month/vip/record') return { status: 200, body: { status: 1, error_code: 0, data: { month: today.slice(0, 7), list: [{ day: today }] } } };
+        if (route === '/user/vip/detail') {
+          return {
+            status: 200,
+            body: {
+              status: 1,
+              error_code: 0,
+              data: {
+                user_type: 1 | 16,
+                vip_type: 1,
+                su_vip_end_time: '2027-01-02 03:42:50',
+                vip_end_time: '',
+                busi_vip: [
+                  { product_type: 'svip', is_vip: 1, vip_end_time: '2027-01-02 03:42:50' },
+                  { product_type: 'tvip', is_vip: 1, vip_end_time: '2027-02-10 11:14:07' },
+                ],
+              },
+            },
+          };
+        }
+        if (route === '/user/batch/union/vipinfo') {
+          return { status: 200, body: { status: 1, error_code: 0, data: { busi_vip: { '10001': [] } } } };
+        }
+        return { status: 200, body: { status: 1, error_code: 0, data: {} } };
+      };
+      assert.ok(launchHooks.length === 1 && authLoginHooks.length === 1, '畅听签到：注册启动与登录自动签到钩子');
+      await launchHooks[0]();
+      await new Promise((r) => setTimeout(r, 40));
+      assert.strictEqual(
+        kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length,
+        1,
+        '畅听签到 1.3.0：软件启动后无需开关自动静默签到',
+      );
+      assert.strictEqual(
+        kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip/upgrade').length,
+        1,
+        '畅听签到 1.3.0：自动签到包含特权升级',
+      );
+      const view = panel.render();
+      await new Promise((r) => setTimeout(r, 60));
+      const view2 = panel.render();
+      validateView(view2, manifest.id);
+      const text = JSON.stringify(view2);
+      const benefitsSection = view2.sections.find((s) => s.title === '酷狗会员权益矩阵');
+      assert.ok(benefitsSection, '畅听签到 1.3.0：新增酷狗会员权益矩阵区块');
+      const benefitsGrid = benefitsSection.blocks.find((b) => b.type === 'kv-grid');
+      assert.ok(benefitsGrid && benefitsGrid.items.length === 4, '畅听签到 1.3.0：权益矩阵展示 4 项会员');
+      assert.deepStrictEqual(
+        benefitsGrid.items.map((i) => i.label),
+        ['超级 VIP', '豪华 VIP', '概念版 VIP', '畅听 VIP'],
+        '畅听签到 1.3.0：权益矩阵名称与截图一致',
+      );
+      assert.ok(text.includes('生效中 · 有效期至 2027-01-02 03:42:50'), '畅听签到 1.3.0：超级 / 概念版 VIP 展示到期时间');
+      assert.ok(text.includes('生效中 · 有效期至 2027-02-10 11:14:07'), '畅听签到 1.3.0：畅听 VIP 展示到期时间');
+      assert.ok(benefitsGrid.items[1].value === '未开通', '畅听签到 1.3.0：未开通会员显示未开通');
+      assert.ok(text.includes('软件运行自动静默签到已开启'), '畅听签到 1.3.0：自动签到改为始终开启说明');
+      assert.ok(!text.includes('打开软件自动静默签到'), '畅听签到 1.3.0：旧自动签到开关入口已移除');
+      assert.ok(code.includes('autoClaimOnStart') && code.includes('syncVipMatrix') && code.includes('parseVipMatrix') && code.includes('AUTO_FALLBACK_DELAY_MS'), '畅听签到 1.3.0：自动签到兜底与权益矩阵核心逻辑在位');
+      const vipDetailBefore = kugouState.routeCalls.filter((c) => c.route === '/user/vip/detail').length;
+      await panel.onAction('refresh_benefits');
+      assert.ok(kugouState.routeCalls.filter((c) => c.route === '/user/vip/detail').length > vipDetailBefore, '畅听签到 1.3.0：刷新会员权益会重新拉取接口');
+      assert.ok(toasts.some((t) => t.includes('已刷新酷狗会员权益')), '畅听签到 1.3.0：刷新权益有成功提示');
+      await panel.onAction('claim_active');
+      assert.ok(kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length >= 2, '畅听签到：手动一键今日签到仍可用');
+      assert.ok(JSON.parse(ctx.store.get('history.v1'))['10001'].claimed.includes(today), '畅听签到：签到后写入历史记录');
+      await panel.onAction('toggle_config', { id: 'autoRunOnLaunch', value: false });
+      assert.strictEqual(JSON.parse(ctx.store.get('config.v1')).autoRunOnLaunch, true, '畅听签到：自动签到兼容字段保持开启');
+      if (typeof plugin.teardown === 'function') await plugin.teardown();
+      ok('畅听签到 v1.3.0：四字改名 · 软件运行自动静默签到 · 权益矩阵四项展示与刷新');
+      continue;
+    }
 
     if (manifest.id === 'melune-genre-radio') {
       const orderOf = (view) =>
