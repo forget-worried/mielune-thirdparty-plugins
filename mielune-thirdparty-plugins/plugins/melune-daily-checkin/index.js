@@ -1,4 +1,4 @@
-// melune-daily-checkin / 畅听签到 v1.3.1 (melune-ext/v1)
+// melune-daily-checkin / 畅听签到 v1.3.2 (melune-ext/v1)
 // One-tap daily VIP claim, full 4-step concept tasks, full-month cloud calendar sync,
 // KuGou membership benefits matrix (超级 VIP / 豪华 VIP / 概念版 VIP / 畅听 VIP),
 // opt-in silent auto check-in when the app launches / account logs in (off by default),
@@ -1166,16 +1166,6 @@ module.exports = defineMelunePlugin({
                     : '首次安装默认关闭，开启后才会自动签到',
                   value: Boolean(config.autoRunOnLaunch),
                   action: 'toggle_config',
-                },
-                {
-                  type: 'notice',
-                  tone: config.autoRunOnLaunch ? 'success' : 'info',
-                  title: config.autoRunOnLaunch
-                    ? '软件运行自动静默签到已开启'
-                    : '软件运行自动静默签到已关闭',
-                  text: config.autoRunOnLaunch
-                    ? '弥音启动或新账号登录时，会自动为所有已登录的酷狗账号静默签到；已签到或处于风控冷却中的账号会自动跳过。关闭本开关后不再自动签到，仍可手动一键签到。'
-                    : '当前不会自动签到。打开上方开关后，弥音启动或新账号登录时会自动静默签到；也可以随时点击「一键今日签到」手动完成。',
                 },
                 {
                   type: 'toggle',
