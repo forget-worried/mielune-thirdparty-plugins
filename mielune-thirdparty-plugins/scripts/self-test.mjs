@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.7.3';
+      const TAG = 'Folia 3.7.4';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -435,7 +435,8 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.7.3', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.4', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.presentation, 'page', `${TAG}：清单声明独立全屏页面呈现`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -469,6 +470,9 @@ async function main() {
 
       const seg = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented');
       assert.deepStrictEqual(seg.options.map((o) => o.label), ['外观', '音频', '歌词', '系统', '关于'], `${TAG}：五类分段页签齐全`);
+      const subTitle = String(panel.render().subtitle || '');
+      assert.ok(subTitle.length <= 44 && subTitle.includes('40 套特效舞台'), `${TAG}：面板副标题简洁明确，不再出现旧版 23 特效文案`);
+      assert.ok(!subTitle.includes('23 特效') && !subTitle.includes('各 6 种'), `${TAG}：面板副标题无旧版数量残留`);
       for (const tab of ['look', 'audio', 'lyrics', 'system', 'about']) {
         await panel.onAction('switchPanelTab', { id: 'foliaPanelTab', value: tab });
         const v = panel.render();
@@ -486,14 +490,16 @@ async function main() {
       assert.ok(!lookBlocks.some((b) => b.type === 'media-grid' || b.type === 'button-row'), `${TAG}：外观页修复空白，改用稳定 filter-chips 渲染`);
       const actionChips = lookBlocks.find((b) => b.type === 'filter-chips' && b.items.some((i) => i.action === 'openSkinPicker'));
       assert.ok(actionChips, `${TAG}：提供打开全屏皮肤画廊的快捷入口`);
-      assert.deepStrictEqual(actionChips.items.map((i) => i.label), ['打开全屏皮肤画廊', '进入当前皮肤', '矩阵引擎', '3D 引擎'], `${TAG}：画廊与预览快捷入口齐全`);
+      assert.deepStrictEqual(actionChips.items.map((i) => i.label), ['打开皮肤画廊', '进入当前舞台', '矩阵引擎', '3D 引擎'], `${TAG}：画廊与预览快捷入口齐全`);
       const stageToggleSubs = lookBlocks.filter((b) => b.type === 'toggle' && /个专属舞台/.test(String(b.sub || ''))).map((b) => String(b.sub));
       assert.strictEqual(stageToggleSubs.length, 4, `${TAG}：四类引擎开关齐全`);
       assert.ok(stageToggleSubs.every((sub) => sub.includes('10 个专属舞台')), `${TAG}：四类引擎开关均显示 10 个专属舞台（${stageToggleSubs.join(' / ')}）`);
-      assert.ok(lookBlocks.some((b) => b.type === 'notice' && String(b.title || '').includes('44 个舞台样式')), `${TAG}：外观页说明 44 个舞台样式（含默认舞台与原生效果）`);
+      assert.ok(lookBlocks.some((b) => b.type === 'notice' && b.title === '舞台列表' && String(b.text || '').includes('44 个舞台')), `${TAG}：外观页简洁说明 44 个舞台（含默认舞台与原生效果）`);
+      assert.ok(lookBlocks.every((b) => !/23 套|23 特效|各 6 种/.test(`${JSON.stringify(b)}`)), `${TAG}：外观页所有区块无旧版数量残留`);
       const allChips = lookBlocks.filter((b) => b.type === 'filter-chips' && b.items.some((i) => i.action === 'selectSkinStage'));
       assert.strictEqual(allChips.length, 5, `${TAG}：外观页按五类分区展示舞台（默认置首）`);
-      assert.deepStrictEqual(allChips.map((b) => b.title.split(' · ')[0]), ['默认舞台', '热门舞台', '歌词动效', '创意空间', '复古联名'], `${TAG}：默认舞台分类排在第一位且其余四类名称保持一致`);
+      assert.deepStrictEqual(allChips.map((b) => b.title.split('（')[0]), ['默认舞台', '热门舞台', '歌词动效', '创意空间', '复古联名'], `${TAG}：默认舞台分类排在第一位且其余四类名称保持一致`);
+      assert.deepStrictEqual(allChips.map((b) => b.items.length), [4, 10, 10, 10, 10], `${TAG}：五类舞台列表数量清晰可读（4/10/10/10/10）`);
       const flatChips = allChips.flatMap((b) => b.items);
       assert.strictEqual(flatChips.length, 44, `${TAG}：提供 44 个舞台切换条目`);
       assert.ok(flatChips.every((i) => i.action === 'selectSkinStage' && i.id.startsWith('skin-')), `${TAG}：每个条目直接调用舞台切换 action`);
@@ -830,7 +836,7 @@ async function main() {
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
           assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.7.3') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.4') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
           assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
           assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
           const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
@@ -933,7 +939,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 44, `${TAG}：player.control 被拒时仍正常注册 44 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.7.3：四分类各10套 / 四引擎各10套 / 40套独立场景 / 原生120Hz高刷与流畅度优化');
+      ok('镜面画廊 v3.7.4：独立全屏简洁设置页 / 文字不遮挡 / 四分类各10套 / 四引擎各10套 / 40套独立场景 / 原生120Hz高刷');
       continue;
     }
 

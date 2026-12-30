@@ -1,11 +1,14 @@
 /**
- * melune-folia (镜面画廊) — v3.7.3
+ * melune-folia (镜面画廊) — v3.7.4
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.4: 面板改为独立全屏页面（presentation: page），五个设置页全部重做为简洁短文案布局；
+ *         去掉会截断的长段落与长 kv-grid 值，舞台列表按默认 / 热门 / 歌词 / 创意 / 复古分组，
+ *         所有文字可换行完整显示；同步修正旧版「23 特效 / 四类各 6 种」残留文案为 40 套 / 各 10 套。
  * v3.7.3: 四类画廊分类各 10 套、四类宿主引擎各 10 个专属舞台（共 40 套特效舞台 + 默认舞台与 3 个原生效果）；
  *         新增 17 套独立场景舞台与完整卡面；底层 120Hz 高刷优化——不节流 rAF、按真实帧间隔估算刷新率与帧预算、
  *         掉帧自动降 Canvas 内部渲染倍率、复用帧对象/频带缓冲、缓存颜色解析与 Canvas 引用、降频写调试快照。
@@ -61,7 +64,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.3';
+const PLUGIN_VERSION = '3.7.4';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -1010,7 +1013,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.3：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
+/* ===== 舞台动效系统 v3.7.4：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
@@ -4521,29 +4524,25 @@ module.exports = defineMelunePlugin({
     function renderLookTab(curSkinId, enabledSkinCount, skinCustomized) {
       const curSkin = getSkin(curSkinId);
       const curEngine = skinEngine(curSkin);
-      // v3.7.3：只统计 40 套专属特效舞台（默认原生舞台不计入），四类引擎各 10 个专属舞台
       const countByEngine = (engine) => SKIN_STAGES.filter((p) => !isPlainStage(p) && skinEngine(p) === engine).length;
-      const blocks = [
+      return [
         {
-          // Clean compact hero: text + two stats only, so narrow screens never overlap.
           type: 'hero-banner',
           compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `23 个特效舞台（四类引擎各 6 种）+ 3 个宿主原生效果 · 当前：${curSkin.label} · ${platformLabel}`,
+          subtitle: `40 套特效舞台 · 四类各 10 套`,
           tone: 'emerald',
           stats: [
-            { label: '当前皮肤舞台', value: curSkin.label },
-            { label: '启用舞台数', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
+            { label: '当前舞台', value: curSkin.label },
+            { label: '已启用', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
           ],
         },
         {
-          // Use filter-chips instead of button-row/media-grid so every host version renders
-          // the full panel without a blank section (older hosts omit newer block types).
           type: 'filter-chips',
-          title: '皮肤画廊与快捷预览',
+          title: '快捷操作',
           items: [
-            chip('open-picker', '打开全屏皮肤画廊', false, 'openSkinPicker'),
-            chip('preview-current', '进入当前皮肤', false, 'previewSelectedSkin'),
+            chip('open-picker', '打开皮肤画廊', false, 'openSkinPicker'),
+            chip('preview-current', '进入当前舞台', false, 'previewSelectedSkin'),
             chip('preview-mosaic', '矩阵引擎', false, 'previewLandscapeMosaic'),
             chip('preview-coverflow', '3D 引擎', false, 'previewLandscapeCoverFlow'),
           ],
@@ -4551,8 +4550,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'notice',
           tone: 'info',
-          title: `横屏舞台：${ALL_STAGES.length} 个舞台样式（23 特效 · 四类各 6 种 + 3 宿主原生）`,
-          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧首位「默认」分类包含宿主原生的默认舞台、矩阵引擎、3D 引擎与时钟屏保（不加任何皮肤主题与 FX 动效），其后是「经典 / 律动 / 趣玩 / 怀旧」；右侧每张卡片都是完整横屏舞台卡面（封面或矩阵/3D 墙/黑胶时钟微缩界面 + 标题歌词 + 进度条 + HUD），23 套特效舞台（沉浸 / 矩阵 / 3D / 时钟各 6 种）均拥有独一无二的 Canvas 视觉场景与真实音频映射，动画互不重复，当前舞台带主题色描边与对勾。',
+          title: `当前：${curSkin.title}${skinCustomized ? '（已微调）' : ''}`,
+          text: `${engineLabel(curEngine)} · ${skinMeta(curSkin).tag} · 已记住`,
         },
         ...(hasLandscapeStage
           ? []
@@ -4561,29 +4560,14 @@ module.exports = defineMelunePlugin({
                 type: 'notice',
                 tone: 'warning',
                 title: `当前${platformLabel}未开放横屏舞台`,
-                text: '仍可使用竖版视界、皮肤舞台参数与全部设置；横屏舞台入口已自动收起，不影响已保存的皮肤舞台记录。',
+                text: '竖版视界与全部设置仍可正常使用。',
               },
             ]),
-        {
-          type: 'notice',
-          tone: 'info',
-          title: skinCustomized
-            ? `当前皮肤舞台：${curSkin.title}（已微调）`
-            : `当前皮肤舞台：${curSkin.title} · ${engineLabel(curEngine)}`,
-          text: `${curSkin.desc} ${curSkin.source}。舞台 ID：${skinStageId(curSkin)}${skinCustomized ? ' · 参数已微调，当前舞台仍记住该皮肤。' : ' · 已记住该皮肤舞台。'}`,
-        },
-        ...SKIN_CATEGORIES.map((cat) => ({
-          type: 'filter-chips',
-          title: `${cat.title} · ${cat.hint}`,
-          items: skinsInCategory(cat.id).map((p) =>
-            chip(`skin-${p.id}`, p.label, curSkinId === p.id, 'selectSkinStage', { id: p.id }),
-          ),
-        })),
         {
           type: 'toggle',
           id: 'stage-studio',
           label: '沉浸类皮肤舞台',
-          sub: `沉浸工作台引擎 · ${countByEngine('landscape-studio')} 个专属舞台`,
+          sub: `沉浸工作台 · ${countByEngine('landscape-studio')} 个专属舞台`,
           value: prefs.enableStudio,
           action: 'toggleStageModule',
           payload: { key: 'enableStudio' },
@@ -4592,7 +4576,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'stage-mosaic',
           label: '矩阵类皮肤舞台',
-          sub: `封面矩阵引擎 · ${countByEngine('folia-canvas-mosaic')} 个专属舞台`,
+          sub: `封面矩阵 · ${countByEngine('folia-canvas-mosaic')} 个专属舞台`,
           value: prefs.enableMosaic,
           action: 'toggleStageModule',
           payload: { key: 'enableMosaic' },
@@ -4601,7 +4585,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'stage-coverflow',
           label: '3D 封面类皮肤舞台',
-          sub: `3D 封面墙引擎 · ${countByEngine('coverflow-3d')} 个专属舞台`,
+          sub: `3D 封面墙 · ${countByEngine('coverflow-3d')} 个专属舞台`,
           value: prefs.enableCoverFlow,
           action: 'toggleStageModule',
           payload: { key: 'enableCoverFlow' },
@@ -4610,17 +4594,38 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'stage-clock',
           label: '时钟类皮肤舞台',
-          sub: `黑胶时钟引擎 · ${countByEngine('folia-vinyl-clock')} 个专属舞台`,
+          sub: `黑胶时钟 · ${countByEngine('folia-vinyl-clock')} 个专属舞台`,
           value: prefs.enableClock,
           action: 'toggleStageModule',
           payload: { key: 'enableClock' },
         },
+        {
+          type: 'notice',
+          tone: 'info',
+          title: '舞台列表',
+          text: '共 44 个舞台：40 套特效 + 默认舞台 + 3 个宿主原生。点击胶囊立即切换并记住。',
+        },
+        ...SKIN_CATEGORIES.map((cat) => {
+          const items = skinsInCategory(cat.id);
+          return {
+            type: 'filter-chips',
+            title: `${cat.title}（${items.length} 套）`,
+            items: items.map((p) =>
+              chip(`skin-${p.id}`, p.label, curSkinId === p.id, 'selectSkinStage', { id: p.id }),
+            ),
+          };
+        }),
       ];
-      return blocks;
     }
 
     function renderAudioTab() {
-      const blocks = [
+      return [
+        {
+          type: 'notice',
+          tone: 'info',
+          title: '3D 封面墙与矩阵',
+          text: '主卡、侧翼、视差、砖块间距与光效，全部即时生效。',
+        },
         {
           type: 'filter-chips',
           title: '3D 主卡尺寸',
@@ -4650,7 +4655,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'gravity-scroll',
           label: '重力倾斜翻阅',
-          sub: '轻倾设备即可顺滑滚动 3D 封面',
+          sub: '倾斜设备滚动封面',
           value: prefs.gravityScroll,
           action: 'toggleGravityScroll',
         },
@@ -4671,7 +4676,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'gravity-parallax',
           label: '3D 视差倾斜',
-          sub: '手机重力 / 桌面光标驱动视角与扫光',
+          sub: '重力或光标驱动视角',
           value: prefs.gravityParallax,
           action: 'toggleGravityParallax',
         },
@@ -4710,7 +4715,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'show-vinyl',
           label: '中央半露黑胶',
-          sub: '矩阵与极光舞台显示旋转唱片',
+          sub: '矩阵舞台显示旋转唱片',
           value: prefs.showVinyl,
           action: 'toggleShowVinyl',
         },
@@ -4718,7 +4723,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'tile-captions',
           label: '周围封面歌名底栏',
-          sub: '在矩阵侧卡底部显示半透明歌名',
+          sub: '侧卡底部显示歌名',
           value: prefs.showTileCaptions,
           action: 'toggleCaptions',
         },
@@ -4726,7 +4731,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'rim-glow',
           label: '主卡霓虹光环',
-          sub: '跟随封面主色渲染高亮描边',
+          sub: '跟随封面主色描边',
           value: prefs.rimGlow,
           action: 'toggleRimGlow',
         },
@@ -4734,7 +4739,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'highlight-glow',
           label: '高光扫光',
-          sub: '低帧耗设备可关闭以省电',
+          sub: '关闭可省电',
           value: prefs.highlightGlow,
           action: 'toggleHighlightGlow',
         },
@@ -4750,12 +4755,11 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'auto-recenter',
           label: '切歌自动居中',
-          sub: '切换曲目后平滑回焦中央播放卡',
+          sub: '切歌后回焦播放卡',
           value: prefs.autoRecenter,
           action: 'toggleAutoRecenter',
         },
       ];
-      return blocks;
     }
 
     function renderLyricsTab() {
@@ -4764,7 +4768,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '黑胶时钟屏保',
-          text: '充电摆台大时钟、旋转黑胶与实时歌词，内置防烧屏微移。',
+          text: '充电摆台大时钟，旋转黑胶与实时歌词。',
         },
         {
           type: 'filter-chips',
@@ -4779,20 +4783,20 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'clock-seconds',
           label: '显示秒钟',
-          sub: '主时间旁展示跳动秒钟',
+          sub: '主时间旁显示秒',
           value: prefs.clockShowSeconds,
           action: 'toggleClockSeconds',
         },
         {
           type: 'filter-chips',
-          title: '黑胶时钟屏保',
+          title: '屏保预览',
           items: [chip('preview-clock', '进入时钟屏保', false, 'previewLandscapeClock')],
         },
         {
           type: 'notice',
           tone: 'info',
           title: '竖版视界',
-          text: '球面蜂窝歌手簇与四向惯性拖拽，可设默认入口栏目与间距。',
+          text: '球面蜂窝歌手簇，可调入口与间距。',
         },
         {
           type: 'filter-chips',
@@ -4808,9 +4812,9 @@ module.exports = defineMelunePlugin({
           type: 'filter-chips',
           title: '竖版间距',
           items: [
-            chip('pg-2', '紧凑 2px', prefs.portraitGap === 0, 'setPortraitGap', { gap: 0 }),
-            chip('pg-8', '经典 8px', prefs.portraitGap === 8, 'setPortraitGap', { gap: 8 }),
-            chip('pg-12', '宽松 12px', prefs.portraitGap === 12, 'setPortraitGap', { gap: 12 }),
+            chip('pg-2', '紧凑', prefs.portraitGap === 0, 'setPortraitGap', { gap: 0 }),
+            chip('pg-8', '经典', prefs.portraitGap === 8, 'setPortraitGap', { gap: 8 }),
+            chip('pg-12', '宽松', prefs.portraitGap === 12, 'setPortraitGap', { gap: 12 }),
           ],
         },
         {
@@ -4826,7 +4830,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'portrait-captions',
           label: '竖版标题底栏',
-          sub: '专辑 / 队列瓦片叠加名称',
+          sub: '瓦片叠加名称',
           value: prefs.portraitShowCaptions,
           action: 'togglePortraitCaptions',
         },
@@ -4844,12 +4848,12 @@ module.exports = defineMelunePlugin({
         {
           type: 'notice',
           tone: 'info',
-          title: '界面入口模式',
+          title: '界面入口',
           text: isDesktop
             ? hasLandscapeStage
-              ? '电脑端已适配：横屏皮肤舞台与竖版视界可自由切换，所选舞台会被永久记住；鼠标移动驱动 3D 视差。'
-              : '电脑端已适配：当前版本未开放横屏舞台，将自动使用竖版视界，皮肤舞台参数仍可正常保存。'
-            : '手机端已适配：竖版封面视界与横屏皮肤舞台可自由切换，重力倾斜与触控手势均已开启。',
+              ? '电脑端：横屏舞台与竖版视界自由切换，选择会记住。'
+              : '电脑端：当前未开放横屏舞台，自动使用竖版视界。'
+            : '手机端：竖版与横屏自由切换，重力与触控已开启。',
         },
         {
           type: 'segmented',
@@ -4865,7 +4869,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'player-shortcut',
           label: '播放页快捷入口',
-          sub: '在播放页顶部显示封面视界与横屏按钮',
+          sub: '播放页顶部显示入口',
           value: typeof ctx.ui.getPlayerShortcutVisible === 'function' ? Boolean(ctx.ui.getPlayerShortcutVisible()) : true,
           action: 'togglePlayerShortcut',
         },
@@ -4873,14 +4877,19 @@ module.exports = defineMelunePlugin({
           type: 'kv-grid',
           columns: 2,
           items: [
-            { label: '当前皮肤舞台', value: `${curSkin.label}${skinCustomized ? ' · 微调' : ''}` },
-            { label: '当前引擎', value: engineLabel(skinEngine(curSkin)) },
-            { label: '启用舞台数', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
-            { label: '舞台 ID', value: skinStageId(curSkin) },
-            { label: '运行端', value: platformLabel },
+            { label: '当前舞台', value: `${curSkin.label}${skinCustomized ? ' · 微调' : ''}` },
+            { label: '引擎', value: engineLabel(skinEngine(curSkin)) },
+            { label: '已启用', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
+            { label: '平台', value: platformLabel },
             { label: '横屏舞台', value: hasLandscapeStage ? '可用' : '未开放' },
-            { label: '插件版本', value: `v${PLUGIN_VERSION}` },
+            { label: '版本', value: `v${PLUGIN_VERSION}` },
           ],
+        },
+        {
+          type: 'notice',
+          tone: 'info',
+          title: '舞台 ID',
+          text: skinStageId(curSkin),
         },
         {
           type: 'filter-chips',
@@ -4902,20 +4911,26 @@ module.exports = defineMelunePlugin({
             { label: '维护', value: '忘忧' },
             { label: '许可', value: 'MIT' },
             { label: '舞台引擎', value: '4 套' },
-            { label: '皮肤舞台', value: `${SKIN_STAGES.length} 个特效 + 3 个原生` },
+            { label: '特效舞台', value: '40 套' },
           ],
         },
         {
           type: 'notice',
           tone: 'success',
-          title: `当前皮肤舞台：${curSkin.title}${skinCustomized ? '（已微调）' : ''}`,
-          text: `${curSkin.desc}（${curSkin.source}）· 引擎：${engineLabel(skinEngine(curSkin))} · 舞台 ID：${skinStageId(curSkin)} · 已持久记住。`,
+          title: `当前舞台：${curSkin.title}${skinCustomized ? '（已微调）' : ''}`,
+          text: `${engineLabel(skinEngine(curSkin))} · ${skinMeta(curSkin).tag}`,
         },
         {
           type: 'notice',
           tone: 'info',
-          title: '关于本次重写',
-          text: '23 套特效舞台（四类引擎各 6 种）+ 1 个默认舞台 + 3 个宿主原生效果（矩阵引擎 / 3D 引擎 / 时钟屏保）全部注册为独立横屏舞台（registerLandscapeStage），每套特效舞台都有独立主题层、独立 Canvas 场景动画、完整舞台参数与卡面；默认分类中的默认舞台与三个宿主原生效果都不加载任何皮肤主题、FX 层与律动变量，完全恢复宿主原生界面。右上角「皮肤」按钮打开全屏皮肤画廊（左侧首位「默认」含默认舞台 / 矩阵引擎 / 3D 引擎 / 时钟屏保，其后经典 / 律动 / 趣玩 / 怀旧，右侧完整舞台卡面预览 + 主题色选中对勾）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
+          title: '舞台说明',
+          text: '四类引擎各 10 套，共 40 套特效舞台；每套独立场景与卡面。',
+        },
+        {
+          type: 'notice',
+          tone: 'info',
+          title: '原生舞台',
+          text: '默认舞台、矩阵引擎、3D 引擎、时钟屏保不加动效。',
         },
         {
           type: 'kv-grid',
@@ -4954,7 +4969,7 @@ module.exports = defineMelunePlugin({
         else bodyBlocks = renderLookTab(curSkinId, enabledSkinCount, skinCustomized);
 
         return {
-          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · 23 特效（四类各 6 种）+ 3 原生舞台 · 五类设置分区`,
+          subtitle: `v${PLUGIN_VERSION} · 40 套特效舞台 · 四类各 10 套`,
           sections: [
             {
               blocks: [
