@@ -1,0 +1,31 @@
+name: sync-folia-v360
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-folia-v360-temp.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download overlay
+        run: |
+          curl -fsSL -o /tmp/sync.zip https://aka.doubaocdn.com/s/kmsfgEmuxm
+          unzip -o /tmp/sync.zip -d .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify registry and self-test
+        run: |
+          cd mielune-thirdparty-plugins
+          node scripts/build-registry.mjs --check
+          node scripts/self-test.mjs
+      - name: Commit and push overlay
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'feat: folia v3.6.0 14 skin stages deep rewrite'; git push; fi
