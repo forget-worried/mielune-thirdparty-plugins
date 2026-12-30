@@ -1,11 +1,14 @@
 /**
- * melune-folia (镜面画廊) — v3.7.4
+ * melune-folia (镜面画廊) — v3.7.5
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.5: 修复皮肤画廊浮层被遮挡 / 文案截断——全屏安全区适配、网格取消固定行高裁切、
+ *         卡片标题与副标题允许换行完整显示、右侧内容区不被关闭按钮挤压、左侧导航可滚动；
+ *         修正黑胶时钟类卡片重复显示引擎名。
  * v3.7.4: 面板改为独立全屏页面（presentation: page），五个设置页全部重做为简洁短文案布局；
  *         去掉会截断的长段落与长 kv-grid 值，舞台列表按默认 / 热门 / 歌词 / 创意 / 复古分组，
  *         所有文字可换行完整显示；同步修正旧版「23 特效 / 四类各 6 种」残留文案为 40 套 / 各 10 套。
@@ -64,7 +67,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.4';
+const PLUGIN_VERSION = '3.7.5';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -1013,7 +1016,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.4：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
+/* ===== 舞台动效系统 v3.7.5：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
@@ -4059,7 +4062,7 @@ module.exports = defineMelunePlugin({
             <span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
           </div>
           <div class="label">${skin.label}</div>
-          <div class="sub">${engineLabel(skinEngine(skin))} · ${meta.tag}</div>
+          <div class="sub">${String(meta.tag || '').startsWith(engineLabel(skinEngine(skin))) ? meta.tag : `${engineLabel(skinEngine(skin))} · ${meta.tag}`}</div>
         </button>`;
       }).join('');
     }
@@ -4068,7 +4071,8 @@ module.exports = defineMelunePlugin({
       return `
         :host { all: initial; }
         * { box-sizing: border-box; }
-        .wrap { position: fixed; inset: 0; z-index: 2147483000; display: flex; padding: 18px;
+        .wrap { --pk-pad: 18px; position: fixed; inset: 0; z-index: 2147483647; display: flex; overflow: hidden;
+          padding: calc(var(--pk-pad) + env(safe-area-inset-top)) calc(var(--pk-pad) + env(safe-area-inset-right)) calc(var(--pk-pad) + env(safe-area-inset-bottom)) calc(var(--pk-pad) + env(safe-area-inset-left));
           background: #07080b; background-image: radial-gradient(900px 520px at 88% -10%, var(--pk-glow), transparent 62%),
           radial-gradient(720px 460px at 6% 110%, var(--pk-glow-soft), transparent 60%),
           linear-gradient(155deg, var(--pk-bg0) 0%, #07080b 56%, var(--pk-bg1) 100%);
@@ -4076,7 +4080,8 @@ module.exports = defineMelunePlugin({
         .shell { width: 100%; height: 100%; max-width: 1500px; margin: 0 auto; display: flex; gap: 16px; min-height: 0; }
         .rail { width: 128px; flex: 0 0 128px; display: flex; flex-direction: column; gap: 12px; padding: 16px 10px;
           border-radius: 28px; background: linear-gradient(180deg, var(--pk-rail), rgba(255,255,255,.045));
-          border: 1px solid var(--pk-glow-soft); min-height: 0; }
+          border: 1px solid var(--pk-glow-soft); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+        .rail::-webkit-scrollbar { display: none; }
         .brand { display: flex; align-items: center; gap: 9px; padding: 4px 4px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
         .brand-mark { width: 34px; height: 34px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
           font-size: 16px; font-weight: 800; color: #07110b; background: linear-gradient(145deg, #fff, var(--pk-a)); box-shadow: 0 8px 22px var(--pk-glow); flex: 0 0 auto; }
@@ -4096,19 +4101,20 @@ module.exports = defineMelunePlugin({
         .rail-foot small { display: block; margin-top: 4px; font-size: 10px; color: rgba(255,255,255,.4); white-space: nowrap; }
         .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 4px 0; }
         .head { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 4px 6px 18px; }
+        .head > div { flex: 1 1 auto; min-width: 0; }
         .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; color: var(--pk-a); opacity: .95; }
         .head h2 { margin: 7px 0 0; font-size: 30px; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; }
-        .head p { margin: 8px 0 0; font-size: 12.5px; color: rgba(255,255,255,.44); }
+        .head p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.44); white-space: normal; overflow-wrap: anywhere; }
         .close { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; border: 0; background: rgba(255,255,255,.09); color: #fff;
           font-size: 26px; line-height: 40px; font-weight: 300; cursor: pointer; font-family: inherit; transition: background .16s ease, transform .16s ease; }
         .close:hover { background: rgba(255,255,255,.17); transform: rotate(90deg); }
-        .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 18px 18px; align-content: start; padding: 2px 6px 14px 2px; overscroll-behavior: contain;
+        .grid { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 18px 18px; align-content: start; align-items: start; grid-auto-rows: max-content; padding: 2px 6px 18px 2px; overscroll-behavior: contain;
           -webkit-overflow-scrolling: touch; contain: layout style paint; }
         .grid::-webkit-scrollbar { width: 6px; }
         .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
-        .card { position: relative; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
-          font-family: inherit; cursor: pointer; contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 240px;
+        .card { position: relative; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
+          font-family: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: stretch;
           scroll-margin: 28px; }
         .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden; background: #121318;
           border: 2px solid rgba(255,255,255,.08); box-shadow: 0 12px 30px rgba(0,0,0,.28);
@@ -4129,11 +4135,11 @@ module.exports = defineMelunePlugin({
           background: var(--pk-a); box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 18px var(--pk-glow); display: none; align-items: center; justify-content: center; }
         .card.selected .check { display: flex; }
         .check svg { width: 19px; height: 19px; stroke: #07110b; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-        .label { margin-top: 10px; padding: 0 3px; font-size: 16.5px; line-height: 1.25; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .sub { margin-top: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.35; color: rgba(255,255,255,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .label { margin-top: 10px; padding: 0 3px; font-size: 16.5px; line-height: 1.3; font-weight: 750; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; }
+        .sub { margin-top: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,.45); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; }
         .foot { flex: 0 0 auto; padding: 10px 6px 2px; font-size: 11px; color: rgba(255,255,255,.32); text-align: center; }
         @media (max-width: 760px) {
-          .wrap { padding: 10px; }
+          .wrap { --pk-pad: 8px; }
           .shell { gap: 10px; }
           .rail { width: 76px; flex: 0 0 76px; padding: 10px 6px; border-radius: 22px; gap: 8px; }
           .brand { padding: 2px 0 10px; justify-content: center; border-bottom: 0; }
@@ -4144,19 +4150,19 @@ module.exports = defineMelunePlugin({
           .cat-ico, .cat-ico svg { width: 20px; height: 20px; }
           .cat-tx { font-size: 11px; }
           .main { padding: 2px 0 0; }
-          .head { padding: 2px 2px 12px; gap: 8px; }
+          .head { padding: 4px 0 10px 2px; gap: 6px; }
           .eyebrow { font-size: 8px; letter-spacing: .1em; }
           .head h2 { margin-top: 5px; font-size: 22px; }
           .head p { margin-top: 5px; font-size: 10.5px; }
           .close { width: 36px; height: 36px; font-size: 22px; line-height: 32px; }
-          .grid { gap: 12px 10px; padding: 2px 2px 10px 0; }
+          .grid { gap: 16px 10px; padding: 2px 0 calc(14px + env(safe-area-inset-bottom)) 2px; }
           .thumb { border-radius: 15px; }
           .no { left: 8px; top: 8px; padding: 3px 6px; font-size: 9px; }
           .tag { display: none; }
           .check { right: 7px; bottom: 7px; width: 26px; height: 26px; }
           .check svg { width: 15px; height: 15px; }
-          .label { margin-top: 7px; font-size: 13.5px; }
-          .sub { font-size: 10px; }
+          .label { margin-top: 7px; font-size: 13px; line-height: 1.35; }
+          .sub { font-size: 10px; line-height: 1.5; }
           .foot { display: none; }
         }
         @media (max-height: 520px) {

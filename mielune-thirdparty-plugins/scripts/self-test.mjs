@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.7.4';
+      const TAG = 'Folia 3.7.5';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -435,7 +435,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.7.4', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.5', `${TAG}：版本号正确`);
       assert.strictEqual(manifest.presentation, 'page', `${TAG}：清单声明独立全屏页面呈现`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
@@ -683,6 +683,11 @@ async function main() {
         assert.ok(!html.includes('background-image:url("data:image/svg'), `${TAG}：卡面不再依赖可能被 CSP 拦截的 data URI 背景`);
         assert.ok(html.includes('data-close-picker') && html.includes('class="check"'), `${TAG}：浮层含关闭按钮与对勾徽标`);
         assert.ok(html.includes('width: 76px') && html.includes('.cat-tx { display: block; font-size: 12.5px;') && html.includes('white-space: nowrap'), `${TAG}：窄屏左侧栏收窄为 76px 且短词不换行，保证图标与文字完整显示`);
+        assert.ok(html.includes('env(safe-area-inset-top)') && html.includes('env(safe-area-inset-bottom)'), `${TAG}：浮层全屏适配安全区，避免刘海 / 底部指示条遮挡`);
+        assert.ok(html.includes('.head > div { flex: 1 1 auto; min-width: 0; }') && html.includes('.head p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.44); white-space: normal; overflow-wrap: anywhere; }'), `${TAG}：标题区与关闭按钮分栏且副标题可换行，不再被挤压遮挡`);
+        assert.ok(html.includes('.card { position: relative; width: 100%; min-width: 0;') && !html.includes('content-visibility: auto') && !html.includes('contain-intrinsic-size'), `${TAG}：舞台卡片取消固定行高裁切，避免卡片之间重叠或截断`);
+        assert.ok(html.includes('.label { margin-top: 10px; padding: 0 3px; font-size: 16.5px; line-height: 1.3; font-weight: 750; white-space: normal;') && html.includes('.sub { margin-top: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,.45); white-space: normal;'), `${TAG}：卡片名称与副标题允许完整换行显示，不再出现省略号`);
+        assert.ok(html.includes('overflow-x: hidden') && html.includes('grid-auto-rows: max-content'), `${TAG}：舞台网格禁止横向溢出并取消固定行高`);
         const shadowClick = hostEl._shadow.listeners.click;
         assert.ok(typeof shadowClick === 'function', `${TAG}：浮层阴影根绑定卡片点击委托`);
         shadowClick({ target: { closest: (sel) => (sel === '[data-cat]' ? { getAttribute: () => 'default' } : null) } });
@@ -836,7 +841,7 @@ async function main() {
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
           assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.7.4') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.5') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
           assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
           assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
           const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
@@ -852,7 +857,7 @@ async function main() {
           assert.ok(code.includes("skin.id === 'default'") && code.includes('isPlainStage') && code.includes('removeFxLayer(root)'), `${TAG}：默认舞台与原生效果跳过 FX 层并清理皮肤主题 / 律动变量`);
           assert.ok(code.includes('visual.reactive !== false'), `${TAG}：音频驱动循环对所有特效舞台启用`);
           assert.ok(themeCss.includes('html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }'), `${TAG}：打开皮肤画廊时冻结并隐藏底层舞台动画`);
-          assert.ok(!code.includes('backdrop-filter:') && !code.includes('-webkit-backdrop-filter') && code.includes('contain: layout style paint') && code.includes('content-visibility: auto'), `${TAG}：画廊移除 backdrop-filter 并启用渲染隔离优化`);
+          assert.ok(!code.includes('backdrop-filter:') && !code.includes('-webkit-backdrop-filter') && code.includes('contain: paint') && !code.includes('content-visibility: auto'), `${TAG}：画廊移除 backdrop-filter，卡片取消固定 content-visibility 裁切避免文字被遮挡`);
           assert.ok(code.includes('pickerArtCache') && code.includes('updatePickerCategory') && code.includes("pickerArtCache[id] = skinArtSvg(skin)"), `${TAG}：舞台卡面 SVG 字符串缓存复用且切换分类只更新卡片网格`);
           assert.strictEqual(htmlEl.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：页面根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：横屏舞台根节点写入当前皮肤主题标记`);
@@ -939,7 +944,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 44, `${TAG}：player.control 被拒时仍正常注册 44 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.7.4：独立全屏简洁设置页 / 文字不遮挡 / 四分类各10套 / 四引擎各10套 / 40套独立场景 / 原生120Hz高刷');
+      ok('镜面画廊 v3.7.5：皮肤画廊浮层安全区适配 / 卡片文字完整换行不遮挡 / 独立全屏简洁设置页 / 四分类各10套 / 40套独立场景 / 120Hz高刷');
       continue;
     }
 

@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.7.4",
+      "version": "3.7.5",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.7.4：镜面画廊面板全面重做为独立全屏设置页（presentation: page），外观 / 音频 / 歌词 / 系统 / 关于五个页面统一为简洁短文案布局；去掉会截断的长段落与长 kv-grid 值，舞台列表按默认（4）/ 热门（10）/ 歌词动效（10）/ 创意空间（10）/ 复古联名（10）分组展示，所有设置标题与说明完整换行不遮挡；修正旧版「23 特效 / 四类各 6 种」残留文案为 40 套特效舞台、四类引擎各 10 套 + 默认舞台与 3 个宿主原生效果，共 44 个注册舞台。保留 40 套独立 Canvas 场景、真实音频律动与 120Hz 高刷自适应。",
-      "tagline": "全屏简洁设置 · 四类各10套",
+      "description": "v3.7.5：修复皮肤画廊浮层被遮挡与文字截断——全屏浮层适配顶部 / 底部 / 左右安全区，左右两栏与关闭按钮不再互相挤压，左侧分类栏可滚动；舞台卡片取消固定行高裁切，名称与副标题允许自动换行完整显示，不再出现省略号；修正黑胶时钟类卡片重复显示引擎名。保留 v3.7.4 独立全屏简洁设置页（presentation: page）、40 套特效舞台、四类各 10 套与 120Hz 高刷自适应。",
+      "tagline": "画廊不遮挡 · 四类各10套",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,7 +56,7 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "9df8ecafab26e7f9ea3f074586fd58c38d7fc92768f007802f2ea8547d26e7e5",
+      "sha256": "3d86dd8622fc43061bc189ed2ca8b0685ed760a3f6556e358bbec8387dd3c84a",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",
