@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.7.0';
+      const TAG = 'Folia 3.7.1';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -431,7 +431,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.7.0', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.1', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -712,6 +712,27 @@ async function main() {
         const styleChildren = [];
         const stageEl = { getAttribute(k) { return k === 'data-landscape-mode' ? 'studio' : null; } };
         const lsStyle = {};
+        const canvasCalls = { clearRect: 0, arc: 0, fill: 0, stroke: 0 };
+        const fakeCanvas = {
+          width: 0, height: 0, clientWidth: 960, clientHeight: 540,
+          addEventListener() {},
+          getContext() { return fakeCtx; },
+        };
+        const fakeCtxTarget = { canvas: fakeCanvas };
+        const fakeCtx = new Proxy(fakeCtxTarget, {
+          get(t, prop) {
+            if (prop in t) return t[prop];
+            if (prop === 'createLinearGradient' || prop === 'createRadialGradient' || prop === 'createPattern') return () => ({ addColorStop() {} });
+            if (prop === 'measureText') return () => ({ width: 12 });
+            if (prop === 'clearRect') return () => { canvasCalls.clearRect += 1; };
+            if (prop === 'arc' || prop === 'ellipse') return () => { canvasCalls.arc += 1; };
+            if (prop === 'fill' || prop === 'fillRect' || prop === 'fillText') return () => { canvasCalls.fill += 1; };
+            if (prop === 'stroke' || prop === 'strokeRect' || prop === 'strokeText') return () => { canvasCalls.stroke += 1; };
+            return () => {};
+          },
+          set(t, prop, v) { t[prop] = v; return true; },
+        });
+        const fxLayers = [];
         const lsRoot = {
           attrs: {},
           style: {
@@ -722,7 +743,16 @@ async function main() {
           setAttribute(k, v) { this.attrs[k] = v; },
           getAttribute(k) { return this.attrs[k] || ''; },
           removeAttribute(k) { delete this.attrs[k]; },
-          querySelector() { return null; },
+          appendChild(el) { fxLayers.push(el); el.parentNode = this; },
+          removeChild(el) { const i = fxLayers.indexOf(el); if (i >= 0) fxLayers.splice(i, 1); el.parentNode = null; },
+          querySelector(sel) {
+            if (sel === '.fs-back') return fxLayers.find((x) => String(x.className || '').includes('fs-back')) || null;
+            if (sel === '.fs-front') return fxLayers.find((x) => String(x.className || '').includes('fs-front')) || null;
+            if (sel === '.fx-canvas') return fxLayers.some((x) => String(x.className || '').includes('fs-front')) ? fakeCanvas : null;
+            if (sel === '.fs-fx') return fxLayers[0] || null;
+            return null;
+          },
+          querySelectorAll(sel) { return sel === '.fs-fx' ? fxLayers.slice() : []; },
         };
         const htmlEl = {
           attrs: {},
@@ -755,7 +785,18 @@ async function main() {
             if (sel === '#app') return fakeAppEl;
             return null;
           },
-          createElement() { return { id: '', textContent: '', parentNode: null }; },
+          createElement(tag) {
+            if (tag === 'style') return { id: '', textContent: '', parentNode: null };
+            return {
+              tagName: String(tag || 'div').toUpperCase(), className: '', attrs: {}, innerHTML: '', parentNode: null,
+              setAttribute(k, v) { this.attrs[k] = v; },
+              getAttribute(k) { return this.attrs[k] || ''; },
+              querySelector(sel) {
+                if (sel === '.fx-canvas' && String(this.className || '').includes('fs-front')) return fakeCanvas;
+                return null;
+              },
+            };
+          },
         };
         const prevRaf = globalThis.requestAnimationFrame;
         const prevCancelRaf = globalThis.cancelAnimationFrame;
@@ -774,7 +815,7 @@ async function main() {
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
           assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.7.0') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.1') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
           assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
           assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
           const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
@@ -807,14 +848,17 @@ async function main() {
             fakeNow += 40;
             if (typeof rafCb === 'function') await rafCb(fakeNow);
           }
-          assert.ok(Number(lsStyle['--fs-energy']) > 0.25 && Number(lsStyle['--fs-bass']) > 0.15, `${TAG}：真实 audioEnergy 与低频频谱写入舞台变量`);
-          assert.ok(Number(lsStyle['--fs-mid']) > 0.10 && Number(lsStyle['--fs-high']) > 0.05, `${TAG}：真实中频/高频频谱写入舞台变量`);
-          assert.ok(Number(lsStyle['--fs-b3']) > 0.08 && Number(lsStyle['--fs-b12']) > 0.08, `${TAG}：16 段频谱写入 --fs-b0..15 驱动逐频段均衡器`);
-          assert.ok(Number(lsStyle['--fs-pulse']) > 0.05 && code.includes('bassSlow') && code.includes('lastBeatAt'), `${TAG}：低频鼓点检测输出 --fs-pulse 节拍脉冲`);
+          assert.ok(canvasCalls.clearRect >= 8 && canvasCalls.fill > 0, `${TAG}：真实音频循环逐帧重绘 Canvas 场景（${canvasCalls.clearRect} 帧）`);
+          assert.ok(fxLayers.length === 2 && fakeCanvas.width > 0 && fakeCanvas.height > 0, `${TAG}：FX 层与全屏 Canvas 正常创建并初始化像素尺寸`);
+          assert.ok(code.includes('smoothEnergy') && code.includes('bassSlow') && code.includes('lastBeatAt') && code.includes('prevEnergy = energyRaw'), `${TAG}：真实响度 / 频谱通量 / 低频鼓点检测状态完整（修复 prevEnergy 未更新）`);
+          assert.ok(code.includes('beatSkin === skinId && beatRoot === root') && code.includes('liveSkin !== beatSkin') && code.includes('FOLIA_SCENES[liveSkin]'), `${TAG}：切皮肤 / 重建舞台根时重启并切换场景，旧循环不再串画`);
+          assert.ok(code.includes('errorFrames <= 12') && code.includes('contextlost') && code.includes('contextrestored') && code.includes('ResizeObserver') && code.includes('maxPixels'), `${TAG}：异常自动续帧 / 上下文丢失恢复 / ResizeObserver 与像素上限性能保护`);
+          assert.ok(!code.includes('rootNow.style.setProperty') && !code.includes("root.style.setProperty('--fs-b' + i"), `${TAG}：停止逐帧写 23 个 CSS 变量，消除样式重算抖动`);
+          assert.ok(!code.includes("FOLIA_SCENES['prism-stage']") || code.includes('const scene = FOLIA_SCENES[skinId]'), `${TAG}：未匹配皮肤不再回退成棱镜场景`);
           await clockCtx.getPanel().onAction('selectSkinStage', { id: 'default' });
           assert.strictEqual(JSON.parse(clockCtx.store.get('folia.prefs.v9')).selectedSkin, 'default', `${TAG}：浮层/面板选择默认舞台写入持久化`);
           assert.ok(!('data-folia-skin' in htmlEl.attrs) && !('data-folia-skin' in lsRoot.attrs), `${TAG}：默认舞台移除页面与舞台根节点的皮肤主题标记，完全恢复宿主原生界面`);
-          assert.ok(!('data-folia-playing' in lsRoot.attrs) && lsStyle['--fs-energy'] === undefined, `${TAG}：默认舞台不加载任何律动变量与播放动效`);
+          assert.ok(!('data-folia-playing' in lsRoot.attrs) && lsStyle['--fs-energy'] === undefined && fxLayers.length === 0, `${TAG}：默认舞台移除 FX 层且不加载任何律动变量与播放动效`);
           assert.strictEqual(clockCtx.stages[0].id, 'skin-default', `${TAG}：默认舞台注册排首位且使用宿主原生 studio 引擎`);
           assert.ok(clockCtx.uiStageCalls.preview.includes('clock'), `${TAG}：切换前退出横屏再进入处于 studio 时自动恢复所选黑胶时钟舞台`);
           if (globalThis.window.__meluneFoliaSkinPicker_v1__ && typeof globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup === 'function') {
@@ -841,7 +885,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 27, `${TAG}：player.control 被拒时仍正常注册 27 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.7.0：四类引擎各 6 种（23 特效）+ 默认分类 4 原生 + 23 套独立 Canvas 场景动画');
+      ok('镜面画廊 v3.7.1：修复切舞台/异常导致动画卡没或串场 + Canvas 性能与场景细节优化');
       continue;
     }
 

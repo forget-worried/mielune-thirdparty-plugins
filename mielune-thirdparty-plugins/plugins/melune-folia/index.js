@@ -1,11 +1,15 @@
 /**
- * melune-folia (镜面画廊) — v3.7.0
+ * melune-folia (镜面画廊) — v3.7.1
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.1: 修复切换皮肤时旧动画循环继续运行导致串场 / 动画消失；音频循环异常自动续帧、
+ *         上下文丢失恢复、ResizeObserver 尺寸监听与像素上限；移除逐帧 CSS 变量写入；
+ *         修复 prevEnergy 未更新、樱花回廊拱门回跳、月相表盘渐变异常、爵士音符字体缺失；
+ *         重写铬光唱片架为轻量高光弧、精修潮汐 / 落日 / 晨曦 / 棱镜 / 纸感花园细节。
  * v3.7.0: 23 套特效舞台（四类引擎各 6 种）全部改为独立 Canvas 场景与独立音频映射，
  *         删除旧版 DOM 图形动画系统；新增星云拼贴 / 铬光唱片架 / 樱花回廊 / 蓝图立方 /
  *         落日公路 / 月相表盘 / 潮汐时钟 / 余烬沙漏 / 星轨天文钟 9 套全新舞台。
@@ -50,7 +54,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.0';
+const PLUGIN_VERSION = '3.7.1';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -778,7 +782,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.0：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
+/* ===== 舞台动效系统 v3.7.1：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
@@ -1034,6 +1038,11 @@ const FOLIA_SCENES = {
   // 01 棱镜舞台：六片棱镜绕着封面左侧旋转，频谱决定棱镜长度，鼓点触发折光闪爆
   'prism-stage': (ctx, A) => {
     const cx = A.w * 0.24, cy = A.h * 0.5, R = Math.min(A.w, A.h) * (0.15 + A.bass * 0.06 + A.pulse * 0.035);
+    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.6);
+    halo.addColorStop(0, foliaRgba(A.a, 0.15 + A.bass * 0.14));
+    halo.addColorStop(0.45, foliaRgba('#7dd3fc', 0.06 + A.mid * 0.07));
+    halo.addColorStop(1, foliaRgba(A.a, 0));
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R * 2.6, 0, Math.PI * 2); ctx.fill();
     ctx.globalCompositeOperation = 'screen';
     for (let i = 0; i < 3; i += 1) {
       const ang = -0.55 + i * 0.55 + Math.sin(A.t * 0.5 + i) * 0.08;
@@ -1081,6 +1090,19 @@ const FOLIA_SCENES = {
       ctx.beginPath(); ctx.moveTo(R * 1.08, 0); ctx.lineTo(len, 0); ctx.stroke();
     }
     ctx.restore();
+    // 柔云：随高频缓慢横移，边缘用径向渐变自然融化
+    for (let ci = 0; ci < 4; ci += 1) {
+      const cx = ((ci * 193 + A.t * (8 + ci * 4)) % (A.w + 360)) - 180;
+      const cy = A.h * (0.20 + (ci % 2) * 0.13);
+      const cw = A.w * (0.18 + (ci % 3) * 0.045);
+      const ca = 0.09 + A.high * 0.10;
+      const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, cw);
+      cg.addColorStop(0, 'rgba(255,237,213,' + ca.toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(255,237,213,0)');
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(1, 0.34); ctx.translate(-cx, -cy);
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(cx, cy, cw, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
     for (let layer = 0; layer < 3; layer += 1) {
       const base = horizon + layer * A.h * 0.075;
       const amp = A.h * (0.024 + layer * 0.012) * (0.7 + A.mid * 0.7);
@@ -1194,7 +1216,7 @@ const FOLIA_SCENES = {
       ctx.fillRect(x, A.h * 0.022, holeW, A.h * 0.032);
       ctx.fillRect(A.w - x - holeW, A.h * 0.946, holeW, A.h * 0.032);
     }
-    const flicker = 0.05 + A.energy * 0.12 + A.pulse * 0.10 + Math.sin(A.t * 23) * 0.015;
+    const flicker = 0.05 + A.energy * 0.12 + A.pulse * 0.10 + Math.sin(A.t * 7.5) * 0.012 + Math.sin(A.t * 13.2) * 0.004;
     const bg = ctx.createLinearGradient(0, 0, A.w, A.h);
     bg.addColorStop(0, 'rgba(255,255,255,0)'); bg.addColorStop(0.45, 'rgba(255,255,255,' + (flicker * 0.6).toFixed(3) + ')'); bg.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = bg;
@@ -1249,7 +1271,8 @@ const FOLIA_SCENES = {
     ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, sr, 0, Math.PI * 2); ctx.fill();
     for (let fl = 0; fl < 5; fl += 1) {
       const band = A.bands[(fl * 3 + 1) % 16];
-      const fx = A.w * (0.14 + ((fl * 23) % 72) / 100), fy = A.h * (0.18 + ((fl * 41) % 64) / 100);
+      const fx = A.w * (0.14 + ((fl * 23) % 72) / 100) + Math.sin(A.t * 0.35 + fl * 1.7) * 10;
+      const fy = A.h * (0.18 + ((fl * 41) % 64) / 100) + Math.cos(A.t * 0.42 + fl * 1.3) * 7;
       const petals = 6, pr = Math.min(A.w, A.h) * (0.022 + band * 0.022);
       const angle = A.t * (fl % 2 ? 0.34 : -0.28) + fl * 1.2 + A.pulse * 0.3;
       const petalLen = pr * (1.7 + band * 1.4 + A.pulse * 0.4);
@@ -1438,18 +1461,38 @@ const FOLIA_SCENES = {
   'chrome-deck': (ctx, A) => {
     const cx = A.w * 0.5, cy = A.h * 0.5, base = Math.min(A.w, A.h) * 0.34;
     ctx.globalCompositeOperation = 'screen';
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, base * 1.1);
+    glow.addColorStop(0, 'rgba(248,250,252,' + (0.08 + A.energy * 0.08).toFixed(3) + ')');
+    glow.addColorStop(0.55, foliaRgba('#38bdf8', 0.05)); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, base * 1.1, 0, Math.PI * 2); ctx.fill();
+    // 五层液态金属环：底环 + 两段反向扫亮的渐变高光弧 + 刻度，避免逐段创建上百个渐变导致掉帧
     for (let ring = 0; ring < 5; ring += 1) {
-      const R = base * (0.42 + ring * 0.16) + A.bass * base * 0.08 + A.pulse * 10;
-      const rot = A.t * (ring % 2 ? -0.35 : 0.28) + ring * 0.8;
-      const seg = 48;
-      for (let i = 0; i < seg; i += 1) {
-        const a0 = rot + i / seg * Math.PI * 2;
-        const shimmer = 0.5 + 0.5 * Math.sin(a0 * 3 + A.t * 1.4 + ring);
-        const g = ctx.createLinearGradient(cx + Math.cos(a0) * R, cy + Math.sin(a0) * R, cx + Math.cos(a0 + 0.1) * R, cy + Math.sin(a0 + 0.1) * R);
-        g.addColorStop(0, foliaRgba('#f8fafc', 0.16 + shimmer * 0.34 + A.high * 0.22));
-        g.addColorStop(1, foliaRgba('#38bdf8', 0.08 + shimmer * 0.22));
-        ctx.strokeStyle = g; ctx.lineWidth = 2 + ring * 0.9 + A.pulse * 3;
-        ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + Math.PI * 2 / seg + 0.02); ctx.stroke();
+      const R = Math.max(2, base * (0.42 + ring * 0.16) + A.bass * base * 0.08 + A.pulse * 10);
+      const dir = ring % 2 ? -1 : 1;
+      const rot = A.t * (0.28 + ring * 0.04) * dir + ring * 0.8;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(ring % 2 ? '#94a3b8' : '#e2e8f0', 0.10 + A.energy * 0.10 + ring * 0.015);
+      ctx.lineWidth = 2 + ring * 0.8 + A.pulse * 1.5; ctx.stroke();
+      for (let h = 0; h < 2; h += 1) {
+        const a0 = rot + h * Math.PI + Math.sin(A.t * 1.1 + ring + h) * 0.25;
+        const span = 0.55 + A.high * 0.5 + A.pulse * 0.25;
+        const gx0 = cx + Math.cos(a0) * R, gy0 = cy + Math.sin(a0) * R;
+        const gx1 = cx + Math.cos(a0 + span) * R, gy1 = cy + Math.sin(a0 + span) * R;
+        const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+        g.addColorStop(0, foliaRgba('#f8fafc', 0.04 + A.high * 0.10));
+        g.addColorStop(0.5, foliaRgba('#f8fafc', 0.32 + A.high * 0.30 + A.pulse * 0.16));
+        g.addColorStop(1, foliaRgba('#38bdf8', 0.05));
+        ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + span);
+        ctx.strokeStyle = g; ctx.lineWidth = 2.4 + ring * 1.05 + A.pulse * 2.6; ctx.stroke();
+      }
+      if (ring % 2 === 0) {
+        ctx.strokeStyle = foliaRgba('#cbd5e1', 0.15); ctx.lineWidth = 1;
+        for (let ti = 0; ti < 12; ti += 1) {
+          const ang = rot + ti * Math.PI / 6;
+          const r1 = R + 4, r2 = R + 10 + A.bands[ti % 16] * 12;
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+          ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2); ctx.stroke();
+        }
       }
     }
     const sweep = ((A.t * 90) % (A.w + 260)) - 130;
@@ -1458,7 +1501,7 @@ const FOLIA_SCENES = {
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.5); ctx.translate(-cx, -cy);
     ctx.fillStyle = sg; ctx.fillRect(sweep - 90, -A.h * 0.2, 180, A.h * 1.4);
     ctx.restore();
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       const ang = i * 2.399 + A.t * 0.2, rad = base * (0.6 + (i % 4) * 0.3);
       foliaDrawStar(ctx, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad * 0.8, 1 + A.high * 3, 0.2 + A.high * 0.5, '#f8fafc');
     }
@@ -1468,11 +1511,13 @@ const FOLIA_SCENES = {
     const cx = A.w * 0.5, cy = A.h * 0.5;
     const speed = 0.20 + A.energy * 0.22;
     for (let k = 0; k < 6; k += 1) {
-      const depth = ((k + (A.t * speed) % 1) / 6);
+      // 每条鸟居独立循环 0→1，并在远近两端渐隐，避免整组拱门回跳造成闪烁
+      const depth = (((k / 6 + A.t * speed) % 1) + 1) % 1;
       const scale = 0.32 + depth * 1.35;
       const wArch = A.w * 0.28 * scale, hArch = A.h * 0.46 * scale;
       const x = cx, y = cy - A.h * 0.04 * scale;
-      const alpha = 0.1 + depth * 0.34;
+      const fade = Math.sin(depth * Math.PI);
+      const alpha = (0.05 + fade * 0.42) * (0.72 + A.mid * 0.42);
       ctx.strokeStyle = foliaRgba('#fb7185', alpha * (0.8 + A.mid * 0.5));
       ctx.lineWidth = Math.max(2, 10 * scale);
       ctx.beginPath();
@@ -1557,12 +1602,18 @@ const FOLIA_SCENES = {
     for (let i = -8; i <= 8; i += 1) {
       ctx.beginPath(); ctx.moveTo(vpX + i * 10, horizon); ctx.lineTo(vpX + i * A.w * 0.14, A.h); ctx.stroke();
     }
-    const move = (A.t * (0.35 + A.bass * 0.9)) % 1;
+    ctx.fillStyle = 'rgba(244,114,182,' + (0.22 + A.energy * 0.24).toFixed(3) + ')';
+    ctx.fillRect(0, horizon - 1, A.w, 2 + A.pulse * 2);
+    const move = ((A.t * (0.35 + A.bass * 0.9)) % 1 + 1) % 1;
     for (let i = 0; i < 10; i += 1) {
       const p = ((i + move) / 10);
       const y = horizon + Math.pow(p, 2.1) * (A.h - horizon);
-      ctx.fillStyle = 'rgba(253,230,138,' + (0.16 + p * 0.55) + ')';
+      ctx.fillStyle = 'rgba(253,230,138,' + (0.16 + p * 0.55).toFixed(3) + ')';
       ctx.fillRect(vpX - p * A.w * 0.22, y, p * A.w * 0.44, 1.5 + p * 3);
+      if (i % 2 === 0) {
+        ctx.fillStyle = 'rgba(255,247,237,' + (0.28 + p * 0.5).toFixed(3) + ')';
+        ctx.fillRect(vpX - p * A.w * 0.018, y + 4, Math.max(1.5, p * A.w * 0.036), 1.5 + p * 5);
+      }
     }
     for (let i = 0; i < 26; i += 1) {
       foliaDrawStar(ctx, (i * 113) % A.w, (i * 47) % Math.round(horizon * 0.72), 1 + A.high * 1.6, 0.2 + A.high * 0.4, '#fbcfe8');
@@ -1583,14 +1634,22 @@ const FOLIA_SCENES = {
       g.addColorStop(0, foliaRgba(i % 2 ? '#f59e0b' : '#3b82f6', 0.10 + band * 0.15 + A.energy * 0.06)); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.font = '600 ' + Math.round(A.h * 0.12) + 'px Georgia, serif';
-    const notes = ['♪', '♫', '♪', '♬', '♩', '♪'];
-    for (let i = 0; i < notes.length; i += 1) {
+    // 手绘八分音符（避免部分安卓 WebView 缺少音乐符号字体出现方框）
+    const drawNote = (x, y, size, color, rot) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = color;
+      ctx.beginPath(); ctx.ellipse(0, 0, size * 0.42, size * 0.30, -0.32, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(size * 0.23, -size * 1.5, size * 0.12, size * 1.5);
+      ctx.beginPath(); ctx.moveTo(size * 0.35, -size * 1.5);
+      ctx.quadraticCurveTo(size * 1.05, -size * 1.16, size * 0.62, -size * 0.55);
+      ctx.quadraticCurveTo(size * 0.78, -size * 1.0, size * 0.35, -size * 1.08);
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    };
+    const noteBase = Math.min(A.w, A.h) * 0.066;
+    for (let i = 0; i < 6; i += 1) {
       const band = A.bands[(i * 3 + 1) % 16];
       const x = A.w * (0.14 + i * 0.14) + Math.sin(A.t * 0.7 + i * 2) * 22;
       const y = A.h * (0.3 + (i % 3) * 0.2) + Math.cos(A.t * 0.55 + i) * 18 - A.pulse * 12;
-      ctx.fillStyle = foliaRgba(i % 2 ? '#fbbf24' : '#fcd34d', 0.32 + band * 0.5 + A.mid * 0.18);
-      ctx.fillText(notes[i], x, y);
+      drawNote(x, y, noteBase * (0.78 + (i % 3) * 0.16), foliaRgba(i % 2 ? '#fbbf24' : '#fcd34d', 0.32 + band * 0.5 + A.mid * 0.18), -0.18 + Math.sin(A.t * 0.6 + i) * 0.14);
     }
   },
   // 19 全息电台：旋转雷达扫描 + 透视全息网格 + 故障扫描带 + 波形环
@@ -1652,16 +1711,16 @@ const FOLIA_SCENES = {
       const phase = i / 8, ang = phase * Math.PI * 2 + A.t * 0.16;
       const x = cx + Math.cos(ang) * orbRx, y = cy + Math.sin(ang) * orbRy;
       const r = Math.max(4, (R * 0.28) * (0.82 + Math.sin(ang) * 0.16) + A.bands[i * 2] * 5);
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(16,22,40,.85)'; ctx.fill();
+      const phaseAngle = phase * Math.PI * 2 + A.t * 0.42;
+      const lit = Math.cos(phaseAngle) * 0.5 + 0.5;
+      const litDir = Math.sin(phaseAngle) >= 0 ? 1 : -1;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(16,22,40,.9)'; ctx.fill();
       ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-      const lit = Math.cos(phase * Math.PI * 2 + A.t * 0.4) * 0.5 + 0.5;
-      const lg = ctx.createLinearGradient(x - r, 0, x + r, 0);
-      lg.addColorStop(0, 'rgba(254,243,199,' + (0.45 + lit * 0.5) + ')');
-      lg.addColorStop(Math.max(0.05, Math.min(0.95, lit)), 'rgba(254,243,199,.9)');
-      lg.addColorStop(Math.min(1, lit + 0.05), 'rgba(254,243,199,0)');
-      ctx.fillStyle = lg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      // 先画整颗亮月，再用偏移的暗圆切出真实月相（新月→弦月→满月连续过渡）
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(254,243,199,.92)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x + litDir * lit * r * 2.02, y, r * 1.01, 0, Math.PI * 2); ctx.fillStyle = 'rgba(15,23,42,.94)'; ctx.fill();
       ctx.restore();
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(253,230,138,.35)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(253,230,138,' + (0.22 + lit * 0.36).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
     }
     for (let i = 0; i < 24; i += 1) foliaDrawStar(ctx, (i * 173) % A.w, (i * 67) % A.h, 1 + A.high * 1.4, 0.16 + A.high * 0.35, '#ffffff');
   },
@@ -1685,6 +1744,13 @@ const FOLIA_SCENES = {
       const c = ['rgba(13,148,136,.38)', 'rgba(15,118,110,.44)', 'rgba(14,116,144,.52)', 'rgba(8,47,73,.68)'][layer];
       ctx.fillStyle = c; ctx.fill();
       ctx.strokeStyle = foliaRgba('#99f6e4', 0.18 + layer * 0.04 + A.mid * 0.12); ctx.lineWidth = 1.4; ctx.stroke();
+      for (let k = 0; k < 5; k += 1) {
+        const sx = A.w * (0.08 + k * 0.21) + Math.sin(A.t * 0.5 + k + layer) * 18;
+        const sy = base + Math.sin(sx / A.w * (7 + layer * 2.1) + A.t * (0.7 + layer * 0.3) + layer * 1.6) * amp
+          + Math.sin(sx / 52 + A.t * 1.1 + layer) * amp * 0.22;
+        ctx.fillStyle = foliaRgba('#ccfbf1', 0.16 + A.high * 0.26 + layer * 0.02);
+        ctx.beginPath(); ctx.arc(sx, sy, 1 + (k % 2) * 0.8, 0, Math.PI * 2); ctx.fill();
+      }
     }
     // 月光倒影
     const ref = ctx.createLinearGradient(0, seaTop, 0, A.h);
@@ -2043,8 +2109,10 @@ module.exports = defineMelunePlugin({
     let reactiveTimer = null;
     let beatRaf = null;
     let beatSkin = '';
+    let beatRoot = null;
     let cachedPlayerStore = null;
     let fxCanvasState = null;
+    let fxResizeObserver = null;
     let fxMusicPhase = 0;
     const fxBands = new Array(16).fill(0);
 
@@ -2061,6 +2129,10 @@ module.exports = defineMelunePlugin({
           if (one && one.parentNode && typeof one.parentNode.removeChild === 'function') one.parentNode.removeChild(one);
         }
       } catch {}
+      if (fxResizeObserver) {
+        try { fxResizeObserver.disconnect(); } catch {}
+        fxResizeObserver = null;
+      }
       fxCanvasState = null;
       fxMusicPhase = 0;
       fxBands.fill(0);
@@ -2072,12 +2144,17 @@ module.exports = defineMelunePlugin({
         if (!root || !skinId || isPlainStage(getSkin(skinId))) return null;
         let back = root.querySelector ? root.querySelector('.fs-back') : null;
         let front = root.querySelector ? root.querySelector('.fs-front') : null;
-        if (back && front) {
-          if (back.getAttribute('data-fx-skin') === skinId) return back;
-          removeFxLayer(root);
-          back = null;
-          front = null;
-        }
+        const liveCanvas = front && typeof front.querySelector === 'function' ? front.querySelector('.fx-canvas') : null;
+        const layerIntact = Boolean(
+          back && front && liveCanvas
+          && back.getAttribute && back.getAttribute('data-fx-skin') === skinId
+          && front.getAttribute && front.getAttribute('data-fx-skin') === skinId
+          && (typeof root.contains !== 'function' || (root.contains(back) && root.contains(front)))
+        );
+        if (layerIntact) return back;
+        removeFxLayer(root);
+        back = null;
+        front = null;
         const skin = getSkin(skinId);
         const meta = skinMeta(skin);
         const html = foliaFxHtml(skin);
@@ -2098,8 +2175,29 @@ module.exports = defineMelunePlugin({
         front.innerHTML = html.front;
         root.appendChild(back);
         root.appendChild(front);
+        const canvas = typeof front.querySelector === 'function' ? front.querySelector('.fx-canvas') : null;
+        if (canvas && typeof canvas.addEventListener === 'function') {
+          try {
+            canvas.addEventListener('contextlost', (ev) => {
+              try { if (ev && typeof ev.preventDefault === 'function') ev.preventDefault(); } catch {}
+              fxCanvasState = null;
+            });
+            canvas.addEventListener('contextrestored', () => { fxCanvasState = null; });
+          } catch {}
+          if (typeof ResizeObserver === 'function') {
+            try {
+              if (!fxResizeObserver) {
+                fxResizeObserver = new ResizeObserver(() => { fxCanvasState = null; });
+              } else {
+                fxResizeObserver.disconnect();
+              }
+              fxResizeObserver.observe(canvas);
+            } catch {}
+          }
+        }
         fxCanvasState = null;
         fxMusicPhase = 0;
+        fxBands.fill(0);
         return back;
       } catch {
         return null;
@@ -2121,40 +2219,48 @@ module.exports = defineMelunePlugin({
         const cur = fxBands[i];
         const k = target > cur ? 18 : 6;
         fxBands[i] = cur + (target - cur) * (1 - Math.exp(-frame.dt * k));
-        try { root.style.setProperty('--fs-b' + i, fxBands[i].toFixed(2)); } catch {}
       }
-      if (!hasBandData) {
-        // 无频谱时给场景一个轻微底噪，避免画面完全静止
-        // 仍然保持低幅度，不伪造鼓点
-      }
-      const canvas = root.querySelector ? root.querySelector('.fx-canvas') : null;
+      const canvas = root && typeof root.querySelector === 'function' ? root.querySelector('.fx-canvas') : null;
       if (!canvas || typeof canvas.getContext !== 'function') return;
       try {
-        const winW = (typeof window !== 'undefined' && window && window.innerWidth) || 960;
-        const winH = (typeof window !== 'undefined' && window && window.innerHeight) || 540;
-        const cw = Math.max(240, Math.round(canvas.clientWidth || winW));
-        const ch = Math.max(140, Math.round(canvas.clientHeight || winH));
         let st = fxCanvasState;
         if (!st || st.canvas !== canvas) {
+          const winW = (typeof window !== 'undefined' && window && window.innerWidth) || 960;
+          const winH = (typeof window !== 'undefined' && window && window.innerHeight) || 540;
+          const cw = Math.max(240, Math.round(canvas.clientWidth || winW));
+          const ch = Math.max(140, Math.round(canvas.clientHeight || winH));
           const ctx = canvas.getContext('2d');
           if (!ctx) return;
-          const dpr = Math.min(2, (typeof window !== 'undefined' && window && window.devicePixelRatio) || 1);
+          let dpr = Math.min(2, (typeof window !== 'undefined' && window && window.devicePixelRatio) || 1);
+          // 限制超高清全屏 Canvas 的像素总量，避免移动端逐帧重绘时掉帧或上下文丢失
+          const maxPixels = 1600000;
+          if (cw * ch * dpr * dpr > maxPixels) {
+            dpr = Math.max(1, Math.sqrt(maxPixels / Math.max(1, cw * ch)));
+          }
           st = { canvas, ctx, w: cw, h: ch, dpr };
           canvas.width = Math.max(1, Math.round(cw * dpr));
           canvas.height = Math.max(1, Math.round(ch * dpr));
           fxCanvasState = st;
-        } else if (Math.abs(st.w - cw) > 2 || Math.abs(st.h - ch) > 2) {
-          st.w = cw; st.h = ch;
-          canvas.width = Math.max(1, Math.round(cw * st.dpr));
-          canvas.height = Math.max(1, Math.round(ch * st.dpr));
         }
         const ctx = st.ctx;
-        const skinId = frame.skinId || prefs.selectedSkin;
+        if (!ctx) return;
+        const getAttr = root && typeof root.getAttribute === 'function' ? root.getAttribute('data-folia-skin') : '';
+        const skinId = getAttr || frame.skinId || prefs.selectedSkin;
+        const scene = FOLIA_SCENES[skinId];
+        const cw = st.w;
+        const ch = st.h;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (!scene) return;
         const meta = skinMeta(skinId);
         ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
-        ctx.clearRect(0, 0, cw, ch);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+        try { ctx.setLineDash([]); } catch {}
         let low = 0, midB = 0, highB = 0;
         for (let i = 0; i < 4; i += 1) low += fxBands[i];
         for (let i = 4; i < 11; i += 1) midB += fxBands[i];
@@ -2174,10 +2280,12 @@ module.exports = defineMelunePlugin({
           bg: meta.bg || ['#0b0d12', '#030407'],
           real: Boolean(frame.realSignal),
         };
-        const scene = FOLIA_SCENES[skinId] || FOLIA_SCENES['prism-stage'];
         ctx.save();
-        scene(ctx, audio);
-        ctx.restore();
+        try {
+          scene(ctx, audio);
+        } finally {
+          try { ctx.restore(); } catch {}
+        }
       } catch {}
     }
 
@@ -2264,14 +2372,21 @@ module.exports = defineMelunePlugin({
       }
       beatRaf = null;
       beatSkin = '';
+      beatRoot = null;
       fxCanvasState = null;
       fxBands.fill(0);
     }
 
     function startBeatLoop(root, skinId) {
       if (typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') return;
-      if (beatRaf) return;
+      // 切换皮肤 / 舞台 DOM 重建时必须重启循环，否则旧循环会把旧场景继续画到新画布上，
+      // 导致「变成别的效果」或画布被移除后「卡没」。
+      if (beatRaf) {
+        if (beatSkin === skinId && beatRoot === root) return;
+        stopBeatLoop();
+      }
       beatSkin = skinId;
+      beatRoot = root;
       const fallbackStart = performance.now();
       let lastT = fallbackStart;
       let smoothEnergy = 0;
@@ -2286,20 +2401,42 @@ module.exports = defineMelunePlugin({
       let transient = 0;
       let lastSignalAt = 0;
       let lastBeatAt = 0;
+      let errorFrames = 0;
       const follow = (cur, target, attack, release, dt) => {
         const k = target > cur ? attack : release;
         return cur + (target - cur) * (1 - Math.exp(-dt * k));
       };
+      const scheduleNext = () => {
+        if (typeof requestAnimationFrame !== 'function') { beatRaf = null; return; }
+        try { beatRaf = requestAnimationFrame(step); } catch { beatRaf = null; }
+      };
       const step = (now) => {
         beatRaf = null;
         try {
-          const rootNow = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
-            ? document.querySelector('.ls-root')
-            : null;
-          const audio = readHostAudioState();
-          if (!rootNow || !rootNow.style || !audio.playing) {
-            if (rootNow && rootNow.style) zeroReactiveVars(rootNow);
+          const rootNow = beatRoot;
+          const connected = rootNow && (typeof rootNow.isConnected !== 'boolean' || rootNow.isConnected);
+          if (!connected || !rootNow.style) {
             beatSkin = '';
+            beatRoot = null;
+            return;
+          }
+          const liveSkin = (typeof rootNow.getAttribute === 'function' && rootNow.getAttribute('data-folia-skin')) || skinId;
+          if (isPlainStage(getSkin(liveSkin)) || !FOLIA_SCENES[liveSkin]) {
+            zeroReactiveVars(rootNow);
+            beatSkin = '';
+            beatRoot = null;
+            return;
+          }
+          if (liveSkin !== beatSkin) {
+            beatSkin = liveSkin;
+            fxMusicPhase = 0;
+            fxBands.fill(0);
+          }
+          const audio = readHostAudioState();
+          if (!audio.playing) {
+            zeroReactiveVars(rootNow);
+            beatSkin = '';
+            beatRoot = null;
             return;
           }
           const nowSafe = typeof now === 'number' ? now : performance.now();
@@ -2322,7 +2459,6 @@ module.exports = defineMelunePlugin({
               for (let i = s; i < e; i += 1) sum += norm(spectrum[i]);
               return e > s ? sum / (e - s) : 0;
             };
-            // 低频 0-2 段加权（对应鼓点 / bass），中频 3-8 段（旋律 / 人声），高频 9-15 段
             bassRaw = Math.min(1, ((Number(spectrum[0]) || 0) * 0.45 + (Number(spectrum[1]) || 0) * 0.35 + (Number(spectrum[2]) || 0) * 0.20));
             bassRaw = norm(bassRaw);
             midRaw = avg(Math.min(3, n - 1), Math.min(9, n));
@@ -2346,6 +2482,7 @@ module.exports = defineMelunePlugin({
             highRaw = energyRaw * 0.45;
           }
           const delta = energyRaw - prevEnergy;
+          prevEnergy = energyRaw;
           if (hasSpectrum || Math.abs(delta) > 0.02) lastSignalAt = nowSafe;
           const realSignal = (nowSafe - lastSignalAt) < 3200 && (hasSpectrum || energyRaw > 0.02);
 
@@ -2356,7 +2493,6 @@ module.exports = defineMelunePlugin({
           bassSlow = follow(bassSlow, bassRaw, 2.0, 1.5, dt);
           transient = Math.max(transient * Math.exp(-dt * 7.0), Math.min(1, Math.max(0, delta) * 8));
 
-          // 低频鼓点检测：当前低频明显高于慢速均值时打一拍，再按指数衰减
           let hit = false;
           if (realSignal && hasSpectrum) {
             const threshold = Math.max(0.10, bassSlow * 1.22);
@@ -2380,7 +2516,6 @@ module.exports = defineMelunePlugin({
           let pulseVar;
           let swayVar;
           if (realSignal) {
-            // 真实响度 + 分频能量 + 鼓点起音；所有舞台的动效都由这组变量直接驱动
             pulseVar = Math.min(1.15, Math.max(beatPulse, transient * 0.85));
             energyVar = Math.min(1, smoothEnergy);
             bassVar = Math.min(1.15, bass * 0.9 + pulseVar * 0.22);
@@ -2389,7 +2524,6 @@ module.exports = defineMelunePlugin({
             beatVar = Math.min(1.2, Math.max(beatPulse * 0.92, bass * 0.68 + pulseVar * 0.28));
             swayVar = 0.5 + 0.5 * Math.sin((nowSafe - fallbackStart) / 1000 * 0.9 + mid * 2.4);
           } else {
-            // 无频谱/能量数据时只做很轻的慢呼吸，不抢拍、不与旋律打架
             const t = (nowSafe - fallbackStart) / 1000;
             const ambient = 0.5 + 0.5 * Math.sin(t * Math.PI * 0.40);
             energyVar = 0.24 + ambient * 0.09;
@@ -2401,35 +2535,43 @@ module.exports = defineMelunePlugin({
             swayVar = 0.5 + 0.5 * Math.sin(t * 0.55);
           }
           fxMusicPhase += dt * (realSignal ? (0.55 + smoothEnergy * 1.55 + beatPulse * 1.35) : 0.30);
-          rootNow.style.setProperty('--fs-beat', beatVar.toFixed(3));
-          rootNow.style.setProperty('--fs-pulse', pulseVar.toFixed(3));
-          rootNow.style.setProperty('--fs-energy', energyVar.toFixed(3));
-          rootNow.style.setProperty('--fs-bass', bassVar.toFixed(3));
-          rootNow.style.setProperty('--fs-mid', midVar.toFixed(3));
-          rootNow.style.setProperty('--fs-high', highVar.toFixed(3));
-          rootNow.style.setProperty('--fs-sway', swayVar.toFixed(3));
-          if (!isPlainStage(getSkin(skinId))) {
-            const frame = {
-              spectrum,
-              hasSpectrum,
-              energyRaw,
-              dt,
-              realSignal,
-              pulse: pulseVar,
-              energyVar,
-              bass: bassVar,
-              mid: midVar,
-              high: highVar,
-              now: nowSafe,
-              phase: fxMusicPhase,
-              flux,
-              skinId,
-            };
-            drawFoliaFx(rootNow, frame);
-          }
-          beatRaf = requestAnimationFrame(step);
+          // 只保留极轻量的内部状态快照，不再每帧写 23 个 CSS 变量触发样式重算；
+          // 所有视觉都已由 Canvas 场景直接消费。
+          const fxState = rootNow.__foliaFxState || (rootNow.__foliaFxState = {});
+          fxState.skinId = liveSkin;
+          fxState.energy = energyVar;
+          fxState.bass = bassVar;
+          fxState.mid = midVar;
+          fxState.high = highVar;
+          fxState.beat = beatVar;
+          fxState.pulse = pulseVar;
+          fxState.sway = swayVar;
+          if (!fxState.bands || fxState.bands.length !== 16) fxState.bands = new Array(16).fill(0);
+          for (let bi = 0; bi < 16; bi += 1) fxState.bands[bi] = Number(fxBands[bi].toFixed(3));
+          const frame = {
+            spectrum,
+            hasSpectrum,
+            energyRaw,
+            dt,
+            realSignal,
+            pulse: pulseVar,
+            energyVar,
+            bass: bassVar,
+            mid: midVar,
+            high: highVar,
+            now: nowSafe,
+            phase: fxMusicPhase,
+            flux,
+            skinId: liveSkin,
+          };
+          drawFoliaFx(rootNow, frame);
+          errorFrames = 0;
+          scheduleNext();
         } catch {
-          beatRaf = null;
+          // 单帧异常不能终止循环；连续异常时才交给外部轮询重新拉起
+          errorFrames += 1;
+          if (errorFrames <= 12 && beatRoot) scheduleNext();
+          else { beatSkin = ''; beatRoot = null; beatRaf = null; }
         }
       };
       beatRaf = requestAnimationFrame(step);
@@ -2496,6 +2638,11 @@ module.exports = defineMelunePlugin({
         return;
       }
       ensureFxLayer(root, skin.id);
+      try {
+        if (typeof root.getAttribute === 'function' && typeof root.setAttribute === 'function' && root.getAttribute('data-folia-skin') !== skin.id) {
+          root.setAttribute('data-folia-skin', skin.id);
+        }
+      } catch {}
       const visual = SKIN_VISUALS[skin.id] || {};
       const isReactive = visual.reactive !== false;
       const playing = isReactive && readHostAudioState().playing;
@@ -2514,7 +2661,16 @@ module.exports = defineMelunePlugin({
         startBeatLoop(root, skin.id);
       } else {
         stopBeatLoop();
-        zeroReactiveVars(root);
+        clearReactiveVars(root);
+        // 暂停时清空画布，避免残留上一帧画面看起来像「卡住」
+        try {
+          const canvas = typeof root.querySelector === 'function' ? root.querySelector('.fx-canvas') : null;
+          const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+          if (ctx && canvas.width && canvas.height) {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+          }
+        } catch {}
       }
     }
 
@@ -2570,7 +2726,10 @@ module.exports = defineMelunePlugin({
         }
         if (docEl && typeof docEl.setAttribute === 'function') docEl.setAttribute('data-folia-skin', skin.id);
         if (root && typeof root.setAttribute === 'function') root.setAttribute('data-folia-skin', skin.id);
-        if (root) ensureFxLayer(root, skin.id);
+        if (root) {
+          ensureFxLayer(root, skin.id);
+          applyPlaybackReactive(root);
+        }
       } catch {}
     }
 
@@ -2681,6 +2840,10 @@ module.exports = defineMelunePlugin({
       if (restoreTimer) {
         clearTimeout(restoreTimer);
         restoreTimer = null;
+      }
+      if (fxResizeObserver) {
+        try { fxResizeObserver.disconnect(); } catch {}
+        fxResizeObserver = null;
       }
       if (themeObserver) {
         try { themeObserver.disconnect(); } catch {}
