@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.5';
+      const TAG = 'Folia 3.6.6';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -429,7 +429,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.5', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.6.6', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -746,6 +746,17 @@ async function main() {
           assert.ok(themeCss.includes('animation-play-state: paused') && themeCss.includes('data-folia-playing="1"') && themeCss.includes('var(--fs-beat'), `${TAG}：背景动效由 data-folia-playing 与音频变量驱动，暂停冻结`);
           assert.ok(themeCss.includes('var(--fs-energy') && themeCss.includes('var(--fs-bass') && themeCss.includes('var(--fs-mid') && themeCss.includes('var(--fs-high'), `${TAG}：律动背景绑定真实能量 / 低频 / 中频 / 高频变量`);
           assert.ok(code.includes('audioEnergy') && code.includes('audioSpectrum') && !code.includes('RHYTHM_BPM'), `${TAG}：读取宿主真实 audioEnergy/audioSpectrum，移除固定 BPM 假节拍`);
+          const skinIds = ['prism-stage','velvet-dawn','noir-frame','glass-orbit','mono-editorial','karaoke-bloom','focus-pod','midnight-jazz','pixel-arcade','paper-bloom','hologram-radio','amber-hifi','cassette-rewind','aurora-screening'];
+          const animatedSkins = skinIds.filter((id) => {
+            const idx = themeCss.indexOf(`html[data-folia-skin="${id}"] .ls-root::before`);
+            if (idx < 0) return false;
+            const block = themeCss.slice(idx, themeCss.indexOf('}', idx));
+            return block.includes('animation:') && block.includes('var(--fs-');
+          });
+          assert.strictEqual(animatedSkins.length, 14, `${TAG}：14 套舞台全部具备专属环境动画与音频变量响应（${animatedSkins.length}/14）`);
+          assert.ok(themeCss.includes('@keyframes folia-breathe') && themeCss.includes('@keyframes folia-kenburns') && themeCss.includes('@keyframes folia-card-sheen') && themeCss.includes('@keyframes folia-aurora-wave'), `${TAG}：新增呼吸 / 缓推 / 封面光扫 / 极光等动画关键帧`);
+          assert.ok(themeCss.includes('html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card::after') && themeCss.includes('html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card::after'), `${TAG}：封面光扫覆盖棱镜 / 全息等舞台`);
+          assert.ok(code.includes("visual.reactive !== false"), `${TAG}：音频驱动循环对所有 14 套舞台启用而非仅律动三套`);
           assert.strictEqual(htmlEl.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：页面根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：横屏舞台根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-playing'], '0', `${TAG}：暂停状态背景动效冻结`);
@@ -788,7 +799,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 14, `${TAG}：player.control 被拒时仍正常注册 14 个新舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.5：律动舞台背景由真实音频频谱/能量驱动（低频脉冲/中频扫光/高频闪烁）');
+      ok('镜面画廊 v3.6.6：14 套舞台动画大修（棱镜/晨曦/胶片/轨道/社论/街机/纸感/全息/琥珀/磁带/极光专属动画 + 全舞台真实频谱驱动）');
       continue;
     }
 

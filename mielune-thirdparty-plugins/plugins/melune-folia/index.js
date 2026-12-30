@@ -1,11 +1,16 @@
 /**
- * melune-folia (镜面画廊) — v3.6.5
+ * melune-folia (镜面画廊) — v3.6.6
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.6.6: 全部 14 套舞台动画大修 —— 棱镜折光、绒光晨曦、暗房胶片、玻璃轨道、黑白社论、
+ *        像素街机、纸感花园、全息电台、琥珀 Hi-Fi、磁带倒带、极光放映厅各自新增专属环境动画层
+ *        （旋转棱镜光、晨雾呼吸、胶片扫描、轨道环转、社论光带、街机扫描线、纸感漂浮、全息雷达、
+ *        琥珀灯丝暖光、磁带卷盘、极光绸带），封面加入缓慢推近 / 光扫 / 漂浮；全部 14 套共享
+ *        真实 audioEnergy + audioSpectrum 驱动变量，随旋律 / 鼓点 / 高频自然起伏，暂停归零。
  * v3.6.5: 律动舞台背景改为真实音频频谱驱动 —— 从宿主 Vue/Pinia 播放器 store 读取
  *        audioEnergy + 16 段 audioSpectrum（桌面 Rust 引擎 / iOS 实时频段），用低频、中频、
  *        高频与真实响度瞬时变化分别驱动背景脉冲、扫光亮度、能量环缩放与暖光呼吸，
@@ -27,7 +32,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.5';
+const PLUGIN_VERSION = '3.6.6';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -482,7 +487,7 @@ html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 1; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
 html[data-folia-skin] .ls-root .ls-split-grid { grid-template-columns: var(--fs-split) !important; }
 html[data-folia-skin] .ls-root .ls-art-stage { width: var(--fs-art-size) !important; height: var(--fs-art-size) !important; }
-html[data-folia-skin] .ls-root .ls-cover-card { border-radius: var(--fs-radius) !important; border: var(--fs-cover-border) !important; box-shadow: var(--fs-cover-shadow) !important; }
+html[data-folia-skin] .ls-root .ls-cover-card { position: relative; border-radius: var(--fs-radius) !important; border: var(--fs-cover-border) !important; box-shadow: var(--fs-cover-shadow) !important; }
 html[data-folia-skin] .ls-root .ls-cover-card img { filter: var(--fs-cover-filter); }
 html[data-folia-skin] .ls-root .ls-turntable-shell { filter: var(--fs-art-filter); }
 html[data-folia-skin] .ls-root .ls-compact-deck,
@@ -495,7 +500,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 律动分类舞台：背景由真实音频能量 / 频谱驱动（暂停时冻结） ===== */
+/* ===== 舞台动画系统 v3.6.6：14 套舞台各自环境动画 + 真实音频频谱驱动 ===== */
 @keyframes folia-karaoke-sweep {
   0% { background-position: 50% 50%, 0% 50%; }
   100% { background-position: 50% 50%, 130% 50%; }
@@ -506,7 +511,188 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { positi
   0% { transform: translate3d(-2%, 1%, 0) scale(1.02) rotate(0deg); }
   100% { transform: translate3d(2%, -1%, 0) scale(1.12) rotate(2deg); }
 }
-/* 流光 K 歌：缓慢流动的粉色扫光 + 旋转光束；亮度和缩放跟随真实能量 / 低频 / 中频 */
+@keyframes folia-glow-wander {
+  0% { background-position: 44% 46%; }
+  100% { background-position: 56% 52%; }
+}
+@keyframes folia-breathe {
+  0%, 100% { transform: scale(.96); }
+  50% { transform: scale(1.10); }
+}
+@keyframes folia-drift-a {
+  0% { transform: translate3d(-2.5%, -1.5%, 0) scale(1.05); }
+  50% { transform: translate3d(1.5%, 1%, 0) scale(1.10); }
+  100% { transform: translate3d(2.5%, 2%, 0) scale(1.04); }
+}
+@keyframes folia-drift-b {
+  0% { transform: translate3d(2%, -2%, 0) rotate(0deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 2%, 0) rotate(3deg) scale(1.12); }
+}
+@keyframes folia-float-y {
+  0%, 100% { transform: translate3d(0, -1.2%, 0) scale(1.015); }
+  50% { transform: translate3d(0, 1.2%, 0) scale(1.045); }
+}
+@keyframes folia-kenburns {
+  0% { transform: scale(1.02); }
+  100% { transform: scale(1.09); }
+}
+@keyframes folia-sheen-bg {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 220% 50%; }
+}
+@keyframes folia-scan-down {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 0 0, 0 180px; }
+}
+@keyframes folia-scan-soft {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 120px; }
+}
+@keyframes folia-scan-beam {
+  0% { transform: translate3d(0, -18%, 0); }
+  100% { transform: translate3d(0, 118%, 0); }
+}
+@keyframes folia-mist {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 120% 50%; }
+}
+@keyframes folia-aurora-wave {
+  0% { background-position: 0% 50%; transform: scale(1.02); }
+  50% { background-position: 55% 45%; transform: scale(1.08); }
+  100% { background-position: 120% 55%; transform: scale(1.03); }
+}
+@keyframes folia-arcade-drift {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 0 60px, 36px 0; }
+}
+@keyframes folia-card-sheen {
+  0% { transform: translateX(-130%) rotate(12deg); opacity: 0; }
+  18% { opacity: .9; }
+  55% { transform: translateX(130%) rotate(12deg); opacity: 0; }
+  100% { transform: translateX(130%) rotate(12deg); opacity: 0; }
+}
+@keyframes folia-card-sheen-step {
+  0% { transform: translateX(-130%) rotate(8deg); opacity: 0; }
+  20% { opacity: .85; }
+  50% { transform: translateX(130%) rotate(8deg); opacity: 0; }
+  100% { transform: translateX(130%) rotate(8deg); opacity: 0; }
+}
+@keyframes folia-card-glint {
+  0%, 100% { opacity: .35; }
+  50% { opacity: 1; }
+}
+html[data-folia-skin] .ls-root .ls-cover-card { overflow: hidden; }
+html[data-folia-skin] .ls-root .ls-cover-card img { will-change: transform, filter; }
+html[data-folia-skin] .ls-root .ls-cover-card::after {
+  content: ""; position: absolute; inset: -12%; pointer-events: none; z-index: 3;
+  background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.26) 48%, transparent 62%);
+  transform: translateX(-130%) rotate(12deg); opacity: 0;
+}
+
+/* 1) 棱镜舞台：旋转棱镜彩虹折射 + 斜向光束扫过 + 封面缓推 */
+html[data-folia-skin="prism-stage"] .ls-root::before {
+  background:
+    conic-gradient(from 0deg at 30% 32%, rgba(52,211,153,.30) 0 10%, transparent 18% 30%, rgba(125,211,252,.24) 40% 48%, transparent 58% 68%, rgba(251,191,36,.18) 78% 84%, transparent 92%);
+  opacity: calc(.36 + var(--fs-energy, 0) * .32 + var(--fs-mid, 0) * .14);
+  animation: folia-rotate 40s linear infinite;
+  will-change: rotate, opacity;
+}
+html[data-folia-skin="prism-stage"] .ls-root::after {
+  background:
+    linear-gradient(112deg, transparent 0 24%, rgba(125,211,252,.20) 36%, rgba(255,255,255,.16) 44%, rgba(52,211,153,.18) 52%, transparent 66% 100%),
+    repeating-linear-gradient(115deg, transparent 0 54px, rgba(52,211,153,.13) 54px 56px);
+  background-size: 250% 100%, 100% 100%;
+  opacity: calc(.28 + var(--fs-mid, 0) * .40 + var(--fs-high, 0) * .18);
+  animation: folia-sheen-bg 9s linear infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card img { animation: folia-kenburns 20s ease-in-out infinite alternate; }
+html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 7s ease-in-out infinite; }
+html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-energy, 0) * .10)); }
+
+/* 2) 绒光晨曦：暖橙日轮呼吸 + 晨雾横向流动 + 封面轻浮 */
+html[data-folia-skin="velvet-dawn"] .ls-root::before {
+  background:
+    radial-gradient(circle at 72% 22%, rgba(251,146,60,.46), transparent 42%),
+    radial-gradient(circle at 16% 78%, rgba(254,215,170,.20), transparent 44%);
+  transform-origin: 72% 22%;
+  opacity: calc(.42 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .12);
+  animation: folia-breathe 8.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="velvet-dawn"] .ls-root::after {
+  background:
+    linear-gradient(90deg, transparent 0 8%, rgba(254,215,170,.16) 22%, transparent 36% 60%, rgba(251,146,60,.15) 74%, transparent 88%),
+    radial-gradient(ellipse 80% 45% at 50% 100%, rgba(251,146,60,.20), transparent 70%);
+  background-size: 220% 100%, 100% 100%;
+  opacity: calc(.22 + var(--fs-mid, 0) * .40);
+  animation: folia-mist 12s ease-in-out infinite alternate;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="velvet-dawn"] .ls-root .ls-cover-card img { animation: folia-float-y 8s ease-in-out infinite; }
+
+/* 3) 暗房胶片：暗房聚光慢移 + 胶片齿孔扫描 + 黑白缓推 */
+html[data-folia-skin="noir-frame"] .ls-root::before {
+  background:
+    radial-gradient(ellipse 46% 62% at 32% 42%, rgba(255,255,255,.16), transparent 68%),
+    radial-gradient(ellipse 30% 40% at 78% 66%, rgba(255,255,255,.06), transparent 70%);
+  animation: folia-drift-a 12s ease-in-out infinite alternate;
+  opacity: calc(.28 + var(--fs-mid, 0) * .34 + var(--fs-energy, 0) * .14);
+  will-change: transform, opacity;
+}
+html[data-folia-skin="noir-frame"] .ls-root::after {
+  background:
+    repeating-linear-gradient(180deg, rgba(255,255,255,.15) 0 2px, transparent 2px 18px),
+    repeating-linear-gradient(90deg, transparent 0 76px, rgba(255,255,255,.10) 76px 78px);
+  opacity: calc(.28 + var(--fs-high, 0) * .30 + var(--fs-energy, 0) * .12);
+  animation: folia-scan-soft 12s linear infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="noir-frame"] .ls-root .ls-cover-card img { animation: folia-kenburns 24s ease-in-out infinite alternate; }
+
+/* 4) 玻璃轨道：椭圆轨道环慢转 + 玻璃光斑漂移 + 封面玻璃反光 */
+html[data-folia-skin="glass-orbit"] .ls-root::before {
+  background:
+    repeating-radial-gradient(ellipse 70% 42% at 24% 44%, transparent 0 56px, rgba(125,211,252,.20) 58px 60px),
+    radial-gradient(ellipse 60% 44% at 82% 68%, rgba(129,140,248,.22), transparent 64%);
+  opacity: calc(.36 + var(--fs-energy, 0) * .30 + var(--fs-mid, 0) * .16);
+  animation: folia-drift-b 14s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="glass-orbit"] .ls-root::after {
+  background:
+    radial-gradient(circle at 22% 30%, rgba(125,211,252,.28), transparent 18%),
+    radial-gradient(circle at 76% 58%, rgba(129,140,248,.22), transparent 22%),
+    linear-gradient(118deg, transparent 0 40%, rgba(255,255,255,.14) 50%, transparent 60%);
+  background-size: 100% 100%, 100% 100%, 230% 100%;
+  opacity: calc(.26 + var(--fs-high, 0) * .32 + var(--fs-bass, 0) * .18);
+  animation: folia-drift-a 16s ease-in-out infinite alternate, folia-sheen-bg 11s linear infinite;
+  will-change: transform, opacity, background-position;
+}
+html[data-folia-skin="glass-orbit"] .ls-root .ls-cover-card img { animation: folia-float-y 7.5s ease-in-out infinite; }
+html[data-folia-skin="glass-orbit"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 6.5s ease-in-out infinite; }
+
+/* 5) 黑白社论：大块留白光带滑过 + 版面横线缓慢上移 */
+html[data-folia-skin="mono-editorial"] .ls-root::before {
+  background:
+    linear-gradient(115deg, transparent 0 34%, rgba(255,255,255,.16) 46%, transparent 58% 100%),
+    radial-gradient(circle at 80% 30%, rgba(232,230,224,.10), transparent 46%);
+  background-size: 240% 100%, 100% 100%;
+  opacity: calc(.24 + var(--fs-energy, 0) * .28 + var(--fs-mid, 0) * .12);
+  animation: folia-sheen-bg 12s ease-in-out infinite alternate;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="mono-editorial"] .ls-root::after {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 61px, rgba(244,244,245,.14) 61px 62px),
+    linear-gradient(90deg, rgba(244,244,245,.12) 0 2px, transparent 2px);
+  opacity: calc(.26 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .14);
+  animation: folia-scan-soft 18s linear infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="mono-editorial"] .ls-root .ls-cover-card img { animation: folia-kenburns 26s ease-in-out infinite alternate; }
+
+/* 6) 流光 K 歌：缓慢流动的粉色扫光 + 旋转光束；亮度和缩放跟随真实能量 / 低频 / 中频 */
 html[data-folia-skin="karaoke-bloom"] .ls-root::before {
   background:
     radial-gradient(circle at 70% 38%, rgba(251,113,133,.42), transparent 46%),
@@ -529,16 +715,19 @@ html[data-folia-skin="karaoke-bloom"] .ls-root::after {
 }
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::before,
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
+html[data-folia-skin="karaoke-bloom"] .ls-root .ls-cover-card img { transform: scale(calc(1 + var(--fs-beat, 0) * .035)); transition: transform .14s linear; }
 
-/* 专注舱：橙色聚能光随真实低频缩放，能量环随响度扩散并缓慢旋转 */
+/* 7) 专注舱：橙色聚能光随真实低频缩放，能量环随响度扩散并缓慢旋转 */
 html[data-folia-skin="focus-pod"] .ls-root::before {
   background:
     radial-gradient(circle at 50% 46%, rgba(249,115,22,.44), transparent 44%),
     radial-gradient(circle at 50% 46%, rgba(253,186,116,.22), transparent 68%);
+  background-size: 130% 130%;
   opacity: calc(.42 + var(--fs-energy, 0) * .42 + var(--fs-bass, 0) * .16);
   transform: scale(calc(1 + var(--fs-bass, 0) * .14 + var(--fs-beat, 0) * .04));
   transition: opacity .16s linear;
-  will-change: transform, opacity;
+  animation: folia-glow-wander 10s ease-in-out infinite alternate;
+  will-change: transform, opacity, background-position;
 }
 html[data-folia-skin="focus-pod"] .ls-root::after {
   background: repeating-radial-gradient(circle at 50% 46%, transparent 0 76px, rgba(249,115,22,.18) 79px, transparent 84px 156px);
@@ -550,8 +739,9 @@ html[data-folia-skin="focus-pod"] .ls-root::after {
   animation-play-state: paused;
 }
 html[data-folia-skin="focus-pod"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
+html[data-folia-skin="focus-pod"] .ls-root .ls-cover-card img { transform: scale(calc(1 + var(--fs-bass, 0) * .045)); transition: transform .12s linear; }
 
-/* 蓝调午夜（黑胶时钟）：暖光缓慢漂移，亮度跟随真实响度 / 中高频；放射光随频谱明暗变化 */
+/* 8) 蓝调午夜（黑胶时钟）：暖光缓慢漂移，亮度跟随真实响度 / 中高频；放射光随频谱明暗变化 */
 html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::before {
   content: "";
   position: absolute;
@@ -581,6 +771,138 @@ html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::aft
 }
 html[data-folia-skin="midnight-jazz"] .ls-root[data-folia-playing="1"] [data-landscape-clock-stage]::before,
 html[data-folia-skin="midnight-jazz"] .ls-root[data-folia-playing="1"] [data-landscape-clock-stage]::after { animation-play-state: running; }
+html[data-folia-skin="midnight-jazz"] .ls-root::before {
+  opacity: calc(.28 + var(--fs-energy, 0) * .38);
+  animation: folia-breathe 9s ease-in-out infinite;
+  transform-origin: 74% 42%;
+  will-change: transform, opacity;
+}
+
+/* 9) 像素街机：CRT 扫描线像素步进 + 霓虹光斑 + 封面像素反光 */
+html[data-folia-skin="pixel-arcade"] .ls-root::before {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 4px, rgba(192,132,252,.16) 4px 5px),
+    linear-gradient(180deg, transparent 0 62%, rgba(34,211,238,.18) 62% 63%, transparent 63%);
+  opacity: calc(.36 + var(--fs-energy, 0) * .26 + var(--fs-beat, 0) * .22);
+  animation: folia-scan-down 5.5s steps(12, end) infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="pixel-arcade"] .ls-root::after {
+  background:
+    radial-gradient(circle at 76% 30%, rgba(192,132,252,.28), transparent 26%),
+    radial-gradient(circle at 16% 74%, rgba(34,211,238,.22), transparent 28%),
+    linear-gradient(90deg, transparent 49.4%, rgba(34,211,238,.20) 49.4% 50.6%, transparent 50.6%);
+  background-size: 100% 100%, 100% 100%, 100% 100%;
+  opacity: calc(.26 + var(--fs-bass, 0) * .42 + var(--fs-high, 0) * .22);
+  animation: folia-arcade-drift 7s steps(10, end) infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="pixel-arcade"] .ls-root .ls-cover-card::after { animation: folia-card-sheen-step 5s steps(9, end) infinite; }
+html[data-folia-skin="pixel-arcade"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-beat, 0) * .16)); }
+
+/* 10) 纸感花园：纸面光斑漂移 + 花纹摇曳 + 封面临光轻浮 */
+html[data-folia-skin="paper-bloom"] .ls-root::before {
+  background:
+    radial-gradient(circle at 18% 28%, rgba(187,247,208,.28), transparent 24%),
+    radial-gradient(circle at 78% 66%, rgba(16,185,129,.22), transparent 26%),
+    radial-gradient(circle at 54% 18%, rgba(255,255,255,.14), transparent 16%);
+  animation: folia-drift-a 17s ease-in-out infinite alternate;
+  opacity: calc(.28 + var(--fs-energy, 0) * .28 + var(--fs-mid, 0) * .16);
+  transition: opacity .2s linear;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="paper-bloom"] .ls-root::after {
+  background:
+    repeating-linear-gradient(105deg, transparent 0 42px, rgba(187,247,208,.12) 42px 44px),
+    radial-gradient(circle at 84% 78%, rgba(52,211,153,.16) 0 86px, transparent 88px);
+  background-size: 180% 100%, 100% 100%;
+  opacity: calc(.22 + var(--fs-mid, 0) * .36 + var(--fs-high, 0) * .14);
+  animation: folia-mist 18s ease-in-out infinite alternate;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="paper-bloom"] .ls-root .ls-cover-card img { animation: folia-float-y 9s ease-in-out infinite; }
+
+/* 11) 全息电台：雷达环慢转 + 全息扫描光束上下巡游 + 封面全息反光 */
+html[data-folia-skin="hologram-radio"] .ls-root::before {
+  background:
+    repeating-radial-gradient(circle at 78% 50%, transparent 0 54px, rgba(103,232,249,.20) 56px 58px),
+    radial-gradient(circle at 68% 44%, rgba(34,211,238,.26), transparent 50%);
+  opacity: calc(.32 + var(--fs-energy, 0) * .30 + var(--fs-bass, 0) * .14);
+  animation: folia-orbit-spin 30s linear infinite;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="hologram-radio"] .ls-root::after {
+  background:
+    linear-gradient(180deg, transparent 0 40%, rgba(103,232,249,.14) 47%, rgba(165,243,252,.30) 50%, rgba(103,232,249,.14) 53%, transparent 60%),
+    repeating-linear-gradient(180deg, transparent 0 6px, rgba(103,232,249,.06) 6px 7px);
+  opacity: calc(.20 + var(--fs-high, 0) * .34 + var(--fs-mid, 0) * .24);
+  animation: folia-scan-beam 6.5s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 5.5s linear infinite; }
+html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-energy, 0) * .12)); }
+
+/* 12) 琥珀 Hi-Fi：电子管暖光呼吸 + VU 格栅光扫 + 封面暖调缓推 */
+html[data-folia-skin="amber-hifi"] .ls-root::before {
+  background:
+    radial-gradient(circle at 76% 34%, rgba(251,191,36,.46), transparent 46%),
+    radial-gradient(circle at 24% 72%, rgba(217,119,6,.24), transparent 54%);
+  opacity: calc(.42 + var(--fs-energy, 0) * .38 + var(--fs-bass, 0) * .18);
+  animation: folia-breathe 6.5s ease-in-out infinite;
+  transform-origin: 76% 34%;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="amber-hifi"] .ls-root::after {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 26px, rgba(253,230,138,.14) 26px 28px),
+    linear-gradient(180deg, transparent 0 62%, rgba(253,230,138,.16) 62% 63%, transparent 63%);
+  background-size: 100% 100%, 100% 100%;
+  opacity: calc(.22 + var(--fs-mid, 0) * .38 + var(--fs-high, 0) * .20);
+  animation: folia-scan-soft 11s linear infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="amber-hifi"] .ls-root .ls-cover-card img { animation: folia-kenburns 22s ease-in-out infinite alternate; }
+
+/* 13) 磁带倒带：卷盘旋转 + 磁带纹路慢移 + 封面临光轻浮 */
+html[data-folia-skin="cassette-rewind"] .ls-root::before {
+  background:
+    repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,255,255,.12) 0 10deg, transparent 10deg 30deg),
+    radial-gradient(circle at 50% 44%, rgba(255,255,255,.10), transparent 50%);
+  opacity: calc(.26 + var(--fs-energy, 0) * .30 + var(--fs-bass, 0) * .14);
+  animation: folia-rotate 18s linear infinite;
+  will-change: rotate, opacity;
+}
+html[data-folia-skin="cassette-rewind"] .ls-root::after {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 21px, rgba(255,255,255,.11) 21px 23px),
+    repeating-linear-gradient(180deg, transparent 0 77px, rgba(255,255,255,.11) 77px 79px);
+  opacity: calc(.22 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .18);
+  animation: folia-scan-soft 13s linear infinite;
+  will-change: background-position, opacity;
+}
+html[data-folia-skin="cassette-rewind"] .ls-root .ls-cover-card img { animation: folia-float-y 8.5s ease-in-out infinite; }
+
+/* 14) 极光放映厅：极光绸带波动 + 放映机光束漂移 + 封面放映光扫 */
+html[data-folia-skin="aurora-screening"] .ls-root::before {
+  background:
+    linear-gradient(112deg, transparent 0 8%, rgba(96,165,250,.28) 22%, rgba(167,139,250,.22) 38%, transparent 52%, rgba(244,114,182,.20) 68%, transparent 84%),
+    radial-gradient(ellipse 72% 52% at 24% 36%, rgba(96,165,250,.28), transparent 62%);
+  background-size: 220% 100%, 100% 100%;
+  opacity: calc(.38 + var(--fs-energy, 0) * .34 + var(--fs-mid, 0) * .18);
+  animation: folia-aurora-wave 15s ease-in-out infinite alternate;
+  will-change: background-position, transform, opacity;
+}
+html[data-folia-skin="aurora-screening"] .ls-root::after {
+  background:
+    conic-gradient(from 200deg at 50% 0%, transparent 0 32%, rgba(244,114,182,.18) 40%, transparent 48% 100%),
+    radial-gradient(circle at 84% 70%, rgba(244,114,182,.18), transparent 30%);
+  mix-blend-mode: screen;
+  opacity: calc(.20 + var(--fs-high, 0) * .34 + var(--fs-beat, 0) * .16);
+  animation: folia-drift-b 16s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+html[data-folia-skin="aurora-screening"] .ls-root .ls-cover-card img { animation: folia-kenburns 20s ease-in-out infinite alternate; }
+html[data-folia-skin="aurora-screening"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 8s ease-in-out infinite; }
 `;
 }
 
@@ -1168,15 +1490,15 @@ module.exports = defineMelunePlugin({
       if (!root || typeof root.setAttribute !== 'function') return;
       const skin = getSkin(prefs.selectedSkin);
       const visual = SKIN_VISUALS[skin.id] || {};
-      const isRhythm = Boolean(visual.rhythm);
-      const playing = isRhythm && readHostAudioState().playing;
+      const isReactive = visual.reactive !== false;
+      const playing = isReactive && readHostAudioState().playing;
       const nextVal = playing ? '1' : '0';
       try {
         if (typeof root.getAttribute !== 'function' || root.getAttribute('data-folia-playing') !== nextVal) {
           root.setAttribute('data-folia-playing', nextVal);
         }
       } catch {}
-      if (!isRhythm) {
+      if (!isReactive) {
         stopBeatLoop();
         clearReactiveVars(root);
         return;
