@@ -1,0 +1,27 @@
+{
+  "protocol": "melune-ext/v1",
+  "id": "melune-folia",
+  "name": "镜面画廊",
+  "version": "3.5.1",
+  "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
+  "license": "MIT",
+  "description": "v3.5.1 全面重做面板与样式系统：按 外观 / 音频 / 歌词 / 系统 / 关于 五类分区，新增 6 套预设播放样式（Coda 画廊、极光影院、午夜黑胶、日光留白、霓虹脉冲、录音棚），参考 Folia Major、YesPlayMusic、MusicFree 的镜面/沉浸/黑胶视觉；补齐标准主卡、紧凑堆叠、高对比、高光扫光、歌手蜂窝尺寸等宿主参数，修正紧凑扇面取值导致设置不生效的问题；保留 120Hz 3D 封面流、双指缩放矩阵、竖版球面视界与黑胶时钟屏保。",
+  "tagline": "6 套预设播放样式 · 五类设置分区 · 120Hz 镜像封面舞台",
+  "featured": true,
+  "icon": "layout-grid",
+  "category": "lyrics",
+  "presentation": "sheet",
+  "platforms": [
+    "android",
+    "ios",
+    "desktop"
+  ],
+  "entry": "index.js",
+  "sha256": "d4cb3e69c6b4399207f5979403a15789b73d38fd2173fb3e809ebb0889381d42",
+  "minAppVersion": "2.7.0-beta.3",
+  "permissions": [
+    "storage",
+    "ui.panel",
+    "landscape.stage"
+  ]
+}

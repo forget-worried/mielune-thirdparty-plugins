@@ -1,0 +1,29 @@
+{
+  "protocol": "melune-ext/v1",
+  "id": "melune-smart-unblock",
+  "name": "解灰引擎",
+  "version": "2.1.2",
+  "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
+  "license": "MIT",
+  "description": "v2.1.2 修复与增强：修复 B站原版音频因上传者被当作歌手且长标题评分过低而无法命中，并改用 fnval=4048 与完整视频 Referer 通过完整性校验；修复咪咕码率优先级与下载地址选取、网易云付费曲过滤；新增 3 分钟搜索缓存、最近 12 条解灰记录、自定义屏蔽关键词与恢复默认配置；面板按 引擎 / 通道 / 记录 / 系统 / 关于 五类分区展示，文字不遮挡。",
+  "tagline": "六通道直连解灰 · 修复 B站/咪咕/网易云 · 搜索缓存与解灰记录",
+  "featured": true,
+  "icon": "sparkles",
+  "category": "audio",
+  "presentation": "sheet",
+  "platforms": [
+    "android",
+    "ios",
+    "desktop"
+  ],
+  "entry": "index.js",
+  "sha256": "deb040e31bb0960dae3179f70b406374107734c7ca6e5b7754dfe7814396d16c",
+  "minAppVersion": "2.8.0",
+  "permissions": [
+    "network",
+    "kugou.api",
+    "storage",
+    "audio.resolver",
+    "ui.panel"
+  ]
+}
