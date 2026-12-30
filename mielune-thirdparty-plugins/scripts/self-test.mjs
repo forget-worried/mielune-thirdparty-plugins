@@ -416,14 +416,14 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.0';
+      const TAG = 'Folia 3.6.1';
       const SKIN_IDS = [
         'coda-gallery', 'aurora-cinema', 'midnight-vinyl', 'daylight-paper', 'neon-pulse', 'studio-focus',
         'yesplay-amber', 'musicfree-tape', 'folia-noir', 'imax-silver', 'ktv-stage', 'jazz-bar',
         'cyber-arcade', 'daylight-pocket',
       ];
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：改名「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.0', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.6.1', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -451,12 +451,17 @@ async function main() {
       assert.ok(hero, `${TAG}：外观页保留简洁 Hero 摘要`);
       assert.ok(!hero.badge && !hero.primaryAction && !hero.secondaryAction, `${TAG}：Hero 内不放徽标与预览按钮，避免窄屏遮挡`);
       const previewRow = lookBlocks.find((b) => b.type === 'button-row');
-      assert.deepStrictEqual(previewRow.buttons.map((b) => b.label), ['进入当前皮肤', '矩阵引擎', '3D 引擎'], `${TAG}：预览入口为独立按钮行`);
+      assert.deepStrictEqual(previewRow.buttons.map((b) => b.label), ['皮肤舞台', '进入当前皮肤', '矩阵引擎', '3D 引擎'], `${TAG}：皮肤舞台入口 + 预览入口按钮行`);
+      assert.strictEqual(previewRow.buttons[0].action, 'openSkinPicker', `${TAG}：首按钮打开全屏皮肤舞台选择界面`);
       assert.ok(lookBlocks.some((b) => b.type === 'notice' && String(b.title || '').includes('横屏皮肤舞台：14 个独立舞台')), `${TAG}：外观页说明 14 个皮肤已变成独立舞台`);
-      const lookChips = lookBlocks.find((b) => b.type === 'filter-chips');
-      assert.strictEqual(lookChips.items.length, 14, `${TAG}：提供 14 个皮肤舞台条目`);
-      assert.ok(String(lookChips.title || '').includes('皮肤舞台'), `${TAG}：列表改名为皮肤舞台而非预设`);
-      assert.ok(lookChips.items.every((i) => i.action === 'selectSkinStage' && i.id.startsWith('skin-')), `${TAG}：每个条目直接调用舞台切换 action`);
+      const lookGrid = lookBlocks.find((b) => b.type === 'media-grid');
+      assert.ok(lookGrid, `${TAG}：外观页改用双列预览卡片展示皮肤`);
+      assert.strictEqual(lookGrid.columns, 2, `${TAG}：媒体卡片双列布局`);
+      assert.strictEqual(lookGrid.items.length, 14, `${TAG}：提供 14 个皮肤舞台预览卡片`);
+      assert.ok(String(lookGrid.title || '').includes('皮肤舞台'), `${TAG}：列表标题为皮肤舞台`);
+      assert.ok(lookGrid.items.every((i) => i.action === 'selectSkinStage' && i.id.startsWith('skin-')), `${TAG}：每个卡片直接调用舞台切换 action`);
+      assert.ok(lookGrid.items.every((i) => String(i.coverUrl || '').startsWith('data:image/svg+xml')), `${TAG}：每张皮肤卡片带实时渲染舞台预览图`);
+      assert.ok(lookGrid.items.some((i) => i.badge === '使用中'), `${TAG}：当前皮肤卡片带使用中标记`);
 
       await panel.onAction('selectSkinStage', { id: 'neon-pulse' });
       assert.strictEqual(stages.length, 14, `${TAG}：切换皮肤后重新注册仍保持 14 个舞台不重复`);
@@ -475,9 +480,9 @@ async function main() {
       for (const [k, v] of store.entries()) restart.store.set(k, v);
       const restartPlugin = loadPlugin(code, restart.ctx);
       await restartPlugin.setup(restart.ctx);
-      const restartChips = restart.getPanel().render().sections[1].blocks.find((b) => b.type === 'filter-chips');
-      const restartNeon = restartChips.items.find((i) => i.id === 'skin-neon-pulse');
-      assert.ok(restartNeon && restartNeon.active === true, `${TAG}：重启插件后仍高亮上次选中的皮肤舞台`);
+      const restartGrid = restart.getPanel().render().sections[1].blocks.find((b) => b.type === 'media-grid');
+      const restartNeon = restartGrid.items.find((i) => i.id === 'skin-neon-pulse');
+      assert.ok(restartNeon && restartNeon.badge === '使用中', `${TAG}：重启插件后仍标记上次选中的皮肤舞台`);
       assert.strictEqual(restart.stages[0].id, 'skin-neon-pulse', `${TAG}：重启后所选皮肤舞台仍排最前`);
       assert.strictEqual(restart.stages.find((x) => x.id === 'skin-neon-pulse').options.coverFlowScale, 'compact', `${TAG}：重启后皮肤舞台参数仍生效`);
 
@@ -565,6 +570,84 @@ async function main() {
       assert.strictEqual(resetPrefs.defaultStage, 'skin-coda-gallery', `${TAG}：恢复默认后默认舞台为 skin-coda-gallery`);
       assert.strictEqual(stages.length, 14, `${TAG}：恢复默认后 14 个皮肤舞台全部注册`);
 
+      // v3.6.1：DOM 皮肤舞台选择界面（捕获宿主 [data-landscape-mode-switch] 点击并弹出仿图二全屏画廊）
+      const prevDoc = globalThis.document;
+      const prevWin = globalThis.window;
+      const docListeners = {};
+      const bodyChildren = [];
+      const fakeDoc = {
+        body: {
+          children: bodyChildren,
+          appendChild(el) { bodyChildren.push(el); el.parentNode = this; },
+          removeChild(el) { const i = bodyChildren.indexOf(el); if (i >= 0) bodyChildren.splice(i, 1); el.parentNode = null; }
+        },
+        addEventListener(type, fn) { (docListeners[type] || (docListeners[type] = [])).push(fn); },
+        removeEventListener(type, fn) { docListeners[type] = (docListeners[type] || []).filter((x) => x !== fn); },
+        createElement() {
+          return {
+            id: '', style: {}, parentNode: null, _shadow: null, _html: '',
+            attachShadow() { this._shadow = { innerHTML: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } }; return this._shadow; },
+            set innerHTML(v) { if (this._shadow) this._shadow.innerHTML = v; else this._html = v; },
+            get innerHTML() { return this._shadow ? this._shadow.innerHTML : this._html; }
+          };
+        }
+      };
+      fakeDoc.documentElement = fakeDoc.body;
+      globalThis.document = fakeDoc;
+      globalThis.window = globalThis;
+      try {
+        const domCtx = makeCtx();
+        domCtx.playerState.current = { id: 'overlay-test', title: '浮层测试', artist: '测试歌手' };
+        const domPlugin = loadPlugin(code, domCtx.ctx);
+        await domPlugin.setup(domCtx.ctx);
+        assert.ok(globalThis.window.__meluneFoliaSkinPicker_v1__, `${TAG}：皮肤选择浮层安装全局钩子`);
+        const capture = (docListeners.click || []).slice(-1)[0];
+        assert.ok(typeof capture === 'function', `${TAG}：document 捕获阶段监听皮肤按钮点击`);
+        let prevented = 0, stopped = 0, immediate = 0;
+        const fakeBtnEv = () => ({
+          target: { closest: (sel) => (sel === '[data-landscape-mode-switch]' ? {} : null) },
+          preventDefault() { prevented += 1; },
+          stopPropagation() { stopped += 1; },
+          stopImmediatePropagation() { immediate += 1; },
+        });
+        capture(fakeBtnEv());
+        assert.strictEqual(prevented, 1, `${TAG}：拦截宿主皮肤按钮原点击轮换`);
+        assert.strictEqual(stopped, 1, `${TAG}：阻止宿主原 toggleMode 冒泡`);
+        assert.strictEqual(immediate, 1, `${TAG}：捕获阶段立即停止事件`);
+        assert.strictEqual(bodyChildren.length, 1, `${TAG}：全屏皮肤画廊浮层挂载到页面`);
+        const hostEl = bodyChildren[0];
+        assert.strictEqual(hostEl.style.display, 'block', `${TAG}：皮肤画廊浮层打开`);
+        const html = hostEl._shadow.innerHTML;
+        assert.ok(html.includes('热门') && html.includes('歌词动效') && html.includes('创意') && html.includes('IP联名'), `${TAG}：浮层包含四类侧栏分类`);
+        assert.ok(html.includes('data-skin-id="coda-gallery"') && html.includes('class="card selected"'), `${TAG}：默认选中 Coda 画廊并带绿色选中态`);
+        assert.ok(html.includes('data-close-picker') && html.includes('class="check"') && html.includes('pv-studio') && html.includes('pv-cover'), `${TAG}：浮层含关闭按钮、对勾徽标与舞台预览`);
+        const shadowClick = hostEl._shadow.listeners.click;
+        assert.ok(typeof shadowClick === 'function', `${TAG}：浮层阴影根绑定卡片点击委托`);
+        shadowClick({ target: { closest: (sel) => (sel === '[data-cat]' ? { getAttribute: () => 'creative' } : null) } });
+        const html2 = hostEl._shadow.innerHTML;
+        assert.ok(html2.includes('data-skin-id="cyber-arcade"') && html2.includes('data-skin-id="folia-noir"') && html2.includes('data-skin-id="daylight-pocket"') && !html2.includes('data-skin-id="coda-gallery"'), `${TAG}：点击创意分类切换 3 个创意舞台`);
+        shadowClick({ target: { closest: (sel) => (sel === '[data-skin-id]' ? { getAttribute: () => 'cyber-arcade' } : null) } });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(JSON.parse(domCtx.store.get('folia.prefs.v8')).selectedSkin, 'cyber-arcade', `${TAG}：浮层点选赛博街机写入持久化`);
+        assert.strictEqual(domCtx.stages[0].id, 'skin-cyber-arcade', `${TAG}：浮层点选后重新注册并排到首位`);
+        assert.ok(domCtx.uiStageCalls.preview.includes('coverflow'), `${TAG}：浮层点选后调用宿主预览展示所选舞台`);
+        assert.strictEqual(hostEl.style.display, 'none', `${TAG}：选中后浮层隐藏展示舞台`);
+        capture(fakeBtnEv());
+        assert.strictEqual(hostEl.style.display, 'block', `${TAG}：再次点击皮肤按钮重新打开画廊`);
+        const keydown = (docListeners.keydown || []).slice(-1)[0];
+        keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+        assert.strictEqual(hostEl.style.display, 'none', `${TAG}：Esc 关闭皮肤选择浮层`);
+        capture(fakeBtnEv());
+        shadowClick({ target: { closest: (sel) => (sel === '[data-close-picker]' ? {} : null) } });
+        assert.strictEqual(hostEl.style.display, 'none', `${TAG}：点击圆形 X 关闭皮肤选择浮层`);
+        globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup();
+        assert.strictEqual(bodyChildren.length, 0, `${TAG}：重载/卸载时清理浮层与捕获监听`);
+        assert.strictEqual((docListeners.click || []).length, 0, `${TAG}：cleanup 移除 document 捕获点击监听`);
+      } finally {
+        if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+        if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+      }
+
       // 权限兜底：旧宿主/未授权时访问 ctx.player.onTrackChange 会抛错，setup 不得因此整体失败
       const denied = makeCtx();
       denied.ctx.player = {
@@ -576,7 +659,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 14, `${TAG}：player.control 被拒时仍正常注册 14 个皮肤舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.0：14 套皮肤升级独立舞台 · 右上角皮肤选择 · 默认 Coda 舞台 · 存储 v8 迁移');
+      ok('镜面画廊 v3.6.1：全屏皮肤舞台选择界面 · 四类侧栏 · 双列预览卡片 · 14 独立舞台 · 默认 Coda');
       continue;
     }
 

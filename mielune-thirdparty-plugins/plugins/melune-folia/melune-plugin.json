@@ -2,11 +2,11 @@
   "protocol": "melune-ext/v1",
   "id": "melune-folia",
   "name": "镜面画廊",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
   "license": "MIT",
-  "description": "v3.6.0 深度重写：14 套预设全部升级为独立横屏皮肤舞台（registerLandscapeStage 注册 skin-* 唯一舞台 id，覆盖沉浸 / 封面矩阵 / 3D 封面 / 黑胶时钟四类引擎），右上角「皮肤」按钮用于打开皮肤舞台选择界面；默认选中 Coda 画廊皮肤舞台，旧版选中皮肤在 folia.prefs.v8 自动迁移；面板「外观」页改为皮肤舞台选择器，不再把皮肤当设置预设。",
-  "tagline": "14 个独立横屏皮肤舞台 · 右上角「皮肤」选择切换 · 默认 Coda 画廊 · 全端适配",
+  "description": "v3.6.1 皮肤舞台选择界面：14 套皮肤全部作为独立横屏舞台，横屏右上角「皮肤」按钮弹出全屏画廊——左侧「热门 / 歌词动效 / 创意 / IP联名」分类，双列实时预览卡片，绿色描边与对勾标记当前舞台；参考 Folia Major、YesPlayMusic、MoeKoeMusic 视觉，面板外观页同步升级为预览卡片网格。",
+  "tagline": "全屏皮肤画廊 · 14 个独立横屏舞台 · 四类侧栏筛选 · 绿色选中对勾 · 全端适配",
   "featured": true,
   "icon": "layout-grid",
   "category": "lyrics",
@@ -17,7 +17,7 @@
     "desktop"
   ],
   "entry": "index.js",
-  "sha256": "cc8259f4b452f472cbd842ec92e7e19a9fce69d9bd4a7bf369ceec87b1346b76",
+  "sha256": "07b4fd55ac17483ee2f8b3902eb563327f109b1625f0a18701b9de621be1fff2",
   "minAppVersion": "2.7.0-beta.3",
   "permissions": [
     "storage",

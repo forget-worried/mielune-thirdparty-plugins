@@ -1,10 +1,15 @@
 /**
- * melune-folia (镜面画廊) — v3.6.0
+ * melune-folia (镜面画廊) — v3.6.1
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个独立横屏皮肤舞台: 每套皮肤都通过 registerLandscapeStage 注册为真正的舞台
  *    （沉浸工作台 / 封面矩阵 / 3D 封面墙 / 黑胶时钟四类引擎），不再只是设置里的预设参数。
+ * v3.6.1: skin button opens full-screen stage gallery overlay (hot / lyric / creative / collab
+ *        sidebar + two-column preview cards with green selected check like QQ Music skin center),
+ *        intercepting host [data-landscape-mode-switch] via DOM capture; panel look tab now uses
+ *        2-column media-grid preview cards; 14 skin stages reference Folia Major / YesPlayMusic /
+ *        MoeKoeMusic layouts and keep unique skin-* stage ids.
  * v3.6.0: dynamic rewrite — presets promoted to 14 registered landscape stages with unique
  *        stage ids, host stage picker labels and options; selected skin persisted as the
  *        active stage (v8 storage), re-registration puts selected skin first for legacy
@@ -17,7 +22,7 @@
  *       5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
  */
 
-const PLUGIN_VERSION = '3.6.0';
+const PLUGIN_VERSION = '3.6.1';
 const STORAGE_KEY = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
 const LEGACY_KEY_V6 = 'folia.prefs.v6';
@@ -427,6 +432,90 @@ const SKIN_ENGINE_BY_ID = {
   'daylight-pocket': 'folia-canvas-mosaic',
 };
 
+const SKIN_CATEGORIES = [
+  { id: 'hot', label: '热门', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 3.2-1.7 5.2-3.4 7C6.8 10.9 6 12.7 6 14.5A6 6 0 0 0 18 14.5c0-2.3-1.2-4.1-2.5-5.6-.6.8-1.2 1.3-1.9 1.6.3-2.7-.3-6.1-1.6-8.5zm0 18a4 4 0 0 1-4-4c0-1.7 1-3.1 2.4-4.2.5 1.3 1.3 2.4 2.2 3.1.8-.9 1.6-1.8 2.1-2.9A4 4 0 0 1 16 16a4 4 0 0 1-4 4z"/></svg>' },
+  { id: 'lyric', label: '歌词动效', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.5 5.5L19 9l-5.5 1.5L12 16l-1.5-5.5L5 9l5.5-1.5L12 2zm7 11l.8 2.7L22 16.5l-2.2.8L19 20l-.8-2.7L16 16.5l2.2-.8L19 13zM5 14l.6 2.1L7.7 17l-2.1.9L5 20l-.6-2.1L2.3 17l2.1-.9L5 14z"/></svg>' },
+  { id: 'creative', label: '创意', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>' },
+  { id: 'collab', label: 'IP联名', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.3-9.2C1.3 8.3 3.4 5 6.7 5c2 0 3.7 1.1 5.3 3 1.6-1.9 3.3-3 5.3-3 3.3 0 5.4 3.3 4 6.8C19.5 16.4 12 21 12 21z"/></svg>' },
+];
+
+const SKIN_GALLERY_META = {
+  'coda-gallery': { category: 'hot', tag: '日白夜黑 · 镜面画廊', accent: '#34d399', bg: ['#17352b', '#07100d'], covers: ['#f2efe6', '#9dd9c5', '#263238', '#d7c7a3'] },
+  'aurora-cinema': { category: 'hot', tag: '暗底极光 · 影院宽幅', accent: '#38bdf8', bg: ['#0c2540', '#050b14'], covers: ['#0ea5e9', '#7c3aed', '#f472b6', '#1e293b'] },
+  'midnight-vinyl': { category: 'collab', tag: '黑胶唱片页 · 床头时钟', accent: '#c4b5fd', bg: ['#17122b', '#05040a'], covers: ['#312e81', '#111827', '#6d28d9', '#1f2937'] },
+  'daylight-paper': { category: 'hot', tag: '日光留白 · 安静柔和', accent: '#b45309', bg: ['#f6f1e7', '#d9d0bf'], covers: ['#e7dcc5', '#b45309', '#faf6ec', '#7c6f5a'] },
+  'neon-pulse': { category: 'hot', tag: '暗底高光 · 霓虹脉冲', accent: '#22d3ee', bg: ['#0b1b2a', '#020409'], covers: ['#06b6d4', '#ec4899', '#8b5cf6', '#0f172a'] },
+  'studio-focus': { category: 'lyric', tag: '专辑聚焦 · 纯净无黑胶', accent: '#f97316', bg: ['#2a170c', '#0a0503'], covers: ['#f59e0b', '#7c2d12', '#fed7aa', '#1c1917'] },
+  'yesplay-amber': { category: 'collab', tag: 'YesPlay 暖色 · 琥珀黑胶', accent: '#fbbf24', bg: ['#2b1d0f', '#0c0704'], covers: ['#d97706', '#78350f', '#fde68a', '#292524'] },
+  'musicfree-tape': { category: 'collab', tag: '极简磁带 · 歌名底栏', accent: '#a3a3a3', bg: ['#1c1c1e', '#08080a'], covers: ['#52525b', '#27272a', '#a1a1aa', '#18181b'] },
+  'folia-noir': { category: 'creative', tag: 'Noir 夜色 · 高对比', accent: '#e5e7eb', bg: ['#09090b', '#000000'], covers: ['#f4f4f5', '#27272a', '#a1a1aa', '#18181b'] },
+  'imax-silver': { category: 'hot', tag: '宽银幕 · 柔对比居中', accent: '#60a5fa', bg: ['#1e293b', '#060a12'], covers: ['#94a3b8', '#1d4ed8', '#e2e8f0', '#334155'] },
+  'ktv-stage': { category: 'lyric', tag: '投屏大字 · 歌词动效', accent: '#f43f5e', bg: ['#2a0a13', '#0a0204'], covers: ['#fb7185', '#be123c', '#fecdd3', '#1c1917'] },
+  'jazz-bar': { category: 'lyric', tag: '暖光卡片 · 爵士吧台', accent: '#f59e0b', bg: ['#2a1a10', '#0b0604'], covers: ['#b45309', '#451a03', '#fcd34d', '#1c1917'] },
+  'cyber-arcade': { category: 'creative', tag: '霓虹街机 · 极致紧凑', accent: '#a855f7', bg: ['#160b2d', '#030206'], covers: ['#a855f7', '#22d3ee', '#f472b6', '#111827'] },
+  'daylight-pocket': { category: 'creative', tag: '日光小卡 · 轻盈省电', accent: '#047857', bg: ['#e9f7f1', '#c8e6d9'], covers: ['#a7f3d0', '#047857', '#ffffff', '#6b7280'] },
+};
+
+function skinMeta(skin) {
+  const id = typeof skin === 'string' ? skin : skin && skin.id;
+  return SKIN_GALLERY_META[id] || SKIN_GALLERY_META['coda-gallery'];
+}
+
+function skinCategoryLabel(catId) {
+  const found = SKIN_CATEGORIES.find((c) => c.id === catId);
+  return found ? found.label : '热门';
+}
+
+function skinsInCategory(catId) {
+  return SKIN_STAGES.filter((s) => skinMeta(s).category === catId);
+}
+
+function previewSvgDataUrl(skin) {
+  const meta = skinMeta(skin);
+  const engine = skinEngine(skin);
+  const c = meta.covers;
+  const bg1 = meta.bg[0];
+  const bg2 = meta.bg[1];
+  const accent = meta.accent;
+  let art = '';
+  if (engine === 'coverflow-3d') {
+    art = `<g transform="translate(240 130) rotate(-10 120 110)"><rect width="150" height="190" rx="16" fill="${c[2]}"/></g>`
+      + `<g transform="translate(280 120) rotate(-4 120 110)"><rect width="165" height="200" rx="16" fill="${c[1]}"/></g>`
+      + `<g transform="translate(220 110)"><rect width="190" height="220" rx="20" fill="${c[0]}" stroke="${accent}" stroke-width="4"/></g>`
+      + `<rect x="140" y="360" width="240" height="12" rx="6" fill="${accent}" opacity="0.85"/>`;
+  } else if (engine === 'folia-vinyl-clock') {
+    art = `<circle cx="360" cy="235" r="95" fill="#0b0b0f" stroke="${accent}" stroke-width="5" opacity="0.95"/>`
+      + `<circle cx="360" cy="235" r="36" fill="${c[0]}"/>`
+      + `<circle cx="360" cy="235" r="8" fill="${accent}"/>`
+      + `<text x="240" y="200" font-family="Arial, sans-serif" font-size="88" font-weight="800" fill="#ffffff" opacity="0.92">22:08</text>`
+      + `<rect x="250" y="332" width="160" height="10" rx="5" fill="${accent}" opacity="0.8"/>`;
+  } else if (engine === 'folia-canvas-mosaic') {
+    const fills = [c[0], c[1], c[2], c[3], c[1], c[2]];
+    for (let i = 0; i < 6; i += 1) {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      art += `<rect x="${132 + col * 126}" y="${150 + row * 126}" width="112" height="112" rx="14" fill="${fills[i]}" opacity="${i === 0 ? '1' : '0.92'}"/>`;
+    }
+    art += `<rect x="132" y="398" width="360" height="10" rx="5" fill="${accent}" opacity="0.8"/>`;
+  } else {
+    art = `<rect x="136" y="160" width="190" height="190" rx="20" fill="${c[0]}" stroke="${accent}" stroke-width="4"/>`
+      + `<circle cx="231" cy="255" r="58" fill="${c[1]}" opacity="0.9"/>`
+      + `<rect x="360" y="182" width="170" height="22" rx="11" fill="#ffffff" opacity="0.9"/>`
+      + `<rect x="360" y="228" width="220" height="14" rx="7" fill="${accent}" opacity="0.9"/>`
+      + `<rect x="360" y="262" width="150" height="14" rx="7" fill="#ffffff" opacity="0.45"/>`
+      + `<rect x="360" y="296" width="190" height="14" rx="7" fill="#ffffff" opacity="0.28"/>`
+      + `<circle cx="410" cy="372" r="18" fill="${accent}" opacity="0.9"/>`
+      + `<rect x="446" y="362" width="110" height="12" rx="6" fill="#ffffff" opacity="0.55"/>`;
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">`
+    + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient></defs>`
+    + `<rect width="640" height="480" fill="url(#g)"/>`
+    + `<circle cx="590" cy="40" r="170" fill="${accent}" opacity="0.12"/>`
+    + `<circle cx="40" cy="450" r="160" fill="${accent}" opacity="0.08"/>`
+    + art + `</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
 const ENGINE_LABELS = {
   'landscape-studio': '沉浸工作台',
   'folia-canvas-mosaic': '封面矩阵',
@@ -764,6 +853,328 @@ module.exports = defineMelunePlugin({
       return 'saved';
     }
 
+    // ===================== 皮肤舞台选择界面（像音乐 App 的皮肤中心） =====================
+    // The host 2.9.0 top-right "皮肤" button only cycles 4 engine slots (toggleMode).
+    // Plugins share the WebView global scope, so we capture [data-landscape-mode-switch]
+    // clicks in capture phase and open a full-screen two-column stage gallery with sidebar
+    // categories (热门 / 歌词动效 / 创意 / IP联名), live CSS previews, green selected border
+    // and a check badge. Selecting a card re-registers skin stages (selected first) and
+    // calls the host preview API so the chosen skin stage is shown immediately.
+    let pickerCategory = 'hot';
+    let pickerOpen = false;
+    let pickerHost = null;
+    let pickerShadow = null;
+    let pickerDocClick = null;
+    let pickerKeyDown = null;
+    const PICKER_GLOBAL_KEY = '__meluneFoliaSkinPicker_v1__';
+
+    function skinPreviewHtml(skin) {
+      const meta = skinMeta(skin);
+      const engine = skinEngine(skin);
+      const c = meta.covers;
+      const vars = `--accent:${meta.accent};--bg1:${meta.bg[0]};--bg2:${meta.bg[1]};--c0:${c[0]};--c1:${c[1]};--c2:${c[2]};--c3:${c[3]}`;
+      if (engine === 'coverflow-3d') {
+        return `<div class="pv pv-cover" style="${vars}"><i class="cf cf4"></i><i class="cf cf3"></i><i class="cf cf2"></i><i class="cf cf1"></i><span class="pv-line"></span></div>`;
+      }
+      if (engine === 'folia-vinyl-clock') {
+        return `<div class="pv pv-clock" style="${vars}"><div class="ck-time">22:08</div><div class="ck-vinyl"></div><div class="ck-song"></div></div>`;
+      }
+      if (engine === 'folia-canvas-mosaic') {
+        return `<div class="pv pv-mosaic" style="${vars}"><div class="mz-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="pv-line"></span></div>`;
+      }
+      return `<div class="pv pv-studio" style="${vars}"><div class="st-cover"></div><div class="st-lyrics"><b></b><b class="on"></b><b></b><b></b></div><div class="st-controls"><i></i><i class="play"></i><i></i></div></div>`;
+    }
+
+    function pickerCss() {
+      return `
+        :host { all: initial; }
+        * { box-sizing: border-box; }
+        .wrap { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
+          background: rgba(5,5,7,.9); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); padding: 22px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #fff; }
+        .panel { width: min(1180px, 96vw); height: min(720px, 92vh); background: #0f0f12; border: 1px solid rgba(255,255,255,.08);
+          border-radius: 28px; display: flex; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.62); }
+        .rail { width: 118px; flex: 0 0 118px; padding: 28px 10px; display: flex; flex-direction: column; gap: 12px;
+          align-items: center; background: rgba(255,255,255,.025); }
+        .cat { width: 92px; padding: 13px 4px; border-radius: 16px; background: transparent; border: 0; color: rgba(255,255,255,.58);
+          display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+          font-family: inherit; transition: color .16s ease, background .16s ease, transform .16s ease; }
+        .cat:hover { color: #fff; transform: translateY(-1px); }
+        .cat svg { width: 24px; height: 24px; fill: currentColor; display: block; }
+        .cat.active { color: #2ee673; background: rgba(46,230,115,.09); }
+        .main { flex: 1; min-width: 0; padding: 28px 30px 22px; display: flex; flex-direction: column; }
+        .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex: 0 0 auto; }
+        .title { font-size: 24px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; }
+        .hint { margin-top: 5px; font-size: 12.5px; color: rgba(255,255,255,.42); }
+        .close { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); color: #fff;
+          font-size: 26px; line-height: 40px; font-weight: 300; cursor: pointer; flex: 0 0 auto; font-family: inherit; transition: background .16s ease; }
+        .close:hover { background: rgba(255,255,255,.18); }
+        .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 18px 20px; align-content: start; padding: 2px 6px 8px 2px; overscroll-behavior: contain; }
+        .grid::-webkit-scrollbar { width: 6px; }
+        .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 99px; }
+        .card { position: relative; border: 0; background: transparent; color: inherit; padding: 0; text-align: left;
+          cursor: pointer; font-family: inherit; min-width: 0; }
+        .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden;
+          border: 2px solid rgba(255,255,255,.09); background: #17171b; box-shadow: 0 10px 28px rgba(0,0,0,.25);
+          transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+        .card:hover .thumb { transform: translateY(-2px); border-color: rgba(255,255,255,.22); }
+        .card.selected .thumb { border-color: #2ee673; box-shadow: 0 0 0 2px rgba(46,230,115,.22), 0 14px 40px rgba(46,230,115,.17); }
+        .check { position: absolute; right: 12px; bottom: 12px; z-index: 20; width: 34px; height: 34px; border-radius: 50%;
+          background: #18b85a; box-shadow: 0 5px 16px rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; }
+        .card.selected .check { display: flex; }
+        .check svg { width: 19px; height: 19px; stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+        .label { margin-top: 10px; padding: 0 2px; font-size: 16.5px; line-height: 1.25; font-weight: 750;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .sub { margin-top: 3px; padding: 0 2px; font-size: 12px; color: rgba(255,255,255,.42);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pv { position: absolute; inset: 0; background: linear-gradient(135deg, var(--bg1), var(--bg2)); overflow: hidden; }
+        .pv::after { content: ''; position: absolute; width: 58%; padding-top: 58%; right: -12%; top: -20%; border-radius: 50%;
+          background: var(--accent); opacity: .13; pointer-events: none; }
+        .pv-line { position: absolute; left: 40%; bottom: 9%; width: 20%; height: 3.2%; min-height: 4px; border-radius: 99px;
+          background: rgba(255,255,255,.82); }
+        .cf { position: absolute; display: block; border-radius: 12%; background: linear-gradient(145deg, var(--c1), #111);
+          border: 1px solid rgba(255,255,255,.18); box-shadow: 0 10px 22px rgba(0,0,0,.35); }
+        .cf1 { left: 28%; top: 18%; width: 28%; height: 54%; background: linear-gradient(145deg, var(--c0), #17171a);
+          border: 2px solid var(--accent); z-index: 4; }
+        .cf2 { left: 53%; top: 23%; width: 18%; height: 46%; transform: rotate(5deg); z-index: 3; background: linear-gradient(145deg, var(--c1), #111); }
+        .cf3 { left: 69%; top: 27%; width: 14%; height: 39%; transform: rotate(8deg); z-index: 2; background: linear-gradient(145deg, var(--c2), #111); }
+        .cf4 { left: 81%; top: 31%; width: 11%; height: 32%; transform: rotate(10deg); z-index: 1; opacity: .85; background: linear-gradient(145deg, var(--c3), #111); }
+        .st-cover { position: absolute; left: 10%; top: 18%; width: 25%; height: 62%; border-radius: 12%;
+          background: linear-gradient(145deg, var(--c0), var(--c1)); border: 2px solid rgba(255,255,255,.22);
+          box-shadow: 0 9px 22px rgba(0,0,0,.35); }
+        .st-lyrics { position: absolute; left: 43%; right: 8%; top: 22%; height: 58%; display: flex; flex-direction: column;
+          justify-content: center; gap: 8%; }
+        .st-lyrics b { display: block; height: 10%; border-radius: 99px; background: rgba(255,255,255,.3); width: 76%; }
+        .st-lyrics b.on { background: var(--accent); width: 94%; height: 13%; box-shadow: 0 0 18px var(--accent); }
+        .st-controls { position: absolute; left: 45%; bottom: 8%; display: flex; align-items: center; gap: 14px; }
+        .st-controls i { display: block; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.28); }
+        .st-controls i.play { width: 28px; height: 28px; background: var(--accent); box-shadow: 0 0 18px var(--accent); }
+        .mz-grid { position: absolute; left: 9%; right: 9%; top: 12%; bottom: 23%; display: grid;
+          grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 4%; }
+        .mz-grid i { display: block; border-radius: 14%; background: linear-gradient(145deg, var(--c0), #111); }
+        .mz-grid i:nth-child(2) { background: linear-gradient(145deg, var(--c1), #111); }
+        .mz-grid i:nth-child(3) { background: linear-gradient(145deg, var(--c2), #111); }
+        .mz-grid i:nth-child(4) { background: linear-gradient(145deg, var(--c3), #111); }
+        .mz-grid i:nth-child(5) { background: linear-gradient(145deg, var(--c1), #111); }
+        .mz-grid i:nth-child(6) { background: linear-gradient(145deg, var(--c2), #111); }
+        .ck-time { position: absolute; left: 0; right: 0; top: 20%; text-align: center; font-size: 42px; line-height: 1;
+          font-weight: 800; letter-spacing: .04em; color: #fff; opacity: .92; text-shadow: 0 2px 18px rgba(0,0,0,.4); }
+        .ck-vinyl { position: absolute; left: 11%; bottom: 10%; width: 20%; padding-top: 20%; border-radius: 50%;
+          background: radial-gradient(circle at 50% 50%, var(--c0) 0 21%, #0a0a0d 22% 100%);
+          border: 2px solid rgba(255,255,255,.2); box-shadow: 0 8px 20px rgba(0,0,0,.4); }
+        .ck-song { position: absolute; left: 38%; bottom: 14%; width: 42%; height: 5%; min-height: 5px; border-radius: 99px;
+          background: rgba(255,255,255,.52); }
+        @media (max-width: 760px) {
+          .wrap { padding: 0; }
+          .panel { width: 100vw; height: 100vh; max-width: none; max-height: none; border-radius: 0; flex-direction: column; }
+          .rail { width: 100%; flex: 0 0 auto; flex-direction: row; padding: 10px 12px; gap: 6px; overflow-x: auto;
+            border-bottom: 1px solid rgba(255,255,255,.07); }
+          .cat { width: auto; flex: 0 0 auto; flex-direction: row; padding: 9px 13px; gap: 6px; font-size: 12px; }
+          .cat svg { width: 17px; height: 17px; }
+          .main { padding: 16px 16px 12px; }
+          .title { font-size: 21px; }
+          .close { width: 38px; height: 38px; font-size: 22px; line-height: 34px; }
+          .grid { grid-template-columns: 1fr; gap: 15px; }
+          .label { font-size: 15px; }
+        }
+      `;
+    }
+
+    function closePicker() {
+      pickerOpen = false;
+      if (pickerHost && pickerHost.style) pickerHost.style.display = 'none';
+    }
+
+    function renderPicker() {
+      if (!pickerShadow) return;
+      const curSkinId = resolveSkinState(prefs).id;
+      const list = skinsInCategory(pickerCategory);
+      const cards = list.map((skin) => {
+        const meta = skinMeta(skin);
+        const selected = skin.id === curSkinId;
+        return `<button type="button" class="card${selected ? ' selected' : ''}" data-skin-id="${skin.id}">
+          <div class="thumb">${skinPreviewHtml(skin)}<span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
+          <div class="label">${skin.label}</div>
+          <div class="sub">${engineLabel(skinEngine(skin))} · ${meta.tag}</div>
+        </button>`;
+      }).join('');
+      const cats = SKIN_CATEGORIES.map((cat) =>
+        `<button type="button" class="cat${cat.id === pickerCategory ? ' active' : ''}" data-cat="${cat.id}">${cat.icon}<span>${cat.label}</span></button>`
+      ).join('');
+      pickerShadow.innerHTML = `<style>${pickerCss()}</style>
+        <div class="wrap" data-picker-backdrop="1">
+          <div class="panel" role="dialog" aria-modal="true" aria-label="镜面画廊皮肤舞台">
+            <div class="rail">${cats}</div>
+            <div class="main">
+              <div class="head">
+                <div>
+                  <div class="title">${skinCategoryLabel(pickerCategory)}</div>
+                  <div class="hint">镜面画廊 · ${SKIN_STAGES.length} 个独立皮肤舞台 · 当前 ${getSkin(curSkinId).label}</div>
+                </div>
+                <button type="button" class="close" data-close-picker="1" aria-label="关闭">×</button>
+              </div>
+              <div class="grid">${cards}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    async function pickSkinFromOverlay(skin) {
+      closePicker();
+      const engine = skinEngine(skin);
+      if (!skinCategoryEnabled(prefs, engine)) {
+        const keyByEngine = {
+          'landscape-studio': 'enableStudio',
+          'folia-canvas-mosaic': 'enableMosaic',
+          'coverflow-3d': 'enableCoverFlow',
+          'folia-vinyl-clock': 'enableClock',
+        };
+        await savePrefs({ [keyByEngine[engine]]: true });
+      }
+      let result = await activateSkinStage(skin, true);
+      if (result === 'saved' && hasLandscapeStage && engine !== 'folia-vinyl-clock') {
+        if (previewLegacyStage(engine)) result = 'preview';
+      }
+      if (ctx.ui && typeof ctx.ui.toast === 'function') {
+        if (result === 'preview') ctx.ui.toast(`已切换到皮肤舞台：${skin.label}`);
+        else if (result === 'pending-clock') ctx.ui.toast(`已选择：${skin.label}，开始播放后进入黑胶时钟`);
+        else ctx.ui.toast(`已选择皮肤舞台：${skin.label}`);
+      }
+    }
+
+    function onPickerShadowClick(ev) {
+      const target = ev && ev.target;
+      if (!target) return;
+      function closest(sel) {
+        try {
+          return target.closest ? target.closest(sel) : null;
+        } catch {
+          return null;
+        }
+      }
+      if (closest('[data-close-picker]')) {
+        closePicker();
+        return;
+      }
+      const wrap = closest('.wrap');
+      if (wrap && wrap === target) {
+        closePicker();
+        return;
+      }
+      const catEl = closest('[data-cat]');
+      if (catEl) {
+        const id = String(catEl.getAttribute('data-cat') || 'hot');
+        if (SKIN_CATEGORIES.some((c) => c.id === id)) {
+          pickerCategory = id;
+          renderPicker();
+        }
+        return;
+      }
+      const skinEl = closest('[data-skin-id]');
+      if (skinEl) {
+        const skin = getSkin(String(skinEl.getAttribute('data-skin-id') || 'coda-gallery'));
+        pickSkinFromOverlay(skin);
+      }
+    }
+
+    function ensurePickerHost() {
+      if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function') return false;
+      if (pickerHost) return true;
+      const host = document.createElement('div');
+      host.id = 'melune-folia-skin-picker-host';
+      host.style.position = 'fixed';
+      host.style.inset = '0';
+      host.style.zIndex = '2147483000';
+      host.style.display = 'none';
+      const shadow = typeof host.attachShadow === 'function' ? host.attachShadow({ mode: 'open' }) : host;
+      shadow.addEventListener('click', onPickerShadowClick);
+      const parent = document.body || document.documentElement;
+      if (!parent || typeof parent.appendChild !== 'function') return false;
+      parent.appendChild(host);
+      pickerHost = host;
+      pickerShadow = shadow;
+      return true;
+    }
+
+    function openPicker() {
+      if (!hasLandscapeStage) {
+        if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast(`当前${platformLabel}未开放横屏舞台`);
+        return;
+      }
+      if (!ensurePickerHost()) {
+        if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast('当前环境不支持皮肤舞台浮层，请在面板外观页切换皮肤舞台');
+        return;
+      }
+      const curMeta = skinMeta(getSkin(resolveSkinState(prefs).id));
+      pickerCategory = curMeta.category || 'hot';
+      pickerHost.style.display = 'block';
+      pickerOpen = true;
+      renderPicker();
+    }
+
+    function cleanupPickerHooks() {
+      try {
+        if (pickerDocClick && typeof document !== 'undefined' && document.removeEventListener) {
+          document.removeEventListener('click', pickerDocClick, true);
+        }
+      } catch {}
+      try {
+        if (pickerKeyDown && typeof document !== 'undefined' && document.removeEventListener) {
+          document.removeEventListener('keydown', pickerKeyDown, true);
+        }
+      } catch {}
+      try {
+        if (pickerHost && pickerHost.parentNode && typeof pickerHost.parentNode.removeChild === 'function') {
+          pickerHost.parentNode.removeChild(pickerHost);
+        }
+      } catch {}
+      pickerHost = null;
+      pickerShadow = null;
+      pickerOpen = false;
+      pickerDocClick = null;
+      pickerKeyDown = null;
+    }
+
+    if (typeof document !== 'undefined' && document && typeof document.addEventListener === 'function') {
+      try {
+        if (typeof window !== 'undefined' && window && window[PICKER_GLOBAL_KEY] && typeof window[PICKER_GLOBAL_KEY].cleanup === 'function') {
+          window[PICKER_GLOBAL_KEY].cleanup();
+        }
+      } catch {}
+      pickerDocClick = (ev) => {
+        if (!ev || !ev.target) return;
+        let trigger = null;
+        try {
+          trigger = ev.target.closest ? ev.target.closest('[data-landscape-mode-switch]') : null;
+        } catch {}
+        if (!trigger) return;
+        if (!hasLandscapeStage) return;
+        try {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+        } catch {}
+        openPicker();
+      };
+      pickerKeyDown = (ev) => {
+        if (ev && ev.key === 'Escape' && pickerOpen) {
+          try {
+            if (typeof ev.preventDefault === 'function') ev.preventDefault();
+            if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+          } catch {}
+          closePicker();
+        }
+      };
+      try {
+        document.addEventListener('click', pickerDocClick, true);
+        document.addEventListener('keydown', pickerKeyDown, true);
+        if (typeof window !== 'undefined' && window) {
+          window[PICKER_GLOBAL_KEY] = { cleanup: cleanupPickerHooks, open: openPicker, close: closePicker };
+        }
+      } catch {}
+    }
+
     registerCapabilities();
     syncHostDefaultStage();
     try {
@@ -806,10 +1217,17 @@ module.exports = defineMelunePlugin({
           type: 'button-row',
           buttons: [
             {
+              id: 'open-skin-picker',
+              label: '皮肤舞台',
+              action: 'openSkinPicker',
+              variant: 'primary',
+              disabled: !hasLandscapeStage,
+            },
+            {
               id: 'quick-current-skin',
               label: '进入当前皮肤',
               action: 'previewSelectedSkin',
-              variant: 'primary',
+              variant: 'secondary',
               disabled: !skinCategoryEnabled(prefs, curEngine) || !hasLandscapeStage,
             },
             {
@@ -832,14 +1250,25 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: `横屏皮肤舞台：${SKIN_STAGES.length} 个独立舞台`,
-          text: '进入横屏后点右上角「皮肤」按钮即可打开皮肤舞台选择界面；14 套皮肤已作为独立舞台注册（沉浸 / 矩阵 / 3D / 时钟四类引擎），点选任意皮肤会直接切换到对应舞台并永久记住。',
+          text: '进入横屏后点右上角「皮肤」按钮即可打开全屏皮肤舞台选择界面：左侧「热门 / 歌词动效 / 创意 / IP联名」分类，右侧双列带实时样式预览卡片，绿色描边与对勾标示当前舞台；14 套皮肤已全部注册为独立舞台（沉浸 / 矩阵 / 3D / 时钟四类引擎），点选任意皮肤会直接切换对应舞台并永久记住。',
         },
         {
-          type: 'filter-chips',
-          title: '皮肤舞台（点击直接切换舞台并永久记住）',
-          items: SKIN_STAGES.map((p) =>
-            chip(`skin-${p.id}`, p.label, curSkinId === p.id, 'selectSkinStage', { id: p.id }),
-          ),
+          type: 'media-grid',
+          title: '皮肤舞台 · 14 个独立舞台（点选即切换并永久记住）',
+          columns: 2,
+          items: SKIN_STAGES.map((p) => {
+            const meta = skinMeta(p);
+            return {
+              id: `skin-${p.id}`,
+              title: p.label,
+              subtitle: `${engineLabel(skinEngine(p))} · ${meta.tag}`,
+              badge: curSkinId === p.id ? '使用中' : skinCategoryLabel(meta.category),
+              coverUrl: previewSvgDataUrl(p),
+              placeholderColor: `linear-gradient(135deg, ${meta.bg[0]}, ${meta.bg[1]})`,
+              action: 'selectSkinStage',
+              payload: { id: p.id },
+            };
+          }),
         },
         ...(hasLandscapeStage
           ? []
@@ -1198,7 +1627,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重写',
-          text: '14 套预设全部升级为独立横屏皮肤舞台（registerLandscapeStage），不再只是设置里的预设；右上角「皮肤」按钮用于打开舞台选择；默认选中 Coda 画廊舞台，存储升级 folia.prefs.v8 自动迁移旧参数。',
+          text: '14 套皮肤全部注册为独立横屏皮肤舞台（registerLandscapeStage），参考 Folia Major / YesPlayMusic / MoeKoeMusic 设计；右上角「皮肤」按钮打开全屏舞台选择界面（热门 / 歌词动效 / 创意 / IP联名分类 + 双列预览卡片 + 绿色选中对勾）；默认选中 Coda 画廊舞台，存储升级 folia.prefs.v8 自动迁移旧参数。',
         },
         {
           type: 'kv-grid',
@@ -1261,6 +1690,10 @@ module.exports = defineMelunePlugin({
         if (action === 'switchPanelTab') {
           const v = String((payload && payload.value) || 'look');
           await savePrefs({ activePanelTab: PANEL_TABS.some((t) => t.id === v) ? v : 'look' });
+          return;
+        }
+        if (action === 'openSkinPicker') {
+          openPicker();
           return;
         }
         if (action === 'selectSkinStage' || action === 'applyPreset') {
