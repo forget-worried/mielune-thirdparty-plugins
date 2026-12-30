@@ -1,11 +1,13 @@
 /**
- * melune-folia (镜面画廊) — v3.6.8
+ * melune-folia (镜面画廊) — v3.6.9
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.6.9: 默认分类补齐宿主原生矩阵引擎 / 3D 引擎 / 时钟屏保；14 套舞台动效整段删除重写，
+ *         取消与音乐脱节的慢速 CSS 动画，改为逐帧真实频谱 + 鼓点直接驱动图形；共享频谱地屏。
  * v3.6.8: 全新音乐律动视觉引擎 + 舞台卡面预览 + 默认舞台 —— 删除旧版静态渐变动画，
  *        改为独立 FX 动效层：动态径向频谱画布（64 条频谱柱 + 波形环 + 鼓点冲击波 + 粒子）、
  *        逐频段均衡器（--fs-b0..15）与 14 套舞台专属动态图形（棱镜碎片 / 晨曦日轮 / 胶片齿孔 /
@@ -45,7 +47,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.8';
+const PLUGIN_VERSION = '3.6.9';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -281,6 +283,47 @@ const SKIN_STAGES = [
   },
 ];
 
+// 默认分类中的宿主原生效果（不加载任何皮肤主题 / FX 动效），与图片中的矩阵引擎 / 3D 引擎 / 时钟屏保一致。
+const NATIVE_STAGES = [
+  {
+    id: 'native-mosaic', label: '矩阵引擎', title: '矩阵引擎', nativeMode: 'mosaic',
+    source: '宿主原生动态封面墙', desc: '宿主自带的矩阵封面墙，不加载任何皮肤主题与动效。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'native-coverflow', label: '3D 引擎', title: '3D 引擎', nativeMode: 'coverflow',
+    source: '宿主原生 3D 封面墙', desc: '宿主自带的 3D 封面墙，不加载任何皮肤主题与动效。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'native-clock', label: '时钟屏保', title: '时钟屏保', nativeMode: 'clock',
+    source: '宿主原生黑胶时钟屏保', desc: '宿主自带的黑胶时钟屏保，不加载任何皮肤主题与动效。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+];
+const ALL_STAGES = [...SKIN_STAGES, ...NATIVE_STAGES];
+function isPlainStage(skin) {
+  return Boolean(skin && (skin.id === 'default' || skin.nativeMode));
+}
+function getSkinById(id) {
+  return ALL_STAGES.find((p) => p.id === id) || SKIN_STAGES[0];
+}
+
 // 每套皮肤是一个真正的横屏舞台：全部使用新的 skin-* 专属舞台 id，按主视觉映射四类宿主引擎。
 const SKIN_ENGINE_BY_ID = {
   'prism-stage': 'landscape-studio',
@@ -298,6 +341,9 @@ const SKIN_ENGINE_BY_ID = {
   'cassette-rewind': 'folia-canvas-mosaic',
   'aurora-screening': 'landscape-studio',
   'default': 'landscape-studio',
+  'native-mosaic': 'folia-canvas-mosaic',
+  'native-coverflow': 'coverflow-3d',
+  'native-clock': 'folia-vinyl-clock',
 };
 
 // 左侧导航使用更贴切的短词（经典 / 律动 / 趣玩 / 怀旧），右侧内容标题使用另一组名称，避免两边文字重复。
@@ -342,7 +388,10 @@ const SKIN_GALLERY_META = {
   'amber-hifi': { category: 'collab', art: 'hifi', tag: '琥珀暖光 · 复古功放', accent: '#fbbf24', bg: ['#2e1c0b', '#0b0603'], covers: ['#fde68a', '#d97706', '#78350f', '#292524'] },
   'cassette-rewind': { category: 'collab', art: 'tape', tag: '磁带倒带 · 复古卡带', accent: '#a3a3a3', bg: ['#1c1c1e', '#070708'], covers: ['#a1a1aa', '#52525b', '#27272a', '#f4f4f5'] },
   'aurora-screening': { category: 'collab', art: 'cinema', tag: '极光幕布 · 私人放映', accent: '#60a5fa', bg: ['#0b1b36', '#04060d'], covers: ['#60a5fa', '#a78bfa', '#f472b6', '#1e293b'] },
-  'default': { category: 'default', art: 'default', tag: '原始界面 · 纯净无特效', accent: '#94a3b8', bg: ['#1c1f26', '#07080b'], covers: ['#e5e7eb', '#64748b', '#334155', '#94a3b8'] },
+  'default': { category: 'default', art: 'default', tag: '宿主原生 · 沉浸台', accent: '#94a3b8', bg: ['#1c1f26', '#07080b'], covers: ['#e5e7eb', '#64748b', '#334155', '#94a3b8'] },
+  'native-mosaic': { category: 'default', art: 'default', tag: '宿主原生 · 矩阵引擎', accent: '#22d3ee', bg: ['#0e1720', '#05080c'], covers: ['#67e8f9', '#0e7490', '#e2e8f0', '#1e293b'] },
+  'native-coverflow': { category: 'default', art: 'default', tag: '宿主原生 · 3D 引擎', accent: '#a78bfa', bg: ['#15112a', '#07060f'], covers: ['#c4b5fd', '#6d28d9', '#f4f4f5', '#1e1b4b'] },
+  'native-clock': { category: 'default', art: 'default', tag: '宿主原生 · 时钟屏保', accent: '#f59e0b', bg: ['#18181b', '#070708'], covers: ['#fde68a', '#b45309', '#f4f4f5', '#27272a'] },
 };
 
 function skinMeta(skin) {
@@ -537,289 +586,175 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.6.8：独立 FX 动效层 + 径向频谱画布 + 逐频段均衡器 + 14 套专属动态图形 ===== */
-@keyframes fx-spin { to { rotate: 360deg; } }
-@keyframes fx-spin-rev { to { rotate: -360deg; } }
-@keyframes fx-orb-a {
-  0%, 100% { transform: translate3d(-2%, -1.5%, 0) scale(calc(.86 + var(--fs-bass, 0) * .28)); opacity: calc(.20 + var(--fs-energy, 0) * .30); }
-  50% { transform: translate3d(2.5%, 2%, 0) scale(calc(1.02 + var(--fs-bass, 0) * .34 + var(--fs-pulse, 0) * .14)); opacity: calc(.34 + var(--fs-energy, 0) * .38 + var(--fs-pulse, 0) * .16); }
-}
-@keyframes fx-orb-b {
-  0%, 100% { transform: translate3d(2%, -2%, 0) scale(calc(.92 + var(--fs-bass, 0) * .22)); opacity: calc(.16 + var(--fs-energy, 0) * .26); }
-  50% { transform: translate3d(-3%, 2.5%, 0) scale(calc(1.06 + var(--fs-energy, 0) * .24 + var(--fs-pulse, 0) * .14)); opacity: calc(.28 + var(--fs-energy, 0) * .34 + var(--fs-pulse, 0) * .14); }
-}
-@keyframes fx-beam-move {
-  0% { transform: translate3d(-12%, -8%, 0) rotate(8deg) scale(calc(.90 + var(--fs-energy, 0) * .18)); opacity: calc(.04 + var(--fs-energy, 0) * .14); }
-  100% { transform: translate3d(16%, 9%, 0) rotate(8deg) scale(calc(1.04 + var(--fs-energy, 0) * .24)); opacity: calc(.12 + var(--fs-energy, 0) * .32 + var(--fs-pulse, 0) * .12); }
-}
-@keyframes fx-spark {
-  0%, 100% { transform: translate3d(0, 6px, 0) scale(calc(.5 + var(--fs-high, 0) * .8)); opacity: calc(.10 + var(--fs-high, 0) * .34); }
-  50% { transform: translate3d(4px, -12px, 0) scale(calc(.9 + var(--fs-pulse, 0) * 1.1)); opacity: calc(.28 + var(--fs-energy, 0) * .42); }
-}
-@keyframes fx-shard {
-  0% { transform: translate3d(-8%, 7%, 0) rotate(-10deg) scale(calc(.80 + var(--fs-bass, 0) * .24)); opacity: calc(.10 + var(--fs-mid, 0) * .18); }
-  100% { transform: translate3d(14%, -12%, 0) rotate(18deg) scale(calc(.95 + var(--fs-pulse, 0) * .30)); opacity: calc(.24 + var(--fs-mid, 0) * .34 + var(--fs-pulse, 0) * .14); }
-}
-@keyframes fx-sun {
-  0% { transform: translate3d(0, 4%, 0) scale(calc(.92 + var(--fs-bass, 0) * .14)); }
-  100% { transform: translate3d(-3%, -4%, 0) scale(calc(1.03 + var(--fs-energy, 0) * .16 + var(--fs-pulse, 0) * .10)); }
-}
-@keyframes fx-hill {
-  0% { transform: translate3d(-3%, 1%, 0) scaleX(calc(.96 + var(--fs-bass, 0) * .08)); }
-  100% { transform: translate3d(3%, -1%, 0) scaleX(calc(1.04 + var(--fs-energy, 0) * .06)); }
-}
-@keyframes fx-film { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-4.5%, 0, 0); } }
-@keyframes fx-flicker {
-  0%, 100% { opacity: calc(.28 + var(--fs-energy, 0) * .45); }
-  50% { opacity: calc(.42 + var(--fs-energy, 0) * .45 + var(--fs-pulse, 0) * .10); }
-}
-@keyframes fx-float-card {
-  from { transform: translate3d(0, 3%, 0) scale(calc(.92 + var(--fs-bass, 0) * .14)); }
-  to { transform: translate3d(0, -5%, 0) scale(calc(1.02 + var(--fs-pulse, 0) * .12)); }
-}
-@keyframes fx-type-slide {
-  from { transform: translate3d(-2%, 1%, 0) scale(calc(.98 + var(--fs-bass, 0) * .04)); }
-  to { transform: translate3d(3%, -1%, 0) scale(calc(1.02 + var(--fs-energy, 0) * .05)); }
-}
-@keyframes fx-rule {
-  from { transform: translate3d(-3%, 0, 0) scaleX(calc(.82 + var(--fs-bass, 0) * .10)); opacity: calc(.35 + var(--fs-mid, 0) * .22); }
-  to { transform: translate3d(3%, 0, 0) scaleX(calc(.96 + var(--fs-energy, 0) * .08 + var(--fs-pulse, 0) * .06)); opacity: calc(.55 + var(--fs-energy, 0) * .3); }
-}
-@keyframes fx-col {
-  from { transform: translate3d(0, 2%, 0) scaleY(calc(.90 + var(--fs-bass, 0) * .10)); }
-  to { transform: translate3d(0, -3%, 0) scaleY(calc(1.02 + var(--fs-pulse, 0) * .08)); }
-}
-@keyframes fx-spot {
-  0% { transform: rotate(-16deg) scale(calc(.92 + var(--fs-bass, 0) * .16)); }
-  100% { transform: rotate(20deg) scale(calc(1.06 + var(--fs-energy, 0) * .20 + var(--fs-pulse, 0) * .12)); }
-}
-@keyframes fx-lyric {
-  from { transform: translate3d(3%, 0, 0) scaleX(calc(.82 + var(--fs-mid, 0) * .22)); }
-  to { transform: translate3d(-3%, 0, 0) scaleX(calc(.96 + var(--fs-energy, 0) * .20 + var(--fs-pulse, 0) * .14)); }
-}
-@keyframes fx-focus {
-  0%, 100% { transform: scale(calc(.86 + var(--fs-bass, 0) * .16)); opacity: calc(.26 + var(--fs-energy, 0) * .26); }
-  50% { transform: scale(calc(1.02 + var(--fs-bass, 0) * .22 + var(--fs-pulse, 0) * .16)); opacity: calc(.44 + var(--fs-energy, 0) * .34 + var(--fs-pulse, 0) * .18); }
-}
-@keyframes fx-twinkle {
-  0%, 100% { transform: scale(.6); opacity: .18; }
-  50% { transform: scale(calc(1 + var(--fs-pulse, 0) * 1.4)); opacity: calc(.4 + var(--fs-energy, 0) * .5); }
-}
-@keyframes fx-smoke {
-  from { transform: translate3d(-4%, 3%, 0) scale(calc(.90 + var(--fs-bass, 0) * .20)); opacity: calc(.22 + var(--fs-energy, 0) * .30); }
-  to { transform: translate3d(6%, -5%, 0) scale(calc(1.06 + var(--fs-energy, 0) * .25 + var(--fs-pulse, 0) * .12)); opacity: calc(.38 + var(--fs-energy, 0) * .34 + var(--fs-pulse, 0) * .18); }
-}
-@keyframes fx-note {
-  0%, 100% { transform: translate3d(0, 2vmin, 0) rotate(-8deg) scale(calc(.86 + var(--fs-bass, 0) * .16)); opacity: calc(.18 + var(--fs-mid, 0) * .22); }
-  50% { transform: translate3d(2vmin, -3vmin, 0) rotate(10deg) scale(calc(1.02 + var(--fs-pulse, 0) * .28)); opacity: calc(.36 + var(--fs-energy, 0) * .40); }
-}
-@keyframes fx-grid-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -6vmin, 0); } }
-@keyframes fx-scan { 0% { transform: translate3d(0, 4vh, 0); } 100% { transform: translate3d(0, 96vh, 0); } }
-@keyframes fx-paper-sun {
-  from { transform: translate3d(0, 0, 0) scale(calc(.94 + var(--fs-bass, 0) * .10)); }
-  to { transform: translate3d(-2%, 2%, 0) scale(calc(1.06 + var(--fs-energy, 0) * .12)); }
-}
-@keyframes fx-petal {
-  0% { transform: translate3d(0, 2vmin, 0) rotate(-18deg) scale(calc(.88 + var(--fs-bass, 0) * .20)); }
-  100% { transform: translate3d(2vmin, -2vmin, 0) rotate(22deg) scale(calc(.98 + var(--fs-pulse, 0) * .26)); }
-}
-@keyframes fx-holo-grid {
-  from { transform: perspective(42vmin) rotateX(62deg) translate3d(0, 0, 0); }
-  to { transform: perspective(42vmin) rotateX(62deg) translate3d(0, 2vmin, 0); }
-}
-@keyframes fx-filament {
-  0%, 100% { transform: scale(calc(.88 + var(--fs-bass, 0) * .14)); opacity: calc(.34 + var(--fs-energy, 0) * .28); }
-  50% { transform: scale(calc(1.02 + var(--fs-energy, 0) * .18 + var(--fs-pulse, 0) * .12)); opacity: calc(.52 + var(--fs-energy, 0) * .34 + var(--fs-pulse, 0) * .12); }
-}
-@keyframes fx-ribbon {
-  0% { transform: translate3d(-4%, 0, 0) scale(calc(.90 + var(--fs-bass, 0) * .18)) rotate(-8deg); opacity: calc(.28 + var(--fs-energy, 0) * .24); }
-  100% { transform: translate3d(5%, 2%, 0) scale(calc(1.06 + var(--fs-energy, 0) * .24 + var(--fs-pulse, 0) * .12)) rotate(6deg); opacity: calc(.42 + var(--fs-energy, 0) * .30 + var(--fs-pulse, 0) * .14); }
-}
-
+/* ===== 舞台动效系统 v3.6.9：真实音频逐帧驱动（位移 / 旋转 / 缩放 / 透明度），取消与音乐无关的慢速 CSS 动画 ===== */
 /* 打开皮肤画廊时隐藏并冻结底层舞台 */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
-
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
 html[data-folia-skin] .ls-root > .fs-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: layout paint style; }
 html[data-folia-skin] .ls-root > .fs-back { z-index: 1; }
 html[data-folia-skin] .ls-root > .fs-front { z-index: 40; }
-
 /* 通用极光底噪 */
 .fs-back .fx-aurora { position: absolute; inset: -8%; }
 .fx-aurora b { position: absolute; display: block; border-radius: 50%; background: radial-gradient(circle, rgba(var(--fs-glow-rgb), .58) 0%, rgba(var(--fs-glow-rgb), .18) 38%, transparent 68%); mix-blend-mode: screen; will-change: transform, opacity; }
-.fx-aurora .a1 { width: 74vmax; height: 74vmax; left: -16%; top: -30%; animation: fx-orb-a 11s ease-in-out infinite; }
-.fx-aurora .a2 { width: 56vmax; height: 56vmax; right: -16%; bottom: -28%; background: radial-gradient(circle, rgba(255,255,255,.20), rgba(var(--fs-glow-rgb),.26) 40%, transparent 68%); animation: fx-orb-b 15s ease-in-out infinite alternate; }
-.fx-aurora .a3 { width: 40vmax; height: 40vmax; left: 36%; top: 12%; opacity: .5; animation: fx-orb-b 19s ease-in-out infinite alternate-reverse; animation-delay: -6s; }
-
-/* 旋转光束（位置/显隐随舞台变化） */
-.fx-rays { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); margin: calc(var(--fx-size, 76vmin) * -.5) 0 0 calc(var(--fx-size, 76vmin) * -.5); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .32) 0 5deg, transparent 5deg 22deg); -webkit-mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); opacity: calc(.12 + var(--fs-mid, 0) * .36 + var(--fs-pulse, 0) * .24); scale: calc(.88 + var(--fs-bass, 0) * .22 + var(--fs-pulse, 0) * .10); transition: scale .08s linear, opacity .08s linear; animation: fx-spin 28s linear infinite; animation-play-state: paused; will-change: rotate, scale, opacity; }
-html[data-folia-skin] .ls-root[data-folia-playing="1"] .fx-rays { animation-play-state: running; }
-
+.fx-aurora .a1 { width: 74vmax; height: 74vmax; left: -16%; top: -30%;  }
+.fx-aurora .a2 { width: 56vmax; height: 56vmax; right: -16%; bottom: -28%; background: radial-gradient(circle, rgba(255,255,255,.20), rgba(var(--fs-glow-rgb),.26) 40%, transparent 68%);  }
+.fx-aurora .a3 { width: 40vmax; height: 40vmax; left: 36%; top: 12%; opacity: .5;   }
 /* 环形频谱刻度 */
 .fx-rings { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); margin: calc(var(--fx-size, 76vmin) * -.5) 0 0 calc(var(--fx-size, 76vmin) * -.5); border-radius: 50%; scale: calc(.90 + var(--fs-bass, 0) * .16 + var(--fs-pulse, 0) * .10); transition: scale .07s linear; will-change: scale; }
 .fx-rings i { position: absolute; display: block; border-radius: 50%; }
-.fx-rings .r1 { inset: 0; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .92) 0 3deg, transparent 3deg 11deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); opacity: calc(.16 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .34); animation: fx-spin 28s linear infinite; animation-play-state: paused; will-change: rotate, opacity; }
-.fx-rings .r2 { inset: 9%; background: conic-gradient(from 90deg, transparent 0 38%, rgba(var(--fs-glow-rgb), .86) 50%, transparent 62% 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); opacity: calc(.12 + var(--fs-mid, 0) * .52 + var(--fs-pulse, 0) * .28); animation: fx-spin-rev 18s linear infinite; animation-play-state: paused; will-change: rotate, opacity; }
 .fx-rings .r3 { inset: 17%; border: 1px solid rgba(var(--fs-glow-rgb), .36); box-shadow: 0 0 18px rgba(var(--fs-glow-rgb), .18); opacity: calc(.32 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .16); }
-html[data-folia-skin] .ls-root[data-folia-playing="1"] .fx-rings .r1,
-html[data-folia-skin] .ls-root[data-folia-playing="1"] .fx-rings .r2 { animation-play-state: running; }
-
 /* 径向频谱画布 */
 .fx-canvas { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); transform: translate(-50%, -50%); opacity: calc(.28 + var(--fs-energy, 0) * .72); transition: opacity .1s linear; }
 html[data-folia-skin] .ls-root:not([data-folia-playing="1"]) .fx-canvas { opacity: .16; }
-
-/* 顶层光束与星尘 */
-.fs-front .fx-beam { position: absolute; top: -14%; left: -10%; width: 58vmax; height: 52vmax; background: linear-gradient(108deg, transparent 0 32%, rgba(255,255,255,.14) 45%, rgba(var(--fs-glow-rgb), .24) 51%, transparent 68% 100%); animation: fx-beam-move 12s ease-in-out infinite alternate; animation-play-state: paused; will-change: transform, opacity; }
 .fs-front .fx-sparks { position: absolute; inset: 0; }
-.fx-sparks i { position: absolute; display: block; width: calc(2px + var(--fs-high, 0) * 5px); height: calc(2px + var(--fs-high, 0) * 5px); border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 8px rgba(var(--fs-glow-rgb), .7); animation: fx-spark 5.5s ease-in-out infinite; animation-play-state: paused; will-change: transform, opacity; }
-html[data-folia-skin] .ls-root[data-folia-playing="1"] .fs-front .fx-beam,
-html[data-folia-skin] .ls-root[data-folia-playing="1"] .fx-sparks i { animation-play-state: running; }
-
 .fx-shapes { position: absolute; inset: 0; opacity: calc(.86 + var(--fs-beat, 0) * .14); }
 .fx-shapes > i, .fx-shapes > b { position: absolute; display: block; }
 .fx-eq { position: absolute; }
 .fx-eq i { position: absolute; display: block; }
-
 /* 1) 棱镜舞台：漂浮棱镜碎片 + 旋转折光 */
 html[data-folia-skin="prism-stage"] .ls-root { --fx-x: 22%; --fx-y: 50%; --fx-size: min(78vh, 60vw); }
-html[data-folia-skin="prism-stage"] .fx-shapes .shard { width: 18vmin; height: 24vmin; background: linear-gradient(145deg, rgba(52,211,153,.58), rgba(125,211,252,.16)); clip-path: polygon(50% 0, 100% 100%, 12% 78%); animation: fx-shard 14s ease-in-out infinite alternate; will-change: transform, opacity; }
+html[data-folia-skin="prism-stage"] .fx-shapes .shard { width: 18vmin; height: 24vmin; background: linear-gradient(145deg, rgba(52,211,153,.58), rgba(125,211,252,.16)); clip-path: polygon(50% 0, 100% 100%, 12% 78%);  will-change: transform, opacity; }
 html[data-folia-skin="prism-stage"] .fx-shapes .s1 { left: 3%; top: 8%; }
-html[data-folia-skin="prism-stage"] .fx-shapes .s2 { left: 35%; top: 2%; width: 12vmin; height: 16vmin; animation-delay: -4s; }
-html[data-folia-skin="prism-stage"] .fx-shapes .s3 { right: 8%; top: 14%; width: 15vmin; height: 20vmin; animation-delay: -8s; background: linear-gradient(145deg, rgba(125,211,252,.48), rgba(52,211,153,.12)); }
-html[data-folia-skin="prism-stage"] .fx-shapes .s4 { right: 24%; bottom: 8%; width: 11vmin; height: 14vmin; animation-delay: -2s; }
-html[data-folia-skin="prism-stage"] .fx-shapes .s5 { left: 10%; bottom: 6%; width: 14vmin; height: 18vmin; animation-delay: -6s; background: linear-gradient(145deg, rgba(251,191,36,.40), rgba(52,211,153,.12)); }
-html[data-folia-skin="prism-stage"] .fx-shapes .s6 { left: 46%; bottom: 4%; width: 8vmin; height: 11vmin; animation-delay: -10s; }
+html[data-folia-skin="prism-stage"] .fx-shapes .s2 { left: 35%; top: 2%; width: 12vmin; height: 16vmin;  }
+html[data-folia-skin="prism-stage"] .fx-shapes .s3 { right: 8%; top: 14%; width: 15vmin; height: 20vmin;  background: linear-gradient(145deg, rgba(125,211,252,.48), rgba(52,211,153,.12)); }
+html[data-folia-skin="prism-stage"] .fx-shapes .s4 { right: 24%; bottom: 8%; width: 11vmin; height: 14vmin;  }
+html[data-folia-skin="prism-stage"] .fx-shapes .s5 { left: 10%; bottom: 6%; width: 14vmin; height: 18vmin;  background: linear-gradient(145deg, rgba(251,191,36,.40), rgba(52,211,153,.12)); }
+html[data-folia-skin="prism-stage"] .fx-shapes .s6 { left: 46%; bottom: 4%; width: 8vmin; height: 11vmin;  }
 html[data-folia-skin="prism-stage"] .fx-rays { opacity: calc(.16 + var(--fs-mid, 0) * .38 + var(--fs-pulse, 0) * .26); }
-
 /* 2) 绒光晨曦：暖阳呼吸 + 起伏晨丘 */
 html[data-folia-skin="velvet-dawn"] .ls-root { --fx-x: 20%; --fx-y: 50%; --fx-size: min(76vh, 58vw); }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .sun { right: 4%; top: 2%; width: 34vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(circle, #fff7ed 0 22%, #fdba74 38%, rgba(251,146,60,.55) 56%, transparent 72%); opacity: calc(.58 + var(--fs-energy, 0) * .34); animation: fx-sun 9s ease-in-out infinite alternate; will-change: transform, opacity; }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .hill { left: -12%; bottom: -34%; width: 80vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 30%, rgba(124,45,18,.75), rgba(28,12,6,.9) 62%, transparent 74%); animation: fx-hill 16s ease-in-out infinite alternate; }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .h2 { left: 36%; bottom: -42%; width: 66vmin; background: radial-gradient(ellipse at 50% 30%, rgba(251,146,60,.24), rgba(28,12,6,.75) 60%, transparent 74%); animation-direction: alternate-reverse; }
-
+html[data-folia-skin="velvet-dawn"] .fx-shapes .sun { right: 4%; top: 2%; width: 34vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(circle, #fff7ed 0 22%, #fdba74 38%, rgba(251,146,60,.55) 56%, transparent 72%); opacity: calc(.58 + var(--fs-energy, 0) * .34);  will-change: transform, opacity; }
+html[data-folia-skin="velvet-dawn"] .fx-shapes .hill { left: -12%; bottom: -34%; width: 80vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 30%, rgba(124,45,18,.75), rgba(28,12,6,.9) 62%, transparent 74%);  }
+html[data-folia-skin="velvet-dawn"] .fx-shapes .h2 { left: 36%; bottom: -42%; width: 66vmin; background: radial-gradient(ellipse at 50% 30%, rgba(251,146,60,.24), rgba(28,12,6,.75) 60%, transparent 74%);  }
 /* 3) 暗房胶片：滚动齿孔胶片 + 放映机闪烁 */
 html[data-folia-skin="noir-frame"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
 html[data-folia-skin="noir-frame"] .fx-aurora b { background: radial-gradient(circle, rgba(255,255,255,.16), transparent 64%); }
 html[data-folia-skin="noir-frame"] .fx-rays { background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.24) 0 4deg, transparent 4deg 28deg); opacity: calc(.05 + var(--fs-mid, 0) * .16 + var(--fs-pulse, 0) * .14); }
-html[data-folia-skin="noir-frame"] .fx-shapes .film { left: -10%; width: 120%; height: 4.4vmin; background: repeating-linear-gradient(90deg, rgba(255,255,255,.62) 0 2.2%, transparent 2.2% 5.4%), #050505; opacity: .82; animation: fx-film 12s linear infinite; }
+html[data-folia-skin="noir-frame"] .fx-shapes .film { left: -10%; width: 120%; height: 4.4vmin; background: repeating-linear-gradient(90deg, rgba(255,255,255,.62) 0 2.2%, transparent 2.2% 5.4%), #050505; opacity: .82;  }
 html[data-folia-skin="noir-frame"] .fx-shapes .film.top { top: 0; }
-html[data-folia-skin="noir-frame"] .fx-shapes .film.bot { bottom: 0; animation-direction: reverse; }
-html[data-folia-skin="noir-frame"] .fx-shapes .gate { left: 0; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.32); animation: fx-flicker 5s steps(7) infinite; }
+html[data-folia-skin="noir-frame"] .fx-shapes .film.bot { bottom: 0;  }
+html[data-folia-skin="noir-frame"] .fx-shapes .gate { left: 0; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.32);  }
 html[data-folia-skin="noir-frame"] .fx-sparks i { background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.5); }
-
 /* 4) 玻璃轨道：双轨道卫星 + 悬浮玻璃片 */
 html[data-folia-skin="glass-orbit"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 70vw); }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit { left: 50%; top: 50%; width: 66vmin; height: 66vmin; margin: -33vmin 0 0 -33vmin; border-radius: 50%; border: 1px solid rgba(125,211,252,.32); opacity: calc(.40 + var(--fs-energy, 0) * .40); animation: fx-spin 28s linear infinite; animation-play-state: paused; will-change: rotate; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-color: rgba(129,140,248,.38); animation: fx-spin-rev 20s linear infinite; }
-html[data-folia-skin="glass-orbit"] .ls-root[data-folia-playing="1"] .fx-shapes .orbit { animation-play-state: running; }
+html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-color: rgba(129,140,248,.38);  }
 html[data-folia-skin="glass-orbit"] .fx-shapes .orbit b { left: 50%; top: -1.1vmin; width: 2.2vmin; height: 2.2vmin; margin-left: -1.1vmin; border-radius: 50%; background: #7dd3fc; box-shadow: 0 0 16px #38bdf8; scale: calc(.8 + var(--fs-pulse, 0) * 1.2); transition: scale .06s linear; }
 html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 b { background: #a5b4fc; box-shadow: 0 0 16px #818cf8; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .gcard { width: 16vmin; height: 22vmin; border-radius: 2.2vmin; border: 1px solid rgba(255,255,255,.28); background: linear-gradient(140deg, rgba(255,255,255,.20), rgba(125,211,252,.06) 46%, rgba(255,255,255,.12)); opacity: calc(.26 + var(--fs-mid, 0) * .34); animation: fx-float-card 13s ease-in-out infinite alternate; }
+html[data-folia-skin="glass-orbit"] .fx-shapes .gcard { width: 16vmin; height: 22vmin; border-radius: 2.2vmin; border: 1px solid rgba(255,255,255,.28); background: linear-gradient(140deg, rgba(255,255,255,.20), rgba(125,211,252,.06) 46%, rgba(255,255,255,.12)); opacity: calc(.26 + var(--fs-mid, 0) * .34);  }
 html[data-folia-skin="glass-orbit"] .fx-shapes .g1 { left: 6%; top: 14%; rotate: -12deg; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .g2 { right: 6%; bottom: 12%; rotate: 10deg; animation-delay: -5s; }
-
+html[data-folia-skin="glass-orbit"] .fx-shapes .g2 { right: 6%; bottom: 12%; rotate: 10deg;  }
 /* 5) 黑白社论：杂志大字 + 版面线移动 */
 html[data-folia-skin="mono-editorial"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 76vw); }
 html[data-folia-skin="mono-editorial"] .fx-aurora b { background: radial-gradient(circle, rgba(24,24,27,.16), transparent 68%); }
 html[data-folia-skin="mono-editorial"] .fx-rays { background: repeating-conic-gradient(from 0deg, rgba(24,24,27,.22) 0 4deg, transparent 4deg 28deg); opacity: calc(.05 + var(--fs-mid, 0) * .14 + var(--fs-pulse, 0) * .10); }
-html[data-folia-skin="mono-editorial"] .fx-shapes .bigtype { left: 1%; top: -18%; font: 700 54vmin/1 Georgia, serif; letter-spacing: -.06em; color: rgba(24,24,27,.06); -webkit-text-stroke: 1px rgba(24,24,27,.16); animation: fx-type-slide 18s ease-in-out infinite alternate; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .rule { height: 1px; background: rgba(24,24,27,.30); animation: fx-rule 12s ease-in-out infinite alternate; }
+html[data-folia-skin="mono-editorial"] .fx-shapes .bigtype { left: 1%; top: -18%; font: 700 54vmin/1 Georgia, serif; letter-spacing: -.06em; color: rgba(24,24,27,.06); -webkit-text-stroke: 1px rgba(24,24,27,.16);  }
+html[data-folia-skin="mono-editorial"] .fx-shapes .rule { height: 1px; background: rgba(24,24,27,.30);  }
 html[data-folia-skin="mono-editorial"] .fx-shapes .r1 { left: 8%; top: 22%; width: 60vw; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .r2 { left: 28%; top: 76%; width: 64vw; animation-delay: -4s; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .r3 { left: 2%; top: 90%; width: 36vw; animation-delay: -8s; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .col { width: 10vmin; height: 32vmin; border: 1px solid rgba(24,24,27,.16); background: rgba(24,24,27,.04); animation: fx-col 15s ease-in-out infinite alternate; }
+html[data-folia-skin="mono-editorial"] .fx-shapes .r2 { left: 28%; top: 76%; width: 64vw;  }
+html[data-folia-skin="mono-editorial"] .fx-shapes .r3 { left: 2%; top: 90%; width: 36vw;  }
+html[data-folia-skin="mono-editorial"] .fx-shapes .col { width: 10vmin; height: 32vmin; border: 1px solid rgba(24,24,27,.16); background: rgba(24,24,27,.04);  }
 html[data-folia-skin="mono-editorial"] .fx-shapes .c1 { right: 6%; top: 12%; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .c2 { right: 18%; top: 38%; height: 22vmin; animation-delay: -6s; }
+html[data-folia-skin="mono-editorial"] .fx-shapes .c2 { right: 18%; top: 38%; height: 22vmin;  }
 html[data-folia-skin="mono-editorial"] .fx-sparks i { background: rgba(24,24,27,.75); box-shadow: none; }
-
 /* 6) 流光 K 歌：双色聚光灯 + 歌词光条 + 16 段均衡器 */
 html[data-folia-skin="karaoke-bloom"] .ls-root { --fx-x: 21%; --fx-y: 50%; --fx-size: min(80vh, 62vw); }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot { width: 44vmin; height: 96vmin; top: -36%; left: 2%; transform-origin: 50% 0; background: conic-gradient(from 168deg at 50% 0, transparent 0 16%, rgba(251,113,133,.38) 22%, rgba(255,255,255,.18) 25%, transparent 30% 100%); opacity: calc(.22 + var(--fs-mid, 0) * .40 + var(--fs-pulse, 0) * .20); animation: fx-spot 9s ease-in-out infinite alternate; animation-play-state: paused; will-change: transform, opacity; }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot.s2 { left: auto; right: -4%; background: conic-gradient(from 172deg at 50% 0, transparent 0 16%, rgba(125,211,252,.30) 22%, transparent 30% 100%); animation-duration: 12s; animation-direction: alternate-reverse; }
-html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"] .fx-shapes .spot { animation-play-state: running; }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .lyric { height: 4.2vmin; border-radius: 99px; background: linear-gradient(90deg, rgba(251,113,133,.9), rgba(255,255,255,.85)); opacity: calc(.30 + var(--fs-energy, 0) * .35 + var(--fs-pulse, 0) * .14); animation: fx-lyric 7s ease-in-out infinite alternate; }
+html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot.s2 { left: auto; right: -4%; background: conic-gradient(from 172deg at 50% 0, transparent 0 16%, rgba(125,211,252,.30) 22%, transparent 30% 100%);   }
+html[data-folia-skin="karaoke-bloom"] .fx-shapes .lyric { height: 4.2vmin; border-radius: 99px; background: linear-gradient(90deg, rgba(251,113,133,.9), rgba(255,255,255,.85)); opacity: calc(.30 + var(--fs-energy, 0) * .35 + var(--fs-pulse, 0) * .14);  }
 html[data-folia-skin="karaoke-bloom"] .fx-shapes .l1 { right: 4%; top: 28%; width: 26vmin; }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .l2 { right: 8%; top: 38%; width: 18vmin; animation-delay: -2s; }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .l3 { right: 6%; top: 48%; width: 12vmin; height: 2.6vmin; animation-delay: -4s; }
+html[data-folia-skin="karaoke-bloom"] .fx-shapes .l2 { right: 8%; top: 38%; width: 18vmin;  }
+html[data-folia-skin="karaoke-bloom"] .fx-shapes .l3 { right: 6%; top: 48%; width: 12vmin; height: 2.6vmin;  }
 html[data-folia-skin="karaoke-bloom"] .fx-eq { left: 46%; right: 4%; bottom: 7%; height: 15%; }
 html[data-folia-skin="karaoke-bloom"] .fx-eq .eq { bottom: 0; width: 4%; height: 100%; border-radius: 99px; background: linear-gradient(0deg, rgba(251,113,133,.92), rgba(255,255,255,.82)); transform-origin: bottom; scale: 1 calc(.12 + var(--v, 0) * 1.08); transition: scale .05s linear; left: calc(var(--i) * 6%); opacity: calc(.50 + var(--v, 0) * .50); }
-
 /* 7) 专注舱：单点聚能呼吸 */
 html[data-folia-skin="focus-pod"] .ls-root { --fx-x: 22%; --fx-y: 50%; --fx-size: min(82vh, 64vw); }
-html[data-folia-skin="focus-pod"] .fx-shapes .focus-core { left: var(--fx-x); top: var(--fx-y); width: 56vmin; height: 56vmin; margin: -28vmin 0 0 -28vmin; border-radius: 50%; background: radial-gradient(circle, rgba(249,115,22,.26) 0 28%, rgba(253,186,116,.12) 46%, transparent 68%); animation: fx-focus 4.8s ease-in-out infinite; will-change: transform, opacity; }
-html[data-folia-skin="focus-pod"] .fx-shapes .focus-dot { width: 1.6vmin; height: 1.6vmin; border-radius: 50%; background: #fdba74; box-shadow: 0 0 18px #f97316; animation: fx-twinkle 3.2s ease-in-out infinite; }
+html[data-folia-skin="focus-pod"] .fx-shapes .focus-core { left: var(--fx-x); top: var(--fx-y); width: 56vmin; height: 56vmin; margin: -28vmin 0 0 -28vmin; border-radius: 50%; background: radial-gradient(circle, rgba(249,115,22,.26) 0 28%, rgba(253,186,116,.12) 46%, transparent 68%);  will-change: transform, opacity; }
+html[data-folia-skin="focus-pod"] .fx-shapes .focus-dot { width: 1.6vmin; height: 1.6vmin; border-radius: 50%; background: #fdba74; box-shadow: 0 0 18px #f97316;  }
 html[data-folia-skin="focus-pod"] .fx-shapes .d1 { left: 9%; top: 22%; }
-html[data-folia-skin="focus-pod"] .fx-shapes .d2 { right: 10%; bottom: 20%; animation-delay: -1.6s; }
-
+html[data-folia-skin="focus-pod"] .fx-shapes .d2 { right: 10%; bottom: 20%;  }
 /* 8) 蓝调午夜：爵士烟雾 + 漂浮音符 + 暖光圆环 */
 html[data-folia-skin="midnight-jazz"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .smoke { width: 60vmax; height: 60vmax; border-radius: 50%; background: radial-gradient(circle, rgba(245,158,11,.34), rgba(59,130,246,.12) 42%, transparent 68%); mix-blend-mode: screen; animation: fx-smoke 16s ease-in-out infinite alternate; will-change: transform, opacity; }
+html[data-folia-skin="midnight-jazz"] .fx-shapes .smoke { width: 60vmax; height: 60vmax; border-radius: 50%; background: radial-gradient(circle, rgba(245,158,11,.34), rgba(59,130,246,.12) 42%, transparent 68%); mix-blend-mode: screen;  will-change: transform, opacity; }
 html[data-folia-skin="midnight-jazz"] .fx-shapes .m1 { left: -14%; bottom: -32%; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .m2 { right: -16%; top: -34%; background: radial-gradient(circle, rgba(59,130,246,.30), transparent 64%); animation-delay: -7s; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .note { font-family: Georgia, serif; font-size: 7vmin; color: rgba(245,158,11,.72); text-shadow: 0 0 18px rgba(245,158,11,.5); animation: fx-note 9s ease-in-out infinite; will-change: transform, opacity; }
+html[data-folia-skin="midnight-jazz"] .fx-shapes .m2 { right: -16%; top: -34%; background: radial-gradient(circle, rgba(59,130,246,.30), transparent 64%);  }
+html[data-folia-skin="midnight-jazz"] .fx-shapes .note { font-family: Georgia, serif; font-size: 7vmin; color: rgba(245,158,11,.72); text-shadow: 0 0 18px rgba(245,158,11,.5);  will-change: transform, opacity; }
 html[data-folia-skin="midnight-jazz"] .fx-shapes .n1 { left: 8%; top: 20%; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .n2 { right: 8%; top: 16%; font-size: 9vmin; animation-delay: -3s; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .n3 { right: 16%; bottom: 14%; font-size: 6vmin; animation-delay: -6s; }
-
+html[data-folia-skin="midnight-jazz"] .fx-shapes .n2 { right: 8%; top: 16%; font-size: 9vmin;  }
+html[data-folia-skin="midnight-jazz"] .fx-shapes .n3 { right: 16%; bottom: 14%; font-size: 6vmin;  }
 /* 9) 像素街机：像素网格 + 扫描线 + 像素均衡器天空线 */
 html[data-folia-skin="pixel-arcade"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="pixel-arcade"] .fx-shapes .pixel-grid { inset: -10%; background-image: linear-gradient(rgba(192,132,252,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.10) 1px, transparent 1px); background-size: 6vmin 6vmin; opacity: calc(.24 + var(--fs-energy, 0) * .20); animation: fx-grid-drift 16s linear infinite; }
-html[data-folia-skin="pixel-arcade"] .fx-shapes .scan { left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #22d3ee, #c084fc, transparent); opacity: calc(.18 + var(--fs-high, 0) * .50 + var(--fs-pulse, 0) * .20); animation: fx-scan 5s steps(16) infinite; }
+html[data-folia-skin="pixel-arcade"] .fx-shapes .pixel-grid { inset: -10%; background-image: linear-gradient(rgba(192,132,252,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.10) 1px, transparent 1px); background-size: 6vmin 6vmin; opacity: calc(.24 + var(--fs-energy, 0) * .20);  }
+html[data-folia-skin="pixel-arcade"] .fx-shapes .scan { left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #22d3ee, #c084fc, transparent); opacity: calc(.18 + var(--fs-high, 0) * .50 + var(--fs-pulse, 0) * .20);  }
 html[data-folia-skin="pixel-arcade"] .fx-eq { left: 16%; right: 16%; bottom: 8%; height: 15%; }
 html[data-folia-skin="pixel-arcade"] .fx-eq .px { bottom: 0; width: 4.4%; height: 100%; border-radius: 0; background: linear-gradient(0deg, #22d3ee, #c084fc); transform-origin: bottom; scale: 1 calc(.10 + var(--v, 0) * 1.12); transition: scale .05s steps(4); left: calc(var(--i) * 6.1%); opacity: calc(.55 + var(--v, 0) * .45); }
-
 /* 10) 纸感花园：纸感暖阳 + 摇曳叶片 */
 html[data-folia-skin="paper-bloom"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="paper-bloom"] .fx-shapes .sunpaper { right: 6%; top: 0; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.55), rgba(187,247,208,.22) 46%, transparent 68%); animation: fx-paper-sun 10s ease-in-out infinite alternate; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .petal { width: 10vmin; height: 16vmin; border-radius: 0 72% 0 72%; background: linear-gradient(135deg, rgba(16,185,129,.38), rgba(187,247,208,.72)); opacity: calc(.34 + var(--fs-energy, 0) * .26); animation: fx-petal 13s ease-in-out infinite alternate; will-change: transform, opacity; }
+html[data-folia-skin="paper-bloom"] .fx-shapes .sunpaper { right: 6%; top: 0; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.55), rgba(187,247,208,.22) 46%, transparent 68%);  }
+html[data-folia-skin="paper-bloom"] .fx-shapes .petal { width: 10vmin; height: 16vmin; border-radius: 0 72% 0 72%; background: linear-gradient(135deg, rgba(16,185,129,.38), rgba(187,247,208,.72)); opacity: calc(.34 + var(--fs-energy, 0) * .26);  will-change: transform, opacity; }
 html[data-folia-skin="paper-bloom"] .fx-shapes .p1 { left: 4%; top: 8%; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p2 { right: 8%; top: 12%; width: 8vmin; height: 13vmin; animation-delay: -3s; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p3 { left: 12%; bottom: 6%; width: 12vmin; height: 18vmin; animation-delay: -6s; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p4 { right: 12%; bottom: 4%; animation-delay: -2s; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p5 { left: 40%; top: 2%; width: 7vmin; height: 11vmin; animation-delay: -8s; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p6 { right: 34%; bottom: 8%; width: 9vmin; height: 14vmin; animation-delay: -5s; }
+html[data-folia-skin="paper-bloom"] .fx-shapes .p2 { right: 8%; top: 12%; width: 8vmin; height: 13vmin;  }
+html[data-folia-skin="paper-bloom"] .fx-shapes .p3 { left: 12%; bottom: 6%; width: 12vmin; height: 18vmin;  }
+html[data-folia-skin="paper-bloom"] .fx-shapes .p4 { right: 12%; bottom: 4%;  }
+html[data-folia-skin="paper-bloom"] .fx-shapes .p5 { left: 40%; top: 2%; width: 7vmin; height: 11vmin;  }
+html[data-folia-skin="paper-bloom"] .fx-shapes .p6 { right: 34%; bottom: 8%; width: 9vmin; height: 14vmin;  }
 html[data-folia-skin="paper-bloom"] .fx-sparks i { background: rgba(6,95,70,.65); box-shadow: 0 0 6px rgba(16,185,129,.5); }
-
 /* 11) 全息电台：雷达扫描 + 透视网格 + 全息均衡器 */
 html[data-folia-skin="hologram-radio"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="hologram-radio"] .fx-shapes .radar { left: 50%; top: 50%; width: 84vmin; height: 84vmin; margin: -42vmin 0 0 -42vmin; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 72%, rgba(34,211,238,.34) 86%, rgba(103,232,249,.62) 96%, transparent 100%); -webkit-mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); opacity: calc(.18 + var(--fs-mid, 0) * .40 + var(--fs-pulse, 0) * .20); animation: fx-spin 7s linear infinite; animation-play-state: paused; will-change: rotate, opacity; }
-html[data-folia-skin="hologram-radio"] .ls-root[data-folia-playing="1"] .fx-shapes .radar { animation-play-state: running; }
-html[data-folia-skin="hologram-radio"] .fx-shapes .holo-grid { left: -20%; right: -20%; bottom: -10%; height: 46%; background: repeating-linear-gradient(180deg, rgba(103,232,249,.22) 0 1px, transparent 1px 5vmin), repeating-linear-gradient(90deg, rgba(103,232,249,.18) 0 1px, transparent 1px 6vmin); transform: perspective(42vmin) rotateX(62deg); transform-origin: 50% 100%; opacity: calc(.20 + var(--fs-energy, 0) * .24); animation: fx-holo-grid 8s ease-in-out infinite alternate; }
-html[data-folia-skin="hologram-radio"] .fx-shapes .holo-scan { left: 0; right: 0; height: 1.5px; background: linear-gradient(90deg, transparent, #67e8f9, transparent); opacity: calc(.20 + var(--fs-high, 0) * .45); animation: fx-scan 3.6s linear infinite; }
+html[data-folia-skin="hologram-radio"] .fx-shapes .holo-grid { left: -20%; right: -20%; bottom: -10%; height: 46%; background: repeating-linear-gradient(180deg, rgba(103,232,249,.22) 0 1px, transparent 1px 5vmin), repeating-linear-gradient(90deg, rgba(103,232,249,.18) 0 1px, transparent 1px 6vmin); transform: perspective(42vmin) rotateX(62deg); transform-origin: 50% 100%; opacity: calc(.20 + var(--fs-energy, 0) * .24);  }
+html[data-folia-skin="hologram-radio"] .fx-shapes .holo-scan { left: 0; right: 0; height: 1.5px; background: linear-gradient(90deg, transparent, #67e8f9, transparent); opacity: calc(.20 + var(--fs-high, 0) * .45);  }
 html[data-folia-skin="hologram-radio"] .fx-eq { left: 18%; right: 18%; bottom: 9%; height: 13%; }
 html[data-folia-skin="hologram-radio"] .fx-eq .holo { bottom: 0; width: 4.2%; height: 100%; background: linear-gradient(0deg, rgba(34,211,238,.9), rgba(255,255,255,.85)); border-radius: 2px; transform-origin: bottom; scale: 1 calc(.10 + var(--v, 0) * 1.05); transition: scale .05s linear; left: calc(var(--i) * 6.1%); opacity: calc(.45 + var(--v, 0) * .50); }
-
 /* 12) 琥珀 Hi-Fi：电子管暖光 + 双 VU 表随低频/中频摆动 */
 html[data-folia-skin="amber-hifi"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="amber-hifi"] .fx-shapes .filament { left: 10%; top: 12%; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.52), rgba(217,119,6,.24) 40%, transparent 68%); animation: fx-filament 7s ease-in-out infinite; will-change: transform, opacity; }
+html[data-folia-skin="amber-hifi"] .fx-shapes .filament { left: 10%; top: 12%; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.52), rgba(217,119,6,.24) 40%, transparent 68%);  will-change: transform, opacity; }
 html[data-folia-skin="amber-hifi"] .fx-shapes .vu { width: 22vmin; height: 12vmin; border-radius: 10px 10px 4px 4px; border: 1px solid rgba(251,191,36,.38); background: linear-gradient(180deg, rgba(253,230,138,.10), rgba(20,12,4,.55)); overflow: hidden; box-shadow: inset 0 0 18px rgba(251,191,36,.12); opacity: calc(.50 + var(--fs-energy, 0) * .40); }
 html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v1 { left: 6%; bottom: 10%; }
 html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 { right: 6%; bottom: 10%; }
 html[data-folia-skin="amber-hifi"] .fx-shapes .vu b { left: 50%; bottom: -6%; width: 2px; height: 82%; margin-left: -1px; background: linear-gradient(0deg, #fbbf24, #fff); transform-origin: 50% 100%; rotate: calc(-48deg + var(--fs-bass, 0) * 96deg + var(--fs-pulse, 0) * 22deg); transition: rotate .06s linear; }
 html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 b { rotate: calc(-48deg + var(--fs-mid, 0) * 96deg + var(--fs-pulse, 0) * 18deg); background: linear-gradient(0deg, #f59e0b, #fde68a); }
 html[data-folia-skin="amber-hifi"] .fx-shapes .amber-line { left: 15%; right: 15%; bottom: 24%; height: 1px; background: linear-gradient(90deg, transparent, rgba(251,191,36,.5), transparent); }
-
 /* 13) 磁带倒带：双卷盘旋转 + 磁带电平条 */
 html[data-folia-skin="cassette-rewind"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .reel { top: 50%; width: 22vmin; height: 22vmin; margin-top: -11vmin; border-radius: 50%; border: 0.5vmin solid rgba(255,255,255,.28); background: repeating-conic-gradient(rgba(255,255,255,.40) 0 8deg, transparent 8deg 60deg); box-shadow: 0 0 0 1.6vmin rgba(255,255,255,.06); opacity: calc(.40 + var(--fs-energy, 0) * .32); animation: fx-spin 4.2s linear infinite; animation-play-state: paused; will-change: rotate, scale; scale: calc(.9 + var(--fs-pulse, 0) * .14); transition: scale .07s linear; }
 html[data-folia-skin="cassette-rewind"] .fx-shapes .rl { left: 18%; margin-left: -11vmin; }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .rr { right: 18%; animation-direction: reverse; }
-html[data-folia-skin="cassette-rewind"] .ls-root[data-folia-playing="1"] .fx-shapes .reel { animation-play-state: running; }
+html[data-folia-skin="cassette-rewind"] .fx-shapes .rr { right: 18%;  }
 html[data-folia-skin="cassette-rewind"] .fx-shapes .reel b { left: 50%; top: 50%; width: 5vmin; height: 5vmin; margin: -2.5vmin; border-radius: 50%; background: #111; box-shadow: 0 0 0 0.5vmin rgba(255,255,255,.28); }
 html[data-folia-skin="cassette-rewind"] .fx-shapes .tape-line { left: 22%; right: 22%; top: 50%; height: 0.4vmin; background: rgba(255,255,255,.22); transform: translateY(11vmin); opacity: calc(.40 + var(--fs-energy, 0) * .30); }
 html[data-folia-skin="cassette-rewind"] .fx-eq { left: 32%; right: 32%; bottom: 6%; height: 6%; }
 html[data-folia-skin="cassette-rewind"] .fx-eq .tape { bottom: 0; width: 5.2%; height: 100%; background: linear-gradient(0deg, rgba(255,255,255,.35), rgba(255,255,255,.85)); border-radius: 2px; transform-origin: bottom; scale: 1 calc(.15 + var(--v, 0) * 1.0); transition: scale .05s linear; left: calc(var(--i) * 7.6%); opacity: calc(.40 + var(--v, 0) * .50); }
-
 /* 14) 极光放映厅：极光绸带 + 宽银幕遮幅 */
 html[data-folia-skin="aurora-screening"] .ls-root { --fx-x: 24%; --fx-y: 50%; --fx-size: min(82vh, 64vw); }
-html[data-folia-skin="aurora-screening"] .fx-shapes .ribbon { width: 86vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 50%, rgba(96,165,250,.34), rgba(167,139,250,.18) 44%, transparent 70%); mix-blend-mode: screen; animation: fx-ribbon 12s ease-in-out infinite alternate; will-change: transform, opacity; }
+html[data-folia-skin="aurora-screening"] .fx-shapes .ribbon { width: 86vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 50%, rgba(96,165,250,.34), rgba(167,139,250,.18) 44%, transparent 70%); mix-blend-mode: screen;  will-change: transform, opacity; }
 html[data-folia-skin="aurora-screening"] .fx-shapes .r1 { left: -18%; top: -6%; }
-html[data-folia-skin="aurora-screening"] .fx-shapes .r2 { right: -26%; top: 30%; background: radial-gradient(ellipse, rgba(244,114,182,.28), rgba(167,139,250,.14) 46%, transparent 70%); animation-delay: -4s; }
-html[data-folia-skin="aurora-screening"] .fx-shapes .r3 { left: 8%; bottom: -22%; background: radial-gradient(ellipse, rgba(96,165,250,.24), rgba(52,211,153,.10) 48%, transparent 70%); animation-delay: -8s; }
+html[data-folia-skin="aurora-screening"] .fx-shapes .r2 { right: -26%; top: 30%; background: radial-gradient(ellipse, rgba(244,114,182,.28), rgba(167,139,250,.14) 46%, transparent 70%);  }
+html[data-folia-skin="aurora-screening"] .fx-shapes .r3 { left: 8%; bottom: -22%; background: radial-gradient(ellipse, rgba(96,165,250,.24), rgba(52,211,153,.10) 48%, transparent 70%);  }
 html[data-folia-skin="aurora-screening"] .fx-shapes .letter { left: 0; right: 0; height: 5.2vmin; }
 html[data-folia-skin="aurora-screening"] .fx-shapes .letter.top { top: 0; background: linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35)); }
 html[data-folia-skin="aurora-screening"] .fx-shapes .letter.bot { bottom: 0; background: linear-gradient(0deg, rgba(0,0,0,.78), rgba(0,0,0,.35)); }
+
+/* v3.6.9：恢复被清理动画属性时移除的基础几何造型（射线 / 频谱环 / 轨道 / 聚光 / 雷达 / 卷盘） */
+.fx-rays { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); margin: calc(var(--fx-size, 76vmin) * -.5) 0 0 calc(var(--fx-size, 76vmin) * -.5); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .32) 0 5deg, transparent 5deg 22deg); -webkit-mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); opacity: .16; scale: calc(.88 + var(--fs-bass, 0) * .22 + var(--fs-pulse, 0) * .10); transition: scale .08s linear; will-change: transform, scale, opacity; }
+.fx-rings .r1 { position: absolute; display: block; inset: 0; border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .92) 0 3deg, transparent 3deg 11deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); opacity: .24; will-change: transform, opacity; }
+.fx-rings .r2 { position: absolute; display: block; inset: 9%; border-radius: 50%; background: conic-gradient(from 90deg, transparent 0 38%, rgba(var(--fs-glow-rgb), .86) 50%, transparent 62% 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); opacity: .24; will-change: transform, opacity; }
+html[data-folia-skin="glass-orbit"] .fx-shapes .orbit { left: 50%; top: 50%; width: 66vmin; height: 66vmin; margin: -33vmin 0 0 -33vmin; border-radius: 50%; border: 1px solid rgba(125,211,252,.32); opacity: .5; will-change: transform, opacity; }
+html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-color: rgba(129,140,248,.38); }
+html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot { width: 44vmin; height: 96vmin; top: -36%; left: 2%; transform-origin: 50% 0; background: conic-gradient(from 168deg at 50% 0, transparent 0 16%, rgba(251,113,133,.38) 22%, rgba(255,255,255,.18) 25%, transparent 30% 100%); opacity: .3; will-change: transform, opacity; }
+html[data-folia-skin="hologram-radio"] .fx-shapes .radar { left: 50%; top: 50%; width: 84vmin; height: 84vmin; margin: -42vmin 0 0 -42vmin; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 72%, rgba(34,211,238,.34) 86%, rgba(103,232,249,.62) 96%, transparent 100%); -webkit-mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); opacity: .32; will-change: transform, opacity; }
+html[data-folia-skin="cassette-rewind"] .fx-shapes .reel { top: 50%; width: 22vmin; height: 22vmin; margin-top: -11vmin; border-radius: 50%; border: 0.5vmin solid rgba(255,255,255,.28); background: repeating-conic-gradient(rgba(255,255,255,.40) 0 8deg, transparent 8deg 60deg); box-shadow: 0 0 0 1.6vmin rgba(255,255,255,.06); opacity: .46; will-change: transform, opacity; }
+html[data-folia-skin="cassette-rewind"] .fx-shapes .rl { left: 18%; margin-left: -11vmin; }
+html[data-folia-skin="cassette-rewind"] .fx-shapes .rr { right: 18%; }
+/* v3.6.9：所有动态图形由 updateFoliaMotion() 按真实频谱 + 鼓点逐帧驱动，CSS 只负责几何造型 */
+.fx-floor-eq { position: absolute; left: 1.6vmin; right: 1.6vmin; bottom: 0.6vmin; height: 9vmin; display: flex; align-items: flex-end; gap: 0.5vmin; opacity: .62; mix-blend-mode: screen; pointer-events: none; z-index: 2; }
+.fx-floor-eq i { flex: 1 1 0; height: 100%; display: block; border-radius: 2px 2px 0 0; transform-origin: 50% 100%; transform: scaleY(calc(.06 + var(--v, 0) * 1.02)); background: linear-gradient(to top, rgba(var(--fs-glow-rgb), .85), rgba(255,255,255,.72)); box-shadow: 0 0 10px rgba(var(--fs-glow-rgb), .35); }
+html[data-folia-skin="noir-frame"] .fx-floor-eq i, html[data-folia-skin="mono-editorial"] .fx-floor-eq i { background: linear-gradient(to top, rgba(255,255,255,.72), rgba(255,255,255,.25)); }
+html[data-folia-skin="paper-bloom"] .fx-floor-eq i { background: linear-gradient(to top, rgba(16,185,129,.75), rgba(6,95,70,.42)); }
+.fx-burst { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: calc(var(--fx-size, 76vmin) * .74); height: calc(var(--fx-size, 76vmin) * .74); margin: calc(var(--fx-size, 76vmin) * -.37) 0 0 calc(var(--fx-size, 76vmin) * -.37); border-radius: 50%; border: 2px solid rgba(var(--fs-glow-rgb), .85); box-shadow: 0 0 28px rgba(var(--fs-glow-rgb), .45), inset 0 0 24px rgba(var(--fs-glow-rgb), .28); opacity: 0; will-change: transform, opacity; }
+.fx-beatflash { position: absolute; inset: 0; background: radial-gradient(circle at var(--fx-x, 22%) var(--fx-y, 50%), rgba(var(--fs-glow-rgb), .32), transparent 52%); opacity: calc(var(--fs-pulse, 0) * .75); pointer-events: none; }
+.fx-aurora b, .fx-rays, .fx-rings .r1, .fx-rings .r2, .fx-shapes > i, .fx-shapes .petal, .fx-shapes .note, .fx-sparks i, .fx-beam, .fx-burst { will-change: transform, opacity; }
+/* 图形在无 JS 首帧时也保持合理的静态形态 */
+html[data-folia-skin] .fx-shapes .shard { opacity: .42; }
+html[data-folia-skin] .fx-shapes .vu b { rotate: calc(-48deg + var(--fs-bass, 0) * 96deg + var(--fs-pulse, 0) * 20deg); transition: rotate .05s linear; }
+html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 b { rotate: calc(-48deg + var(--fs-mid, 0) * 96deg + var(--fs-pulse, 0) * 16deg); }
+
 `;
 }
 
@@ -862,6 +797,7 @@ function skinCategoryLabel(catId) {
 }
 
 function skinsInCategory(catId) {
+  if (catId === 'default') return [getSkin('default'), ...NATIVE_STAGES];
   return SKIN_STAGES.filter((s) => skinMeta(s).category === catId);
 }
 
@@ -1056,7 +992,8 @@ function foliaFxHtml(skin) {
     default:
       shapes = '';
   }
-  const back = `<div class="fx-aurora"><b class="a1"></b><b class="a2"></b><b class="a3"></b></div><div class="fx-rays"></div><div class="fx-rings"><i class="r1"></i><i class="r2"></i><i class="r3"></i></div><canvas class="fx-canvas" aria-hidden="true"></canvas><div class="fx-shapes">${shapes}</div>`;
+  const floorEq = `<div class="fx-floor-eq">${Array.from({ length: 16 }, (_, i) => `<i style="--v:var(--fs-b${i},0)"></i>`).join('')}</div>`;
+  const back = `<div class="fx-aurora"><b class="a1"></b><b class="a2"></b><b class="a3"></b></div><div class="fx-rays"></div><div class="fx-rings"><i class="r1"></i><i class="r2"></i><i class="r3"></i></div><canvas class="fx-canvas" aria-hidden="true"></canvas><div class="fx-beatflash"></div><div class="fx-burst"></div><div class="fx-shapes">${shapes}</div>${floorEq}`;
   const front = `<div class="fx-beam"></div><div class="fx-sparks">${sparks}</div>`;
   return { back, front };
 }
@@ -1183,7 +1120,7 @@ function sanitizePrefs(raw) {
   let rawSkin = String(src.selectedSkin || src.selectedPreset || '');
   if (LEGACY_SKIN_MAP[rawSkin]) rawSkin = LEGACY_SKIN_MAP[rawSkin];
   let selectedSkin = rawSkin;
-  if (!SKIN_STAGES.some((p) => p.id === selectedSkin)) {
+  if (!ALL_STAGES.some((p) => p.id === selectedSkin)) {
     const fallbackPool = SKIN_STAGES.filter((p) => p.id !== 'default');
     const exact = fallbackPool.find((p) => SKIN_FIELDS.every((k) => next[k] === p.values[k]));
     selectedSkin = exact ? exact.id : fallbackPool[0].id;
@@ -1200,11 +1137,11 @@ function stageLabel(stage) {
 
 function getSkin(id) {
   const key = skinIdFromStage(id);
-  return SKIN_STAGES.find((p) => p.id === key) || SKIN_STAGES[0];
+  return ALL_STAGES.find((p) => p.id === key) || SKIN_STAGES[0];
 }
 
 function matchSkinId(prefs) {
-  for (const skin of SKIN_STAGES) {
+  for (const skin of ALL_STAGES) {
     if (SKIN_FIELDS.every((k) => prefs[k] === skin.values[k])) return skin.id;
   }
   return 'custom';
@@ -1212,7 +1149,7 @@ function matchSkinId(prefs) {
 
 function resolveSkinState(prefs) {
   const exact = matchSkinId(prefs);
-  const stored = SKIN_STAGES.some((p) => p.id === prefs.selectedSkin) ? prefs.selectedSkin : SKIN_STAGES[0].id;
+  const stored = ALL_STAGES.some((p) => p.id === prefs.selectedSkin) ? prefs.selectedSkin : SKIN_STAGES[0].id;
   return { id: stored, customized: exact !== stored };
 }
 
@@ -1253,11 +1190,11 @@ function skinCategoryEnabled(prefs, engine) {
 
 function orderedSkins(prefs) {
   const selected = getSkin(prefs.selectedSkin);
-  return [selected, ...SKIN_STAGES.filter((s) => s.id !== selected.id)];
+  return [selected, ...ALL_STAGES.filter((s) => s.id !== selected.id)];
 }
 
 function enabledSkinStages(prefs) {
-  return orderedSkins(prefs).filter((skin) => skin.id === 'default' || skinCategoryEnabled(prefs, skinEngine(skin)));
+  return orderedSkins(prefs).filter((skin) => isPlainStage(skin) || skinCategoryEnabled(prefs, skinEngine(skin)));
 }
 
 function chip(id, label, active, action, payload) {
@@ -1301,7 +1238,7 @@ module.exports = defineMelunePlugin({
       try {
         const hostStage = String(ctx.ui.getLandscapeStage() || '');
         if (hostStage.startsWith('skin-')) {
-          const hostSkin = SKIN_STAGES.find((s) => skinStageId(s) === hostStage);
+          const hostSkin = ALL_STAGES.find((s) => skinStageId(s) === hostStage);
           if (hostSkin) prefs = sanitizePrefs({ ...prefs, ...hostSkin.values, selectedSkin: hostSkin.id });
         }
       } catch {}
@@ -1341,6 +1278,8 @@ module.exports = defineMelunePlugin({
     let beatSkin = '';
     let cachedPlayerStore = null;
     let fxCanvasState = null;
+    let fxMotifsCache = null;
+    let fxMusicPhase = 0;
     const fxBands = new Array(16).fill(0);
 
     function removeFxLayer(root) {
@@ -1357,13 +1296,15 @@ module.exports = defineMelunePlugin({
         }
       } catch {}
       fxCanvasState = null;
+      fxMotifsCache = null;
+      fxMusicPhase = 0;
       fxBands.fill(0);
     }
 
     function ensureFxLayer(root, skinId) {
       try {
         if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function') return null;
-        if (!root || !skinId || skinId === 'default') return null;
+        if (!root || !skinId || isPlainStage(getSkin(skinId))) return null;
         let back = root.querySelector ? root.querySelector('.fs-back') : null;
         let front = root.querySelector ? root.querySelector('.fs-front') : null;
         if (back && front) {
@@ -1393,6 +1334,8 @@ module.exports = defineMelunePlugin({
         root.appendChild(back);
         root.appendChild(front);
         fxCanvasState = null;
+        fxMotifsCache = null;
+        fxMusicPhase = 0;
         return back;
       } catch {
         return null;
@@ -1455,11 +1398,11 @@ module.exports = defineMelunePlugin({
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const cx = size / 2;
         const cy = size / 2;
-        const t = frame.now / 1000;
+        const t = Number(frame.phase) || 0;
         const pulse = Math.max(0, Math.min(1, frame.pulse || 0));
         const energy = Math.max(0, Math.min(1, frame.energyVar || 0));
         const bass = Math.max(0, Math.min(1, frame.bass || 0));
-        const baseR = size * 0.275;
+        const baseR = size * (0.255 + bass * 0.03 + pulse * 0.02);
 
         // 1) 波形环：沿圆周随 16 段频谱起伏
         ctx.beginPath();
@@ -1467,7 +1410,7 @@ module.exports = defineMelunePlugin({
         for (let j = 0; j < pts; j += 1) {
           const ang = (j / pts) * Math.PI * 2;
           const val = fxBands[j % 16];
-          const wobble = Math.sin(t * 1.6 + j * 0.42) * size * 0.004 * (0.4 + energy);
+          const wobble = Math.sin(t * 1.6 + j * 0.42) * size * 0.005 * (0.35 + energy);
           const rr = baseR * 0.95 + val * size * 0.018 + wobble;
           const x = cx + Math.cos(ang) * rr;
           const y = cy + Math.sin(ang) * rr;
@@ -1487,7 +1430,7 @@ module.exports = defineMelunePlugin({
           const val = fxBands[mirror % 16];
           const ang = -Math.PI / 2 + (i / count) * Math.PI * 2;
           const inner = baseR + size * 0.016;
-          const len = size * (0.016 + val * 0.125 + pulse * 0.018 * (i % 2 ? 0.7 : 1));
+          const len = size * (0.016 + val * 0.145 + pulse * 0.02 * (i % 2 ? 0.7 : 1));
           const cos = Math.cos(ang);
           const sin = Math.sin(ang);
           ctx.beginPath();
@@ -1516,7 +1459,7 @@ module.exports = defineMelunePlugin({
 
         // 4) 环绕粒子：随能量与频段游走
         for (let i = 0; i < 14; i += 1) {
-          const ang = t * (0.25 + (i % 3) * 0.09) + i * 2.399;
+          const ang = t * (0.5 + (i % 3) * 0.12) + i * 2.399;
           const rad = baseR * 1.25 + Math.sin(t * 0.8 + i) * size * 0.022 + fxBands[i % 16] * size * 0.055;
           const px = cx + Math.cos(ang) * rad;
           const py = cy + Math.sin(ang) * rad;
@@ -1531,6 +1474,272 @@ module.exports = defineMelunePlugin({
         if (!hasBandData) {
           // 保持无频谱场景柔和
           ctx.globalAlpha = 1;
+        }
+      } catch {}
+    }
+
+
+    // v3.6.9：取消与音乐脱节的慢速 CSS 动画，改为逐帧读取真实频谱 / 响度 / 鼓点，
+    // 用正弦相位 + 频段能量直接驱动每个舞台专属图形的位移、旋转、缩放与透明度。
+    function collectFoliaMotion(root) {
+      try {
+        const fxBack = root.querySelector ? root.querySelector('.fs-fx.fs-back') : null;
+        if (!fxBack) return null;
+        const fxFront = root.querySelector ? root.querySelector('.fs-fx.fs-front') : null;
+        const list = [];
+        let idx = 0;
+        const add = (el, kind, ph) => {
+          if (!el) return;
+          list.push({ el, kind, ph: typeof ph === 'number' ? ph : idx * 1.37, idx });
+          idx += 1;
+        };
+        if (typeof fxBack.querySelectorAll === 'function') {
+          const aur = fxBack.querySelectorAll('.fx-aurora b');
+          for (let i = 0; i < aur.length; i += 1) add(aur[i], 'aurora', i * 2.1);
+        }
+        add(fxBack.querySelector ? fxBack.querySelector('.fx-rays') : null, 'rays', 0);
+        add(fxBack.querySelector ? fxBack.querySelector('.fx-rings .r1') : null, 'ring1', 0);
+        add(fxBack.querySelector ? fxBack.querySelector('.fx-rings .r2') : null, 'ring2', 0);
+        add(fxBack.querySelector ? fxBack.querySelector('.fx-burst') : null, 'burst', 0);
+        if (fxFront) {
+          add(fxFront.querySelector ? fxFront.querySelector('.fx-beam') : null, 'beam', 0);
+          if (typeof fxFront.querySelectorAll === 'function') {
+            const sp = fxFront.querySelectorAll('.fx-sparks i');
+            for (let i = 0; i < sp.length; i += 1) add(sp[i], 'spark', i * 1.71);
+          }
+        }
+        const shapes = fxBack.querySelector ? fxBack.querySelector('.fx-shapes') : null;
+        if (shapes && shapes.children) {
+          for (let i = 0; i < shapes.children.length; i += 1) {
+            const el = shapes.children[i];
+            const cn = typeof el.className === 'string' ? el.className : '';
+            if (cn.indexOf('fx-eq') >= 0) continue;
+            let kind = '';
+            if (cn.indexOf('shard') >= 0) kind = 'shard';
+            else if (cn.indexOf('sunpaper') >= 0) kind = 'papersun';
+            else if (cn.indexOf('sun') >= 0) kind = 'sun';
+            else if (cn.indexOf('hill') >= 0) kind = 'hill';
+            else if (cn.indexOf('film') >= 0) kind = 'film';
+            else if (cn.indexOf('gate') >= 0) kind = 'gate';
+            else if (cn.indexOf('orbit') >= 0) kind = 'orbit';
+            else if (cn.indexOf('gcard') >= 0) kind = 'gcard';
+            else if (cn.indexOf('bigtype') >= 0) kind = 'bigtype';
+            else if (cn.indexOf('rule') >= 0) kind = 'rule';
+            else if (cn.indexOf('col') >= 0) kind = 'col';
+            else if (cn.indexOf('spot') >= 0) kind = 'spot';
+            else if (cn.indexOf('lyric') >= 0) kind = 'lyric';
+            else if (cn.indexOf('focus-core') >= 0) kind = 'focus';
+            else if (cn.indexOf('focus-dot') >= 0) kind = 'dot';
+            else if (cn.indexOf('smoke') >= 0) kind = 'smoke';
+            else if (cn.indexOf('note') >= 0) kind = 'note';
+            else if (cn.indexOf('pixel-grid') >= 0) kind = 'grid';
+            else if (cn.indexOf('holo-grid') >= 0) kind = 'hologrid';
+            else if (cn.indexOf('scan') >= 0) kind = 'scan';
+            else if (cn.indexOf('petal') >= 0) kind = 'petal';
+            else if (cn.indexOf('radar') >= 0) kind = 'radar';
+            else if (cn.indexOf('filament') >= 0) kind = 'filament';
+            else if (cn.indexOf('amber-line') >= 0) kind = 'amberline';
+            else if (cn.indexOf('reel') >= 0) kind = 'reel';
+            else if (cn.indexOf('tape-line') >= 0) kind = 'tapeline';
+            else if (cn.indexOf('ribbon') >= 0) kind = 'ribbon';
+            else if (cn.indexOf('letter') >= 0) kind = 'letter';
+            else if (cn.indexOf('vu') >= 0) kind = 'vu';
+            if (kind) add(el, kind, i * 1.31);
+          }
+        }
+        return { back: fxBack, front: fxFront, list };
+      } catch {
+        return null;
+      }
+    }
+
+    function resetFoliaMotion(root) {
+      try {
+        if (fxMotifsCache && fxMotifsCache.list) {
+          for (let i = 0; i < fxMotifsCache.list.length; i += 1) {
+            const el = fxMotifsCache.list[i].el;
+            if (el && el.style) {
+              el.style.removeProperty('transform');
+              el.style.removeProperty('opacity');
+            }
+          }
+        }
+      } catch {}
+      fxMotifsCache = null;
+      fxMusicPhase = 0;
+    }
+
+    function updateFoliaMotion(root, frame) {
+      try {
+        if (!root || !root.querySelector) return;
+        const fxBack = root.querySelector('.fs-fx.fs-back');
+        if (!fxBack) return;
+        if (!fxMotifsCache || fxMotifsCache.back !== fxBack) fxMotifsCache = collectFoliaMotion(root);
+        if (!fxMotifsCache) return;
+        const ph = Number(frame.phase) || 0;
+        const energy = Math.max(0, Math.min(1, Number(frame.energyVar) || 0));
+        const bass = Math.max(0, Math.min(1, Number(frame.bass) || 0));
+        const mid = Math.max(0, Math.min(1, Number(frame.mid) || 0));
+        const high = Math.max(0, Math.min(1, Number(frame.high) || 0));
+        const pulse = Math.max(0, Math.min(1, Number(frame.pulse) || 0));
+        const n = (v, d) => Number(v).toFixed(typeof d === 'number' ? d : 2);
+        for (let i = 0; i < fxMotifsCache.list.length; i += 1) {
+          const item = fxMotifsCache.list[i];
+          const el = item.el;
+          const p = item.ph;
+          const cn = typeof el.className === 'string' ? el.className : '';
+          let tf = '';
+          let op = null;
+          switch (item.kind) {
+            case 'aurora':
+              tf = `translate3d(${n(Math.sin(ph * 0.42 + p) * 3.2)}%, ${n(Math.cos(ph * 0.36 + p) * 2.6)}%, 0) scale(${n(0.88 + energy * 0.14 + pulse * 0.10, 3)})`;
+              op = 0.22 + energy * 0.30 + pulse * 0.14;
+              break;
+            case 'rays':
+              tf = `rotate(${n(ph * 9, 1)}deg)`;
+              op = 0.08 + mid * 0.30 + pulse * 0.22;
+              break;
+            case 'ring1':
+              tf = `rotate(${n(ph * 16, 1)}deg)`;
+              op = 0.14 + energy * 0.38 + pulse * 0.32;
+              break;
+            case 'ring2':
+              tf = `rotate(${n(-ph * 24, 1)}deg)`;
+              op = 0.10 + mid * 0.42 + pulse * 0.28;
+              break;
+            case 'burst':
+              tf = `scale(${n(0.62 + pulse * 1.25 + energy * 0.08, 3)})`;
+              op = pulse * 0.72;
+              break;
+            case 'beam':
+              tf = `translate3d(${n(Math.sin(ph * 0.55) * 9)}%, ${n(Math.cos(ph * 0.45) * 5)}%, 0) rotate(8deg)`;
+              op = 0.05 + energy * 0.16 + pulse * 0.12;
+              break;
+            case 'spark':
+              tf = `translate3d(${n(Math.sin(ph * 0.9 + p) * 9, 1)}px, ${n(Math.cos(ph * 0.8 + p) * 11, 1)}px, 0) scale(${n(0.55 + high * 1.5 + pulse * 0.5, 2)})`;
+              op = 0.08 + high * 0.62 + pulse * 0.2;
+              break;
+            case 'shard':
+              tf = `translate3d(${n(Math.sin(ph * 0.6 + p) * 2.4)}vmin, ${n(Math.cos(ph * 0.5 + p) * 1.8)}vmin, 0) rotate(${n(p * 38 + Math.sin(ph * 0.5 + p) * 12 + pulse * 10, 1)}deg) scale(${n(0.82 + bass * 0.28 + pulse * 0.12, 3)})`;
+              op = 0.22 + mid * 0.35 + pulse * 0.2;
+              break;
+            case 'sun':
+              tf = `translate3d(${n(Math.sin(ph * 0.4) * 1.6)}%, ${n(Math.cos(ph * 0.34) * 1.2)}%, 0) scale(${n(0.92 + bass * 0.18 + pulse * 0.08, 3)})`;
+              op = 0.56 + energy * 0.28 + pulse * 0.12;
+              break;
+            case 'hill':
+              tf = `translate3d(${n(Math.sin(ph * 0.35 + p) * 2.2)}%, 0, 0) scaleY(${n(0.94 + bass * 0.10 + pulse * 0.04, 3)})`;
+              break;
+            case 'film': {
+              const dir = cn.indexOf('bot') >= 0 ? 1 : -1;
+              tf = `translate3d(${n(dir * ((ph * 22) % 10))}%, 0, 0)`;
+              op = 0.78 + high * 0.12 + pulse * 0.1;
+              break;
+            }
+            case 'gate':
+              op = 0.18 + high * 0.5 + pulse * 0.25;
+              break;
+            case 'orbit':
+              tf = `rotate(${n((cn.indexOf('o2') >= 0 ? -ph * 22 : ph * 15), 1)}deg) scale(${n(0.92 + bass * 0.10 + pulse * 0.06, 3)})`;
+              op = 0.34 + energy * 0.36 + pulse * 0.2;
+              break;
+            case 'gcard':
+              tf = `translate3d(${n(Math.sin(ph * 0.75 + p) * 3)}vmin, ${n(Math.cos(ph * 0.65 + p) * 3.5 - pulse * 1.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.5 + p) * 8, 1)}deg) scale(${n(0.94 + bass * 0.10 + pulse * 0.06, 3)})`;
+              op = 0.24 + mid * 0.34 + pulse * 0.12;
+              break;
+            case 'bigtype':
+              tf = `translate3d(${n(Math.sin(ph * 0.32) * 3.5)}%, ${n(Math.cos(ph * 0.28) * 1.2)}%, 0) scale(${n(1 + bass * 0.03, 3)})`;
+              op = 0.55 + energy * 0.25;
+              break;
+            case 'rule':
+              tf = `translate3d(${n(Math.sin(ph * 0.45 + p) * 2)}%, 0, 0) scaleX(${n(0.72 + mid * 0.28 + pulse * 0.14, 3)})`;
+              op = 0.30 + mid * 0.35 + pulse * 0.2;
+              break;
+            case 'col':
+              tf = `translate3d(0, ${n(Math.sin(ph * 0.5 + p) * 1.5)}%, 0) scaleY(${n(0.82 + bass * 0.26 + pulse * 0.08, 3)})`;
+              op = 0.5 + energy * 0.25;
+              break;
+            case 'spot':
+              tf = `rotate(${n(-12 + Math.sin(ph * 0.75 + p) * 22 + pulse * 10, 1)}deg) scale(${n(0.94 + bass * 0.12 + pulse * 0.10, 3)})`;
+              op = 0.20 + mid * 0.34 + pulse * 0.24;
+              break;
+            case 'lyric':
+              tf = `translate3d(${n(Math.sin(ph * 0.9 + p) * 1.4)}%, 0, 0) scaleX(${n(0.62 + mid * 0.34 + pulse * 0.2, 3)})`;
+              op = 0.28 + energy * 0.32 + pulse * 0.18;
+              break;
+            case 'focus':
+              tf = `scale(${n(0.84 + bass * 0.22 + pulse * 0.22, 3)})`;
+              op = 0.24 + energy * 0.30 + pulse * 0.22;
+              break;
+            case 'dot':
+              tf = `translate3d(0, ${n(Math.sin(ph * 1.2 + p) * 2.2)}vmin, 0) scale(${n(0.7 + pulse * 1.5 + high * 0.4, 3)})`;
+              op = 0.2 + high * 0.55 + pulse * 0.3;
+              break;
+            case 'smoke':
+              tf = `translate3d(${n(Math.sin(ph * 0.32 + p) * 4.5)}%, ${n(Math.cos(ph * 0.27 + p) * 3.5)}%, 0) scale(${n(0.94 + bass * 0.14 + pulse * 0.08, 3)})`;
+              op = 0.22 + energy * 0.28 + pulse * 0.14;
+              break;
+            case 'note':
+              tf = `translate3d(${n(Math.sin(ph * 0.7 + p) * 2.8)}vmin, ${n(Math.cos(ph * 0.55 + p) * 3.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.6 + p) * 10, 1)}deg) scale(${n(0.88 + mid * 0.18 + pulse * 0.2, 3)})`;
+              op = 0.26 + mid * 0.42 + pulse * 0.16;
+              break;
+            case 'grid':
+              tf = `translate3d(0, ${n(-((ph * 6) % 6))}vmin, 0)`;
+              op = 0.20 + energy * 0.24 + pulse * 0.08;
+              break;
+            case 'scan':
+              tf = `translate3d(0, ${n((ph * 13) % 110)}vh, 0)`;
+              op = 0.16 + high * 0.55 + pulse * 0.25;
+              break;
+            case 'petal':
+              tf = `translate3d(${n(Math.sin(ph * 0.55 + p) * 3.8)}vmin, ${n(Math.cos(ph * 0.45 + p) * 3.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.5 + p) * 24 + p * 30, 1)}deg) scale(${n(0.86 + mid * 0.22 + pulse * 0.14, 3)})`;
+              op = 0.30 + mid * 0.34 + pulse * 0.14;
+              break;
+            case 'papersun':
+              tf = `translate3d(${n(Math.sin(ph * 0.3) * 1.4)}%, 0, 0) scale(${n(0.94 + bass * 0.12 + pulse * 0.06, 3)})`;
+              op = 0.52 + energy * 0.25;
+              break;
+            case 'radar':
+              tf = `rotate(${n(ph * 22 + p * 20, 1)}deg) scale(${n(0.9 + bass * 0.10 + pulse * 0.10, 3)})`;
+              op = 0.16 + mid * 0.38 + pulse * 0.24;
+              break;
+            case 'hologrid':
+              tf = `perspective(42vmin) rotateX(62deg) translate3d(0, ${n((ph * 2.2) % 5)}vmin, 0)`;
+              op = 0.18 + energy * 0.26 + pulse * 0.08;
+              break;
+            case 'filament':
+              tf = `scale(${n(0.88 + bass * 0.16 + pulse * 0.16, 3)})`;
+              op = 0.36 + energy * 0.30 + pulse * 0.22;
+              break;
+            case 'amberline':
+              tf = `scaleX(${n(0.7 + bass * 0.5 + pulse * 0.2, 3)})`;
+              op = 0.35 + energy * 0.4;
+              break;
+            case 'reel':
+              tf = `rotate(${n(ph * 50 + p * 20, 1)}deg) scale(${n(0.9 + bass * 0.08 + pulse * 0.12, 3)})`;
+              op = 0.38 + energy * 0.30 + pulse * 0.14;
+              break;
+            case 'tapeline':
+              tf = `translate3d(${n(Math.sin(ph * 0.8) * 2)}%, 0, 0)`;
+              op = 0.35 + energy * 0.35 + pulse * 0.2;
+              break;
+            case 'ribbon':
+              tf = `translate3d(${n(Math.sin(ph * 0.42 + p) * 5)}%, ${n(Math.cos(ph * 0.34 + p) * 2.5)}%, 0) rotate(${n(Math.sin(ph * 0.32 + p) * 7, 1)}deg) scale(${n(0.94 + energy * 0.12 + pulse * 0.08, 3)})`;
+              op = 0.28 + energy * 0.28 + pulse * 0.14;
+              break;
+            case 'letter':
+              tf = `translate3d(0, ${n((cn.indexOf('top') >= 0 ? -1 : 1) * (energy * 1.4))}vmin, 0)`;
+              break;
+            case 'vu':
+              op = 0.5 + energy * 0.4 + pulse * 0.1;
+              break;
+            default:
+              break;
+          }
+          if (el.style) {
+            if (tf) el.style.transform = tf;
+            if (op !== null) el.style.opacity = n(op, 3);
+          }
         }
       } catch {}
     }
@@ -1634,6 +1843,8 @@ module.exports = defineMelunePlugin({
       let mid = 0;
       let high = 0;
       let bassSlow = 0;
+      let prevBands = new Array(16).fill(0);
+      let fluxSlow = 0;
       let beatPulse = 0;
       let transient = 0;
       let lastSignalAt = 0;
@@ -1680,6 +1891,17 @@ module.exports = defineMelunePlugin({
             midRaw = avg(Math.min(3, n - 1), Math.min(9, n));
             highRaw = avg(Math.min(9, n - 1), n);
           }
+          let flux = 0;
+          if (hasSpectrum) {
+            const normB = (v) => Math.max(0, Math.min(1, ((Number(v) || 0) - 0.08) / 0.86));
+            for (let bi = 0; bi < 16; bi += 1) {
+              const cur = normB(spectrum[Math.min(bi, spectrum.length - 1)]);
+              flux += Math.max(0, cur - prevBands[bi]);
+              prevBands[bi] = cur;
+            }
+            flux /= 16;
+          }
+          fluxSlow = follow(fluxSlow, flux, 3.0, 1.2, dt);
           const energyRaw = audio.energy;
           if (!hasSpectrum && energyRaw > 0) {
             bassRaw = energyRaw;
@@ -1700,8 +1922,10 @@ module.exports = defineMelunePlugin({
           // 低频鼓点检测：当前低频明显高于慢速均值时打一拍，再按指数衰减
           let hit = false;
           if (realSignal && hasSpectrum) {
-            const threshold = Math.max(0.10, bassSlow * 1.26);
-            hit = bassRaw > threshold && (bassRaw - bassSlow) > 0.035 && (nowSafe - lastBeatAt) > 130;
+            const threshold = Math.max(0.10, bassSlow * 1.22);
+            const bassHit = bassRaw > threshold && (bassRaw - bassSlow) > 0.03;
+            const fluxHit = flux > Math.max(0.03, fluxSlow * 1.45) && flux > 0.025;
+            hit = (bassHit || fluxHit) && (nowSafe - lastBeatAt) > 110;
           }
           if (hit) {
             beatPulse = 1;
@@ -1739,6 +1963,7 @@ module.exports = defineMelunePlugin({
             beatVar = 0.14 + ambient * 0.08;
             swayVar = 0.5 + 0.5 * Math.sin(t * 0.55);
           }
+          fxMusicPhase += dt * (realSignal ? (0.55 + smoothEnergy * 1.55 + beatPulse * 1.35) : 0.30);
           rootNow.style.setProperty('--fs-beat', beatVar.toFixed(3));
           rootNow.style.setProperty('--fs-pulse', pulseVar.toFixed(3));
           rootNow.style.setProperty('--fs-energy', energyVar.toFixed(3));
@@ -1746,8 +1971,8 @@ module.exports = defineMelunePlugin({
           rootNow.style.setProperty('--fs-mid', midVar.toFixed(3));
           rootNow.style.setProperty('--fs-high', highVar.toFixed(3));
           rootNow.style.setProperty('--fs-sway', swayVar.toFixed(3));
-          if (skinId !== 'default') {
-            drawFoliaFx(rootNow, {
+          if (!isPlainStage(getSkin(skinId))) {
+            const frame = {
               spectrum,
               hasSpectrum,
               energyRaw,
@@ -1759,7 +1984,11 @@ module.exports = defineMelunePlugin({
               mid: midVar,
               high: highVar,
               now: nowSafe,
-            });
+              phase: fxMusicPhase,
+              flux,
+            };
+            drawFoliaFx(rootNow, frame);
+            updateFoliaMotion(rootNow, frame);
           }
           beatRaf = requestAnimationFrame(step);
         } catch {
@@ -1817,8 +2046,9 @@ module.exports = defineMelunePlugin({
         }
       } catch {}
       const skin = getSkin(prefs.selectedSkin);
-      if (skin.id === 'default') {
+      if (isPlainStage(skin)) {
         stopBeatLoop();
+        resetFoliaMotion(root);
         removeFxLayer(root);
         clearReactiveVars(root);
         try {
@@ -1841,6 +2071,7 @@ module.exports = defineMelunePlugin({
       } catch {}
       if (!isReactive) {
         stopBeatLoop();
+        resetFoliaMotion(root);
         clearReactiveVars(root);
         return;
       }
@@ -1848,6 +2079,7 @@ module.exports = defineMelunePlugin({
         startBeatLoop(root, skin.id);
       } else {
         stopBeatLoop();
+        resetFoliaMotion(root);
         zeroReactiveVars(root);
       }
     }
@@ -1886,7 +2118,7 @@ module.exports = defineMelunePlugin({
       const skin = getSkin(skinId);
       try {
         ensureHostThemeStyle();
-        const isDefault = skin.id === 'default';
+        const isDefault = isPlainStage(skin);
         const root = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
           ? document.querySelector('.ls-root')
           : null;
@@ -1938,7 +2170,7 @@ module.exports = defineMelunePlugin({
         const root = document.querySelector('.ls-root');
         if (root) {
           const curSelSkin = getSkin(prefs.selectedSkin);
-          if (curSelSkin.id === 'default') {
+          if (isPlainStage(curSelSkin)) {
             if (typeof root.removeAttribute === 'function') {
               if (root.getAttribute('data-folia-skin')) root.removeAttribute('data-folia-skin');
               if (root.getAttribute('data-folia-playing')) root.removeAttribute('data-folia-playing');
@@ -2091,7 +2323,7 @@ module.exports = defineMelunePlugin({
       // resolve the selected skin first for its engine (find() picks first matching engine).
       for (const skin of orderedSkins(prefs)) {
         const engine = skinEngine(skin);
-        if (skin.id !== 'default' && !skinCategoryEnabled(prefs, engine)) continue;
+        if (!isPlainStage(skin) && !skinCategoryEnabled(prefs, engine)) continue;
         const isSelected = skin.id === prefs.selectedSkin;
         ctx.registerLandscapeStage({
           id: skinStageId(skin),
@@ -2163,9 +2395,9 @@ module.exports = defineMelunePlugin({
       return list.map((skin) => {
         const meta = skinMeta(skin);
         const selected = skin.id === curSkinId;
-        const serial = skin.id === 'default'
+        const serial = isPlainStage(skin)
           ? '原'
-          : String(allSkins.filter((x) => x.id !== 'default').findIndex((x) => x.id === skin.id) + 1).padStart(2, '0');
+          : String(allSkins.filter((x) => !isPlainStage(x)).findIndex((x) => x.id === skin.id) + 1).padStart(2, '0');
         return `<button type="button" class="card${selected ? ' selected' : ''}" data-skin-id="${skin.id}">
           <div class="thumb">
             ${skinPreviewHtml(skin)}
@@ -2297,7 +2529,7 @@ module.exports = defineMelunePlugin({
             <aside class="rail">
               <div class="brand"><span class="brand-mark">镜</span><div><b>镜面画廊</b><small>SKIN STAGE</small></div></div>
               <div class="cats">${cats}</div>
-              <div class="rail-foot"><b>${SKIN_STAGES.length}</b><small>舞台样式</small></div>
+              <div class="rail-foot"><b>${ALL_STAGES.length}</b><small>舞台样式</small></div>
             </aside>
             <main class="main">
               <header class="head">
@@ -2602,11 +2834,11 @@ module.exports = defineMelunePlugin({
           type: 'hero-banner',
           compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `${SKIN_STAGES.length} 个专属皮肤舞台 · 当前：${curSkin.label} · ${platformLabel}`,
+          subtitle: `15 个特效舞台 + 3 个宿主原生效果 · 当前：${curSkin.label} · ${platformLabel}`,
           tone: 'emerald',
           stats: [
             { label: '当前皮肤舞台', value: curSkin.label },
-            { label: '启用舞台数', value: `${enabledSkinCount}/${SKIN_STAGES.length}` },
+            { label: '启用舞台数', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
           ],
         },
         {
@@ -2624,8 +2856,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'notice',
           tone: 'info',
-          title: `横屏皮肤舞台：${SKIN_STAGES.length} 个舞台样式`,
-          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧首位「默认」分类是不加任何皮肤主题与 FX 动效的宿主原生界面，其后是「经典 / 律动 / 趣玩 / 怀旧」；右侧每张卡片都是完整横屏舞台卡面（封面或矩阵/3D 墙/黑胶时钟微缩界面 + 标题歌词 + 进度条 + HUD），14 套特效舞台支持随真实音乐驱动的动态图形、径向频谱画布与逐频段均衡器，当前舞台带主题色描边与对勾。',
+          title: `横屏舞台：${ALL_STAGES.length} 个舞台样式（15 特效 + 3 宿主原生）`,
+          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧首位「默认」分类包含宿主原生的默认舞台、矩阵引擎、3D 引擎与时钟屏保（不加任何皮肤主题与 FX 动效），其后是「经典 / 律动 / 趣玩 / 怀旧」；右侧每张卡片都是完整横屏舞台卡面（封面或矩阵/3D 墙/黑胶时钟微缩界面 + 标题歌词 + 进度条 + HUD），14 套特效舞台支持随真实音乐驱动的动态图形、径向频谱画布与逐频段均衡器，当前舞台带主题色描边与对勾。',
         },
         ...(hasLandscapeStage
           ? []
@@ -2948,7 +3180,7 @@ module.exports = defineMelunePlugin({
           items: [
             { label: '当前皮肤舞台', value: `${curSkin.label}${skinCustomized ? ' · 微调' : ''}` },
             { label: '当前引擎', value: engineLabel(skinEngine(curSkin)) },
-            { label: '启用舞台数', value: `${enabledSkinCount}/${SKIN_STAGES.length}` },
+            { label: '启用舞台数', value: `${enabledSkinCount}/${ALL_STAGES.length}` },
             { label: '舞台 ID', value: skinStageId(curSkin) },
             { label: '运行端', value: platformLabel },
             { label: '横屏舞台', value: hasLandscapeStage ? '可用' : '未开放' },
@@ -2975,7 +3207,7 @@ module.exports = defineMelunePlugin({
             { label: '维护', value: '忘忧' },
             { label: '许可', value: 'MIT' },
             { label: '舞台引擎', value: '4 套' },
-            { label: '皮肤舞台', value: `${SKIN_STAGES.length} 个` },
+            { label: '皮肤舞台', value: `${SKIN_STAGES.length} 个特效 + 3 个原生` },
           ],
         },
         {
@@ -2988,7 +3220,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重写',
-          text: '14 套特效舞台 + 1 个默认舞台全部注册为独立横屏舞台（registerLandscapeStage），宿主当前只开放 4 类渲染引擎，本插件在每类引擎之上为舞台分别做了独立主题层、专属动态图形与完整舞台参数；选择「默认舞台」时不加载任何皮肤主题、FX 层与律动变量，完全恢复宿主原生界面。右上角「皮肤」按钮打开全屏皮肤画廊（左侧首位「默认」+ 经典 / 律动 / 趣玩 / 怀旧，右侧完整舞台卡面预览 + 主题色选中对勾）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
+          text: '14 套特效舞台 + 1 个默认舞台 + 3 个宿主原生效果（矩阵引擎 / 3D 引擎 / 时钟屏保）全部注册为独立横屏舞台（registerLandscapeStage），宿主当前只开放 4 类渲染引擎，本插件在每类引擎之上为舞台分别做了独立主题层、专属动态图形与完整舞台参数；默认分类中的默认舞台与三个宿主原生效果都不加载任何皮肤主题、FX 层与律动变量，完全恢复宿主原生界面。右上角「皮肤」按钮打开全屏皮肤画廊（左侧首位「默认」含默认舞台 / 矩阵引擎 / 3D 引擎 / 时钟屏保，其后经典 / 律动 / 趣玩 / 怀旧，右侧完整舞台卡面预览 + 主题色选中对勾）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
         },
         {
           type: 'kv-grid',
@@ -3027,7 +3259,7 @@ module.exports = defineMelunePlugin({
         else bodyBlocks = renderLookTab(curSkinId, enabledSkinCount, skinCustomized);
 
         return {
-          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · ${SKIN_STAGES.length} 个皮肤舞台 · 五类设置分区`,
+          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · 15 特效 + 3 原生舞台 · 五类设置分区`,
           sections: [
             {
               blocks: [
