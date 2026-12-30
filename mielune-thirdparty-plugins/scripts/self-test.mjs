@@ -242,8 +242,8 @@ async function main() {
     const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks } = await runPlugin(dir);
 
     if (manifest.id === 'melune-daily-checkin') {
-      assert.strictEqual(manifest.name, '畅听签到', '畅听签到 1.3.2：显示名保持四字「畅听签到」');
-      assert.strictEqual(manifest.version, '1.3.2', '畅听签到 1.3.2：版本号正确');
+      assert.strictEqual(manifest.name, '畅听签到', '畅听签到 1.3.3：显示名保持四字「畅听签到」');
+      assert.strictEqual(manifest.version, '1.3.3', '畅听签到 1.3.3：版本号正确');
       assert.strictEqual(panel.getBadge().tone, 'muted', '畅听签到：未登录徽标 tone 合法');
       const today = (() => {
         const d = new Date();
@@ -253,6 +253,7 @@ async function main() {
       const account = { userid: '10001', nickname: '测试用户', isVip: true, tvipEndTime: '2027-02-10 11:14:07', vipEndTime: '' };
       kugouState.account = account;
       kugouState.accounts = [account];
+      let vipDetailVariant = 'concept-s';
       const routeHandler = (route) => {
         if (route === '/youth/day/vip') return { status: 200, body: { status: 1, error_code: 0, error_msg: '领取成功' } };
         if (route === '/youth/day/vip/upgrade') return { status: 200, body: { status: 1, error_code: 0, error_msg: '升级成功' } };
@@ -263,18 +264,33 @@ async function main() {
             body: {
               status: 1,
               error_code: 0,
-              data: {
-                user_type: 1 | 16,
-                vip_type: 1,
-                su_vip_end_time: '2027-01-02 03:42:50',
-                vip_end_time: '',
-                busi_vip: [
-                  { product_type: 'svip', is_vip: 1, vip_end_time: '2027-01-02 03:42:50' },
-                  { product_type: 'tvip', is_vip: 1, vip_end_time: '2027-02-10 11:14:07' },
-                ],
-              },
+              data: vipDetailVariant === 'standard'
+                ? {
+                    user_type: 1 | 16,
+                    vip_type: 1,
+                    su_vip_end_time: '2027-01-02 03:42:50',
+                    vip_end_time: '',
+                    busi_vip: [
+                      { product_type: 'svip', is_vip: 1, vip_end_time: '2027-01-02 03:42:50' },
+                      { product_type: 'tvip', is_vip: 1, vip_end_time: '2027-02-10 11:14:07' },
+                    ],
+                  }
+                : {
+                    // 真实概念版接口常见形态：没有 user_type，仅有 s_vip_end_time（单 s）与 busi_vip。
+                    vip_type: 5,
+                    is_vip: 0,
+                    vip_end_time: '2024-01-01 00:00:00',
+                    s_vip_end_time: '2027-01-02 03:42:50',
+                    busi_vip: [
+                      { busi_type: 'concept', product_type: 'svip', is_vip: 1, vip_end_time: '2027-01-02 03:42:50' },
+                      { busi_type: 'concept', product_type: 'tvip', is_vip: 1, vip_end_time: '2027-02-10 11:14:07' },
+                    ],
+                  },
             },
           };
+        }
+        if (route === '/youth/union/vip') {
+          return { status: 200, body: { status: 1, error_code: 0, data: {} } };
         }
         if (route === '/user/batch/union/vipinfo') {
           return { status: 200, body: { status: 1, error_code: 0, data: { busi_vip: { '10001': [] } } } };
@@ -284,35 +300,35 @@ async function main() {
       kugouState.routeHandler = routeHandler;
       assert.ok(launchHooks.length === 1 && authLoginHooks.length === 1, '畅听签到：注册启动与登录自动签到钩子');
       const cfg0 = JSON.parse(ctx.store.get('config.v1'));
-      assert.strictEqual(cfg0.autoRunOnLaunch, false, '畅听签到 1.3.2：首次安装自动签到默认关闭');
-      assert.strictEqual(cfg0.configVersion, 2, '畅听签到 1.3.2：配置版本升级到 v2');
+      assert.strictEqual(cfg0.autoRunOnLaunch, false, '畅听签到 1.3.3：首次安装自动签到默认关闭');
+      assert.strictEqual(cfg0.configVersion, 2, '畅听签到 1.3.3：配置版本升级到 v2');
       await launchHooks[0]();
       await new Promise((r) => setTimeout(r, 40));
       assert.strictEqual(
         kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length,
         0,
-        '畅听签到 1.3.2：关闭状态下软件启动不会自动签到',
+        '畅听签到 1.3.3：关闭状态下软件启动不会自动签到',
       );
       const offView = panel.render();
       validateView(offView, manifest.id);
       const autoSectionOff = offView.sections.find((s) => s.title === '自动化设置');
       const autoToggleOff = autoSectionOff && autoSectionOff.blocks.find((b) => b.type === 'toggle' && b.id === 'autoRunOnLaunch');
-      assert.ok(autoToggleOff && autoToggleOff.value === false, '畅听签到 1.3.2：自动化设置显示自动签到开关且默认关闭');
-      assert.ok(!autoSectionOff.blocks.some((b) => b.type === 'notice'), '畅听签到 1.3.2：自动化设置不再显示开关提示卡片');
+      assert.ok(autoToggleOff && autoToggleOff.value === false, '畅听签到 1.3.3：自动化设置显示自动签到开关且默认关闭');
+      assert.ok(!autoSectionOff.blocks.some((b) => b.type === 'notice'), '畅听签到 1.3.3：自动化设置不再显示开关提示卡片');
       // 打开开关后立即执行一次自动签到
       await panel.onAction('toggle_config', { id: 'autoRunOnLaunch', value: true });
       await new Promise((r) => setTimeout(r, 90));
       const cfgOn = JSON.parse(ctx.store.get('config.v1'));
-      assert.strictEqual(cfgOn.autoRunOnLaunch, true, '畅听签到 1.3.2：打开开关写入配置');
+      assert.strictEqual(cfgOn.autoRunOnLaunch, true, '畅听签到 1.3.3：打开开关写入配置');
       assert.strictEqual(
         kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length,
         1,
-        '畅听签到 1.3.2：打开开关后立即执行自动签到',
+        '畅听签到 1.3.3：打开开关后立即执行自动签到',
       );
       assert.strictEqual(
         kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip/upgrade').length,
         1,
-        '畅听签到 1.3.2：自动签到包含特权升级',
+        '畅听签到 1.3.3：自动签到包含特权升级',
       );
       panel.render();
       await new Promise((r) => setTimeout(r, 60));
@@ -322,41 +338,46 @@ async function main() {
       const benefitsSection = view2.sections.find((s) => s.title === '酷狗会员权益矩阵');
       assert.ok(benefitsSection, '畅听签到：酷狗会员权益矩阵区块存在');
       const benefitGrid = benefitsSection.blocks.find((b) => b.type === 'kv-grid');
-      assert.strictEqual(benefitGrid, undefined, '畅听签到 1.3.2：权益矩阵不再使用会单行截断的 kv-grid');
+      assert.strictEqual(benefitGrid, undefined, '畅听签到 1.3.3：权益矩阵不再使用会单行截断的 kv-grid');
       const benefitNotices = benefitsSection.blocks.filter((b) => b.type === 'notice' && ['超级 VIP', '豪华 VIP', '概念版 VIP', '畅听 VIP'].includes(b.title));
-      assert.strictEqual(benefitNotices.length, 4, '畅听签到 1.3.2：权益矩阵使用 4 张可换行卡片完整展示');
+      assert.strictEqual(benefitNotices.length, 4, '畅听签到 1.3.3：权益矩阵使用 4 张可换行卡片完整展示');
       assert.deepStrictEqual(
         benefitNotices.map((b) => b.title),
         ['超级 VIP', '豪华 VIP', '概念版 VIP', '畅听 VIP'],
-        '畅听签到 1.3.2：权益名称与截图一致',
+        '畅听签到 1.3.3：权益名称与截图一致',
       );
-      assert.ok(text.includes('生效中 · 有效期至 2027-01-02 03:42:50'), '畅听签到 1.3.2：超级 / 概念版 VIP 完整展示到期时间');
-      assert.ok(text.includes('生效中 · 有效期至 2027-02-10 11:14:07'), '畅听签到 1.3.2：畅听 VIP 完整展示到期时间');
-      assert.ok(benefitNotices[1].text === '未开通', '畅听签到 1.3.2：未开通会员显示未开通');
-      assert.ok(!text.includes('软件运行自动静默签到已开启') && !text.includes('软件运行自动静默签到已关闭'), '畅听签到 1.3.2：开启状态同样不显示提示卡片');
-      assert.ok(code.includes('CONFIG_VERSION') && code.includes('if (!config.autoRunOnLaunch) return;'), '畅听签到 1.3.2：自动签到受开关控制');
+      assert.strictEqual(benefitNotices[0].text, '生效中 · 有效期至 2027-01-02 03:42:50', '畅听签到 1.3.3：概念版接口缺少 user_type 但 s_vip_end_time 有效时，超级 VIP 正常显示生效中');
+      assert.strictEqual(benefitNotices[2].text, '生效中 · 有效期至 2027-01-02 03:42:50', '畅听签到 1.3.3：概念版 VIP 完整展示到期时间');
+      assert.ok(text.includes('生效中 · 有效期至 2027-02-10 11:14:07'), '畅听签到 1.3.3：畅听 VIP 完整展示到期时间');
+      assert.ok(benefitNotices[1].text === '未开通', '畅听签到 1.3.3：未开通会员显示未开通');
+      assert.ok(!text.includes('软件运行自动静默签到已开启') && !text.includes('软件运行自动静默签到已关闭'), '畅听签到 1.3.3：开启状态同样不显示提示卡片');
+      assert.ok(code.includes('CONFIG_VERSION') && code.includes('if (!config.autoRunOnLaunch) return;'), '畅听签到 1.3.3：自动签到受开关控制');
       const vipDetailBefore = kugouState.routeCalls.filter((c) => c.route === '/user/vip/detail').length;
+      vipDetailVariant = 'standard';
       await panel.onAction('refresh_benefits');
       assert.ok(kugouState.routeCalls.filter((c) => c.route === '/user/vip/detail').length > vipDetailBefore, '畅听签到：刷新会员权益会重新拉取接口');
+      assert.ok(kugouState.routeCalls.some((c) => c.route === '/youth/union/vip'), '畅听签到 1.3.3：同时请求 /youth/union/vip 合并补充字段');
       assert.ok(toasts.some((t) => t.includes('已刷新酷狗会员权益')), '畅听签到：刷新权益有成功提示');
+      const standardBenefitNotices = panel.render().sections.find((s) => s.title === '酷狗会员权益矩阵').blocks.filter((b) => b.type === 'notice' && ['超级 VIP', '豪华 VIP', '概念版 VIP', '畅听 VIP'].includes(b.title));
+      assert.strictEqual(standardBenefitNotices[0].text, '生效中 · 有效期至 2027-01-02 03:42:50', '畅听签到 1.3.3：标准 user_type & 16 + su_vip_end_time 形态同样识别超级 VIP');
       await panel.onAction('claim_active');
       assert.ok(kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length >= 2, '畅听签到：手动一键今日签到仍可用');
       assert.ok(JSON.parse(ctx.store.get('history.v1'))['10001'].claimed.includes(today), '畅听签到：签到后写入历史记录');
       // 关闭开关后不再自动签到
       await panel.onAction('toggle_config', { id: 'autoRunOnLaunch', value: false });
       const cfgOff = JSON.parse(ctx.store.get('config.v1'));
-      assert.strictEqual(cfgOff.autoRunOnLaunch, false, '畅听签到 1.3.2：关闭开关写入配置');
+      assert.strictEqual(cfgOff.autoRunOnLaunch, false, '畅听签到 1.3.3：关闭开关写入配置');
       const vipCallsBeforeOff = kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length;
       await launchHooks[0]();
       await new Promise((r) => setTimeout(r, 40));
       assert.strictEqual(
         kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length,
         vipCallsBeforeOff,
-        '畅听签到 1.3.2：关闭状态再次触发启动不会自动签到',
+        '畅听签到 1.3.3：关闭状态再次触发启动不会自动签到',
       );
       const offView2 = panel.render();
       const autoToggleOff2 = offView2.sections.find((s) => s.title === '自动化设置').blocks.find((b) => b.type === 'toggle' && b.id === 'autoRunOnLaunch');
-      assert.ok(autoToggleOff2 && autoToggleOff2.value === false, '畅听签到 1.3.2：关闭后开关状态同步为关');
+      assert.ok(autoToggleOff2 && autoToggleOff2.value === false, '畅听签到 1.3.3：关闭后开关状态同步为关');
       if (typeof plugin.teardown === 'function') await plugin.teardown();
 
       // 旧版 v1.3.0 强制开启配置迁移：升级后默认改为关闭，避免继续自动签到
@@ -369,13 +390,13 @@ async function main() {
       await legacyPlugin.setup(legacy.ctx);
       await new Promise((r) => setTimeout(r, 40));
       const legacyCfg = JSON.parse(legacy.store.get('config.v1'));
-      assert.strictEqual(legacyCfg.autoRunOnLaunch, false, '畅听签到 1.3.2：从 1.3.0 升级后自动签到开关默认关闭');
-      assert.strictEqual(legacyCfg.configVersion, 2, '畅听签到 1.3.2：旧配置迁移为 v2');
-      assert.strictEqual(legacy.kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length, 0, '畅听签到 1.3.2：迁移后不会因旧强制开启配置而自动签到');
+      assert.strictEqual(legacyCfg.autoRunOnLaunch, false, '畅听签到 1.3.3：从 1.3.0 升级后自动签到开关默认关闭');
+      assert.strictEqual(legacyCfg.configVersion, 2, '畅听签到 1.3.3：旧配置迁移为 v2');
+      assert.strictEqual(legacy.kugouState.routeCalls.filter((c) => c.route === '/youth/day/vip').length, 0, '畅听签到 1.3.3：迁移后不会因旧强制开启配置而自动签到');
       const legacyToggle = legacy.getPanel().render().sections.find((s) => s.title === '自动化设置').blocks.find((b) => b.type === 'toggle' && b.id === 'autoRunOnLaunch');
-      assert.ok(legacyToggle && legacyToggle.value === false, '畅听签到 1.3.2：迁移后开关显示关闭');
+      assert.ok(legacyToggle && legacyToggle.value === false, '畅听签到 1.3.3：迁移后开关显示关闭');
       if (typeof legacyPlugin.teardown === 'function') await legacyPlugin.teardown();
-      ok('畅听签到 v1.3.2：权益卡片完整换行不截断 · 自动签到开关默认关闭 · 删除开关提示卡片 · 旧强制开启配置迁移关闭');
+      ok('畅听签到 v1.3.3：修复超级 VIP 权益识别（s_vip_end_time / union 合并） · 权益卡片完整换行不截断 · 自动签到开关默认关闭 · 删除提示卡片 · 旧配置迁移关闭');
       continue;
     }
 
@@ -2454,7 +2475,7 @@ async function main() {
           downloadUrl: `https://example.com/${id}.js`,
         });
         const vOwn = [
-          V_MANIFEST('melune-daily-checkin', '畅听签到', '1.3.2', SHA('1'), 'calendar-check', 'account'),
+          V_MANIFEST('melune-daily-checkin', '畅听签到', '1.3.3', SHA('1'), 'calendar-check', 'account'),
           V_MANIFEST('melune-genre-radio', '曲风电台', '1.5.7', SHA('2'), 'layout-grid', 'audio'),
           V_MANIFEST('melune-multi-import', '多平台歌单迁移', '2.1.2', SHA('3'), 'playlist-add', 'utility'),
           V_MANIFEST('melune-updater', '插件更新', '1.2.5', SHA('4'), 'tool', 'utility'),

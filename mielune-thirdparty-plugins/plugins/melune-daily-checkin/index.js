@@ -1,4 +1,4 @@
-// melune-daily-checkin / 畅听签到 v1.3.2 (melune-ext/v1)
+// melune-daily-checkin / 畅听签到 v1.3.3 (melune-ext/v1)
 // One-tap daily VIP claim, full 4-step concept tasks, full-month cloud calendar sync,
 // KuGou membership benefits matrix (超级 VIP / 豪华 VIP / 概念版 VIP / 畅听 VIP),
 // opt-in silent auto check-in when the app launches / account logs in (off by default),
@@ -11,7 +11,7 @@ module.exports = defineMelunePlugin({
     const HISTORY_KEY = 'history.v1';
     const CONFIG_KEY = 'config.v1';
     const RISK_BLOCK_KEY = 'riskBlock.v1';
-    const BENEFITS_KEY = 'benefits.v1';
+    const BENEFITS_KEY = 'benefits.v2';
     const RISK_COOLDOWN_MS = 12 * 60 * 60_000;
     const AUTO_FALLBACK_DELAY_MS = 4500;
     const CONFIG_VERSION = 2;
@@ -72,45 +72,113 @@ module.exports = defineMelunePlugin({
       return { active: isActive, endTime: isActive ? formatted : '' };
     }
 
-    // Matches EchoMusic / KuGou account rules:
-    // super VIP = user_type bit 16, deluxe VIP = vip_type 6,
+    // Matches KuGou account rules:
+    // super VIP = user_type bit 16, or a future su_vip_end_time / s_vip_end_time;
+    // deluxe VIP = vip_type 6 (or an explicit 豪华 VIP name);
     // concept VIP = busi_vip product_type svip, listen VIP = busi_vip product_type tvip.
+    function toVipProducts(value) {
+      if (Array.isArray(value)) return value.filter((item) => item && typeof item === 'object');
+      if (value && typeof value === 'object') return Object.values(value).filter((item) => item && typeof item === 'object');
+      return [];
+    }
+
+    function isActiveVipProduct(item) {
+      if (!item || typeof item !== 'object') return false;
+      const flag = item.is_vip !== undefined && item.is_vip !== null ? item.is_vip : item.vip_valid;
+      const active = flag === true || Number(flag) === 1;
+      const endTime = item.vip_end_time || item.vip_endtime || item.expire_time || item.end_time || '';
+      return active && isVipTimeFuture(endTime);
+    }
+
+    function pickNonEmptyText() {
+      for (let i = 0; i < arguments.length; i += 1) {
+        const value = arguments[i];
+        if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+      }
+      return '';
+    }
+
+    // /user/vip/detail and /youth/union/vip may expose different top-level fields
+    // (for example user_type / su_vip_end_time vs s_vip_end_time), so merge both
+    // responses before parsing instead of letting a sparse response hide an active tier.
+    function mergeVipDetailData(primary, secondary) {
+      const a = primary && typeof primary === 'object' && !Array.isArray(primary) ? primary : null;
+      const b = secondary && typeof secondary === 'object' && !Array.isArray(secondary) ? secondary : null;
+      if (!a && !b) return null;
+      const merged = { ...(a || {}) };
+      if (b) {
+        for (const [key, value] of Object.entries(b)) {
+          const current = merged[key];
+          const empty = current === undefined || current === null || current === ''
+            || (Array.isArray(current) && current.length === 0);
+          if (empty && value !== undefined && value !== null && value !== '') merged[key] = value;
+        }
+      }
+      const combined = [...toVipProducts(a && a.busi_vip), ...toVipProducts(b && b.busi_vip)];
+      if (combined.length) {
+        const seen = new Set();
+        merged.busi_vip = combined.filter((item) => {
+          const key = [item.busi_type, item.product_type, item.is_vip, item.vip_end_time]
+            .map((v) => String(v === undefined || v === null ? '' : v))
+            .join('|');
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      }
+      return merged;
+    }
+
     function parseVipMatrix(detailData, unionList) {
       const data = detailData && typeof detailData === 'object' ? detailData : {};
-      let products = Array.isArray(data.busi_vip) ? data.busi_vip : [];
-      if (!products.length && data.busi_vip && typeof data.busi_vip === 'object') {
-        products = Object.values(data.busi_vip).filter((v) => v && typeof v === 'object');
-      }
+      const combinedProducts = [...toVipProducts(data.busi_vip), ...toVipProducts(unionList)];
+      const seenProducts = new Set();
+      const products = combinedProducts.filter((item) => {
+        const key = [item.busi_type, item.product_type, item.is_vip, item.vip_end_time]
+          .map((v) => String(v === undefined || v === null ? '' : v))
+          .join('|');
+        if (seenProducts.has(key)) return false;
+        seenProducts.add(key);
+        return true;
+      });
       const union = Array.isArray(unionList) ? unionList.filter((v) => v && typeof v === 'object') : [];
-      const activeProduct = (type) => {
-        const match = (arr) => arr.find((item) => {
-          if (!item || typeof item !== 'object') return false;
-          return String(item.product_type || '').toLowerCase() === type
-            && Number(item.is_vip) === 1
-            && isVipTimeFuture(item.vip_end_time);
-        });
-        return match(products) || match(union) || null;
-      };
+      const activeProduct = (type) => products.find((item) => {
+        if (!item || typeof item !== 'object') return false;
+        const productType = String(item.product_type || item.product || '').toLowerCase();
+        return productType === type && isActiveVipProduct(item);
+      }) || null;
 
       const userType = Number(data.user_type);
       const vipType = Number(data.vip_type);
       const superByType = Number.isFinite(userType) && userType >= 0 && (userType & 16) !== 0;
-      const superEnd = pickDefined(data.su_vip_end_time, data.su_vip_endtime, '');
+      const superEnd = normalizeVipTime(pickNonEmptyText(
+        data.su_vip_end_time,
+        data.su_vip_endtime,
+        data.s_vip_end_time,
+        data.s_vip_endtime,
+        data.svip_end_time,
+        data.su_vip_y_endtime,
+        data.s_vip_y_endtime,
+        data.super_vip_end_time,
+      ));
+      const superEndFuture = Boolean(superEnd) && isVipTimeFuture(superEnd);
       const explicitSuper = products.find((item) => {
-        if (!item || typeof item !== 'object') return false;
-        const busi = String(item.busi_type || '').toLowerCase();
-        const product = String(item.product_type || '').toLowerCase();
-        return Number(item.is_vip) === 1
-          && /super|suvip/.test(product)
-          && busi !== 'concept'
-          && isVipTimeFuture(item.vip_end_time);
+        if (!item || typeof item !== 'object' || !isActiveVipProduct(item)) return false;
+        const busi = String(item.busi_type || item.business || '').toLowerCase();
+        const product = String(item.product_type || item.product || '').toLowerCase();
+        return /^(suvip|su_vip|super|supervip|supvip)$/.test(product) && busi !== 'concept';
       });
-      const superTier = explicitSuper
-        ? makeVipTier(true, explicitSuper.vip_end_time)
-        : makeVipTier(superByType, superEnd);
+      const vipName = String(pickNonEmptyText(data.vip_name, data.vipName, data.vip_type_name)).trim();
+      const namedSuper = /超级|超\s*V|super/i.test(vipName) && !/豪华|豪\s*V/i.test(vipName);
+      const namedDeluxe = /豪华|豪\s*V/i.test(vipName);
+      const superActive = superByType || Boolean(explicitSuper) || superEndFuture || namedSuper;
+      const superTier = makeVipTier(
+        superActive,
+        superEnd || (explicitSuper && explicitSuper.vip_end_time) || '',
+      );
 
-      const deluxeEnd = pickDefined(data.vip_end_time, data.vip_endtime, '');
-      const deluxeTier = makeVipTier(vipType === 6, deluxeEnd);
+      const deluxeEnd = pickNonEmptyText(data.vip_end_time, data.vip_endtime);
+      const deluxeTier = makeVipTier(vipType === 6 || namedDeluxe, deluxeEnd);
 
       const conceptProduct = activeProduct('svip');
       const listenProduct = activeProduct('tvip');
@@ -126,7 +194,7 @@ module.exports = defineMelunePlugin({
         luxuryVip: deluxeTier,
         conceptVip: conceptTier,
         listenVip: listenTier,
-        hasData: Boolean(detailData || union.length),
+        hasData: Boolean((detailData && Object.keys(data).length) || union.length),
       };
     }
 
@@ -551,8 +619,19 @@ module.exports = defineMelunePlugin({
             if (body && body.data && typeof body.data === 'object') detailData = body.data;
           }
         }
+        let unionDetailData = null;
         try {
-          const unionRes = await ctx.kugou.callRoute('/user/batch/union/vipinfo', { userids: userid }, { userid });
+          const unionDetailRes = await ctx.kugou.callRoute('/youth/union/vip', {}, { userid });
+          if (!extractRiskControl(unionDetailRes, '/youth/union/vip')) {
+            const body = extractBody(unionDetailRes);
+            if (body && body.data && typeof body.data === 'object') unionDetailData = body.data;
+          }
+        } catch {
+          // optional: /user/vip/detail already carries the main matrix; this enriches it when available.
+        }
+        detailData = mergeVipDetailData(detailData, unionDetailData);
+        try {
+          const unionRes = await ctx.kugou.callRoute('/user/batch/union/vipinfo', { useridlist: [userid], busi_type: 'concept', get_type: '2' }, { userid });
           if (!extractRiskControl(unionRes, '/user/batch/union/vipinfo')) {
             const body = extractBody(unionRes);
             const data = body && body.data;

@@ -2,11 +2,11 @@
   "protocol": "melune-ext/v1",
   "id": "melune-daily-checkin",
   "name": "畅听签到",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
   "license": "MIT",
-  "description": "一键完成酷狗概念版每日畅听与特权升级，自动同步云端全月打卡记录，支持多账号轮签；提供「软件运行自动静默签到」开关（首次安装默认关闭，开启后启动/登录自动签到）；新增酷狗会员权益矩阵（超级 VIP / 豪华 VIP / 概念版 VIP / 畅听 VIP 的生效状态与完整有效期，长文本完整换行展示不截断）；遇酷狗风控时按账号自动冷却 12 小时避免弹窗打扰。",
-  "tagline": "自动签到可开关（默认关闭） · 一键领畅听 VIP · 查看酷狗会员权益矩阵",
+  "description": "一键完成酷狗概念版每日畅听与特权升级，自动同步云端全月打卡记录，支持多账号轮签；提供「软件运行自动静默签到」开关（首次安装默认关闭，开启后启动/登录自动签到）；新增酷狗会员权益矩阵（超级 VIP / 豪华 VIP / 概念版 VIP / 畅听 VIP 的生效状态与完整有效期，长文本完整换行展示不截断；修复概念版接口缺少 user_type 或仅返回 s_vip_end_time 时超级 VIP 已生效却显示未开通的问题，并合并 /youth/union/vip 补充字段）；遇酷狗风控时按账号自动冷却 12 小时避免弹窗打扰。",
+  "tagline": "自动签到可开关（默认关闭） · 一键领畅听 VIP · 酷狗会员权益矩阵（修复超级 VIP 识别）",
   "featured": true,
   "icon": "calendar-check",
   "category": "account",
@@ -16,7 +16,7 @@
     "desktop"
   ],
   "entry": "index.js",
-  "sha256": "c168b60aa2593eea3bba2676f1a5bdbe5f026258408c716df7389a8f5b694bd1",
+  "sha256": "43920bd1b7dcd00c35c4a4f6c1ae146da998d31a63fba940812cd25f6c643d9c",
   "minAppVersion": "2.5.0",
   "permissions": [
     "kugou.api",
