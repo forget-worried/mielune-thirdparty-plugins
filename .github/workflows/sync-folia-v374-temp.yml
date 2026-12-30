@@ -1,0 +1,27 @@
+name: sync-folia-v374
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync package
+        run: |
+          set -e
+          curl -L --fail --retry 3 -o /tmp/stage.zip "https://aka.doubaocdn.com/s/COlRfQcbbz"
+          rm -rf /tmp/stage && mkdir -p /tmp/stage
+          unzip -q -o /tmp/stage.zip -d /tmp/stage
+          rsync -a --delete --exclude '.git' "/tmp/stage/弥音插件整合包-2026-12-30/" mielune-thirdparty-plugins/
+          cp "mielune-thirdparty-plugins/插件详细介绍.md" "插件详细介绍.md"
+          cp "mielune-thirdparty-plugins/插件详细介绍.md" "README.md"
+          cp "mielune-thirdparty-plugins/更新日志.md" "更新日志.md"
+          cp /tmp/stage.zip bundle.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync melune-folia v3.7.4 package" || true
+          git push
