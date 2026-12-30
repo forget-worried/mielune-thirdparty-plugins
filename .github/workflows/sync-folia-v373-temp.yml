@@ -1,4 +1,4 @@
-name: sync-folia-v373b
+name: sync-folia-v373c
 on:
   push:
     branches: [main]
@@ -12,7 +12,7 @@ jobs:
       - name: Sync package
         run: |
           set -e
-          curl -L --fail -o /tmp/stage.zip "https://aka.doubaocdn.com/s/O2uhIyAMNf"
+          curl -L --fail --retry 3 -o /tmp/stage.zip "https://aka.doubaocdn.com/s/O2uhIyAMNf"
           rm -rf /tmp/stage && mkdir -p /tmp/stage
           unzip -q -o /tmp/stage.zip -d /tmp/stage
           rsync -a --delete --exclude '.git' "/tmp/stage/弥音插件整合包-2026-12-30/" mielune-thirdparty-plugins/
