@@ -2,11 +2,11 @@
   "protocol": "melune-ext/v1",
   "id": "melune-folia",
   "name": "镜面画廊",
-  "version": "3.6.7",
+  "version": "3.6.8",
   "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
   "license": "MIT",
-  "description": "v3.6.7：性能与音乐律动重做——舞台动画改用 GPU 合成 transform/opacity，移除全屏背景重绘与封面滤镜逐帧重绘；全部 14 套舞台新增随真实音频包络起伏的封面光晕、环形频谱与封面弹跳，音频引擎加入低频鼓点检测并兼容 Pinia ref/多挂载点；皮肤画廊缓存样式与 data URI 预览、移除 backdrop-filter、切分类只更新卡片网格、打开时冻结底层舞台，解决舞台下拉卡顿。",
-  "tagline": "GPU 轻量动画 · 真实鼓点光晕/环形频谱/封面弹跳 · 画廊毛玻璃移除不卡顿",
+  "description": "v3.6.8：全新音乐律动引擎与舞台卡面——删除旧版渐变动画，新增独立 FX 动效层：径向频谱画布（64 条频谱柱 + 波形环 + 鼓点冲击波 + 环绕粒子）、16 段实时均衡器与 14 套专属动态图形（棱镜碎片/晨曦日轮/胶片齿孔/玻璃轨道/杂志大字/K 歌聚光/专注呼吸环/爵士烟雾音符/像素天空线/纸感花瓣/全息雷达/琥珀 VU 表/磁带卷盘/极光绸带）；画廊卡片改为完整横屏舞台卡面预览；左侧导航新增首位「默认」分类，默认舞台不加载任何皮肤主题与动效，完全恢复宿主原生界面。",
+  "tagline": "全新 FX 动效层 · 径向频谱画布 / 16 段均衡器 / 14 套专属动态图形 · 完整舞台卡面 · 首位默认舞台",
   "featured": true,
   "icon": "layout-grid",
   "category": "lyrics",
@@ -17,7 +17,7 @@
     "desktop"
   ],
   "entry": "index.js",
-  "sha256": "b4667b75690d0bd90ce4826f5807cfd506274974044f5ca163072bab91a89444",
+  "sha256": "7f613be2ad8ca204e0680f9da1d456c20566430999e53db385155178af239e9f",
   "minAppVersion": "2.7.0-beta.3",
   "permissions": [
     "storage",
