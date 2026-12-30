@@ -1,11 +1,17 @@
 /**
- * melune-folia (镜面画廊) — v3.6.6
+ * melune-folia (镜面画廊) — v3.6.7
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.6.7: 性能与音乐律动重做 —— 全面改用 GPU 合成属性（transform / opacity）驱动舞台动画，
+ *        移除全屏背景位移重绘与封面滤镜逐帧重绘；为全部舞台加入随真实音频包络起伏的
+ *        封面光晕 / 环形频谱 / 封面弹跳（--fs-pulse / --fs-energy / --fs-bass / --fs-mid / --fs-high）；
+ *        音频读取兼容 Pinia ref 解包与多挂载点探测，新增低频鼓点检测（快速起音 + 慢衰减）；
+ *        皮肤画廊缓存样式与骨架、移除 backdrop-filter 模糊、切分类只更新卡片网格，打开画廊时
+ *        暂停舞台动画与音频循环，彻底解决舞台下拉卡顿。
  * v3.6.6: 全部 14 套舞台动画大修 —— 棱镜折光、绒光晨曦、暗房胶片、玻璃轨道、黑白社论、
  *        像素街机、纸感花园、全息电台、琥珀 Hi-Fi、磁带倒带、极光放映厅各自新增专属环境动画层
  *        （旋转棱镜光、晨雾呼吸、胶片扫描、轨道环转、社论光带、街机扫描线、纸感漂浮、全息雷达、
@@ -32,7 +38,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.6';
+const PLUGIN_VERSION = '3.6.7';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -454,11 +460,19 @@ const SKIN_VISUALS = {
 };
 
 function skinHostThemeCss() {
+  const accentRgb = (hex) => {
+    const h = String(hex || '#22c55e').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+    const n = parseInt(full || '22c55e', 16);
+    if (!Number.isFinite(n)) return '34,197,94';
+    return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+  };
   const vars = SKIN_STAGES.map((skin) => {
     const v = SKIN_VISUALS[skin.id] || {};
     const meta = skinMeta(skin);
     const decls = [
       `--fs-accent:${meta.accent}`,
+      `--fs-glow-rgb:${accentRgb(meta.accent)}`,
       `--fs-bg:${v.bg || `linear-gradient(145deg, ${meta.bg[0]}, ${meta.bg[1]})`}`,
       `--fs-overlay:${v.overlay || 'none'}`,
       `--fs-overlay-opacity:${v.overlayOpacity || '.85'}`,
@@ -500,248 +514,252 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动画系统 v3.6.6：14 套舞台各自环境动画 + 真实音频频谱驱动 ===== */
-@keyframes folia-karaoke-sweep {
-  0% { background-position: 50% 50%, 0% 50%; }
-  100% { background-position: 50% 50%, 130% 50%; }
-}
-@keyframes folia-orbit-spin { to { transform: rotate(360deg) scale(1.06); } }
+/* ===== 舞台动画系统 v3.6.7：纯 GPU 合成动画 + 真实音频频谱驱动 ===== */
 @keyframes folia-rotate { to { rotate: 360deg; } }
-@keyframes folia-jazz-drift {
-  0% { transform: translate3d(-2%, 1%, 0) scale(1.02) rotate(0deg); }
-  100% { transform: translate3d(2%, -1%, 0) scale(1.12) rotate(2deg); }
-}
-@keyframes folia-glow-wander {
-  0% { background-position: 44% 46%; }
-  100% { background-position: 56% 52%; }
-}
+@keyframes folia-orbit-spin { to { transform: rotate(360deg) scale(1.06); } }
 @keyframes folia-breathe {
   0%, 100% { transform: scale(.96); }
-  50% { transform: scale(1.10); }
+  50% { transform: scale(1.08); }
 }
 @keyframes folia-drift-a {
-  0% { transform: translate3d(-2.5%, -1.5%, 0) scale(1.05); }
-  50% { transform: translate3d(1.5%, 1%, 0) scale(1.10); }
-  100% { transform: translate3d(2.5%, 2%, 0) scale(1.04); }
+  0% { transform: translate3d(-2.5%, -1.5%, 0) scale(1.04); }
+  100% { transform: translate3d(2.5%, 2%, 0) scale(1.10); }
 }
 @keyframes folia-drift-b {
-  0% { transform: translate3d(2%, -2%, 0) rotate(0deg) scale(1.08); }
-  100% { transform: translate3d(-2%, 2%, 0) rotate(3deg) scale(1.12); }
+  0% { transform: translate3d(2%, -2%, 0) scale(1.06); }
+  100% { transform: translate3d(-2%, 2%, 0) scale(1.12); }
 }
-@keyframes folia-float-y {
-  0%, 100% { transform: translate3d(0, -1.2%, 0) scale(1.015); }
-  50% { transform: translate3d(0, 1.2%, 0) scale(1.045); }
+@keyframes folia-sweep-x {
+  0% { transform: translate3d(-14%, 0, 0); }
+  100% { transform: translate3d(14%, 0, 0); }
+}
+@keyframes folia-sweep-y {
+  0% { transform: translate3d(0, -9%, 0); }
+  100% { transform: translate3d(0, 9%, 0); }
+}
+@keyframes folia-karaoke-sweep {
+  0% { transform: translate3d(-18%, 0, 0); }
+  100% { transform: translate3d(18%, 0, 0); }
+}
+@keyframes folia-jazz-drift {
+  0% { transform: translate3d(-2%, 1%, 0) scale(1.02); }
+  100% { transform: translate3d(2%, -1%, 0) scale(1.08); }
+}
+@keyframes folia-scan-beam {
+  0% { transform: translate3d(0, -12%, 0); }
+  100% { transform: translate3d(0, 12%, 0); }
+}
+@keyframes folia-aurora-wave {
+  0% { transform: translate3d(-5%, 0, 0) scale(1.03); }
+  100% { transform: translate3d(5%, 0, 0) scale(1.09); }
 }
 @keyframes folia-kenburns {
   0% { transform: scale(1.02); }
-  100% { transform: scale(1.09); }
+  100% { transform: scale(1.08); }
 }
-@keyframes folia-sheen-bg {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 220% 50%; }
-}
-@keyframes folia-scan-down {
-  0% { background-position: 0 0, 0 0; }
-  100% { background-position: 0 0, 0 180px; }
-}
-@keyframes folia-scan-soft {
-  0% { background-position: 0 0; }
-  100% { background-position: 0 120px; }
-}
-@keyframes folia-scan-beam {
-  0% { transform: translate3d(0, -18%, 0); }
-  100% { transform: translate3d(0, 118%, 0); }
-}
-@keyframes folia-mist {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 120% 50%; }
-}
-@keyframes folia-aurora-wave {
-  0% { background-position: 0% 50%; transform: scale(1.02); }
-  50% { background-position: 55% 45%; transform: scale(1.08); }
-  100% { background-position: 120% 55%; transform: scale(1.03); }
-}
-@keyframes folia-arcade-drift {
-  0% { background-position: 0 0, 0 0; }
-  100% { background-position: 0 60px, 36px 0; }
+@keyframes folia-float-y {
+  0%, 100% { transform: translate3d(0, -1%, 0) scale(1.015); }
+  50% { transform: translate3d(0, 1%, 0) scale(1.04); }
 }
 @keyframes folia-card-sheen {
-  0% { transform: translateX(-130%) rotate(12deg); opacity: 0; }
-  18% { opacity: .9; }
-  55% { transform: translateX(130%) rotate(12deg); opacity: 0; }
-  100% { transform: translateX(130%) rotate(12deg); opacity: 0; }
-}
-@keyframes folia-card-sheen-step {
-  0% { transform: translateX(-130%) rotate(8deg); opacity: 0; }
-  20% { opacity: .85; }
-  50% { transform: translateX(130%) rotate(8deg); opacity: 0; }
-  100% { transform: translateX(130%) rotate(8deg); opacity: 0; }
-}
-@keyframes folia-card-glint {
-  0%, 100% { opacity: .35; }
-  50% { opacity: 1; }
-}
-html[data-folia-skin] .ls-root .ls-cover-card { overflow: hidden; }
-html[data-folia-skin] .ls-root .ls-cover-card img { will-change: transform, filter; }
-html[data-folia-skin] .ls-root .ls-cover-card::after {
-  content: ""; position: absolute; inset: -12%; pointer-events: none; z-index: 3;
-  background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.26) 48%, transparent 62%);
-  transform: translateX(-130%) rotate(12deg); opacity: 0;
+  0%, 56% { transform: translate3d(-140%, 0, 0) rotate(12deg); opacity: 0; }
+  68% { opacity: .85; }
+  100% { transform: translate3d(140%, 0, 0) rotate(12deg); opacity: 0; }
 }
 
-/* 1) 棱镜舞台：旋转棱镜彩虹折射 + 斜向光束扫过 + 封面缓推 */
+/* 打开皮肤画廊时隐藏并冻结底层舞台，避免全屏动画继续吃 GPU 造成下拉/切换卡顿 */
+html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
+
+/* 通用舞台层结构 */
+html[data-folia-skin] .ls-root .ls-art-stage { z-index: 2; }
+html[data-folia-skin] .ls-root .ls-art-holder { position: relative; z-index: 1; }
+html[data-folia-skin] .ls-root .ls-cover-card { overflow: hidden; }
+html[data-folia-skin] .ls-root .ls-cover-card img { will-change: transform; }
+html[data-folia-skin] .ls-root .ls-cover-card::after {
+  content: ""; position: absolute; inset: -14%; pointer-events: none; z-index: 3;
+  background: linear-gradient(115deg, transparent 36%, rgba(255,255,255,.24) 50%, transparent 64%);
+  transform: translate3d(-140%, 0, 0) rotate(12deg); opacity: 0;
+}
+html[data-folia-skin] .ls-root[data-folia-playing="1"] .ls-cover-card {
+  transform: scale(calc(1 + var(--fs-pulse, 0) * .055 + var(--fs-bass, 0) * .018));
+  transition: transform .06s linear;
+}
+
+/* 全舞台通用音频律动层：随真实节拍 / 响度呼吸的封面光晕 + 环形频谱 + 封面弹跳 */
+html[data-folia-skin] .ls-root .ls-art-stage::before {
+  content: ""; position: absolute; inset: -16%; z-index: 0; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--fs-glow-rgb), .58) 0%, rgba(var(--fs-glow-rgb), .22) 38%, transparent 70%);
+  opacity: calc(.16 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .34);
+  transform: scale(calc(.90 + var(--fs-bass, 0) * .32 + var(--fs-pulse, 0) * .26));
+  transition: opacity .06s linear, transform .06s linear;
+  will-change: transform, opacity;
+}
+html[data-folia-skin] .ls-root .ls-art-stage::after {
+  content: ""; position: absolute; inset: -7px; z-index: 0; pointer-events: none; border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .88) 0 5deg, rgba(255,255,255,.26) 5deg 8deg, transparent 8deg 20deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  opacity: calc(.08 + var(--fs-energy, 0) * .32 + var(--fs-pulse, 0) * .52);
+  transform: scale(calc(.93 + var(--fs-bass, 0) * .24 + var(--fs-pulse, 0) * .14));
+  transition: opacity .05s linear, transform .05s linear;
+  animation: folia-rotate 24s linear infinite;
+  will-change: rotate, transform, opacity;
+}
+/* 黑胶时钟舞台没有封面节点：让时钟舞台本体也跟随节拍轻微呼吸 */
+html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage] {
+  transform: scale(calc(1 + var(--fs-pulse, 0) * .018 + var(--fs-bass, 0) * .012));
+  transition: transform .07s linear;
+}
+
+/* 1) 棱镜舞台：旋转棱镜折光 + 斜向光束滑移 + 封面缓推与光扫 */
 html[data-folia-skin="prism-stage"] .ls-root::before {
   background:
-    conic-gradient(from 0deg at 30% 32%, rgba(52,211,153,.30) 0 10%, transparent 18% 30%, rgba(125,211,252,.24) 40% 48%, transparent 58% 68%, rgba(251,191,36,.18) 78% 84%, transparent 92%);
-  opacity: calc(.36 + var(--fs-energy, 0) * .32 + var(--fs-mid, 0) * .14);
-  animation: folia-rotate 40s linear infinite;
+    conic-gradient(from 0deg at 30% 32%, rgba(52,211,153,.32) 0 10%, transparent 18% 30%, rgba(125,211,252,.26) 40% 48%, transparent 58% 68%, rgba(251,191,36,.20) 78% 84%, transparent 92%);
+  opacity: calc(.26 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .16);
+  animation: folia-rotate 44s linear infinite;
   will-change: rotate, opacity;
 }
 html[data-folia-skin="prism-stage"] .ls-root::after {
   background:
-    linear-gradient(112deg, transparent 0 24%, rgba(125,211,252,.20) 36%, rgba(255,255,255,.16) 44%, rgba(52,211,153,.18) 52%, transparent 66% 100%),
-    repeating-linear-gradient(115deg, transparent 0 54px, rgba(52,211,153,.13) 54px 56px);
-  background-size: 250% 100%, 100% 100%;
-  opacity: calc(.28 + var(--fs-mid, 0) * .40 + var(--fs-high, 0) * .18);
-  animation: folia-sheen-bg 9s linear infinite;
-  will-change: background-position, opacity;
+    linear-gradient(112deg, transparent 0 28%, rgba(125,211,252,.24) 38%, rgba(255,255,255,.20) 45%, rgba(52,211,153,.22) 52%, transparent 64% 100%),
+    repeating-linear-gradient(115deg, transparent 0 54px, rgba(52,211,153,.14) 54px 56px);
+  inset: 0 -16%;
+  opacity: calc(.16 + var(--fs-mid, 0) * .46 + var(--fs-high, 0) * .18);
+  animation: folia-sweep-x 16s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
-html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card img { animation: folia-kenburns 20s ease-in-out infinite alternate; }
+html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card img { animation: folia-kenburns 22s ease-in-out infinite alternate; }
 html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 7s ease-in-out infinite; }
-html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-energy, 0) * .10)); }
 
 /* 2) 绒光晨曦：暖橙日轮呼吸 + 晨雾横向流动 + 封面轻浮 */
 html[data-folia-skin="velvet-dawn"] .ls-root::before {
   background:
-    radial-gradient(circle at 72% 22%, rgba(251,146,60,.46), transparent 42%),
-    radial-gradient(circle at 16% 78%, rgba(254,215,170,.20), transparent 44%);
+    radial-gradient(circle at 72% 22%, rgba(251,146,60,.50), transparent 42%),
+    radial-gradient(circle at 16% 78%, rgba(254,215,170,.22), transparent 44%);
   transform-origin: 72% 22%;
-  opacity: calc(.42 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .12);
-  animation: folia-breathe 8.5s ease-in-out infinite;
+  opacity: calc(.30 + var(--fs-energy, 0) * .44 + var(--fs-bass, 0) * .18);
+  animation: folia-breathe 9s ease-in-out infinite;
   will-change: transform, opacity;
 }
 html[data-folia-skin="velvet-dawn"] .ls-root::after {
   background:
-    linear-gradient(90deg, transparent 0 8%, rgba(254,215,170,.16) 22%, transparent 36% 60%, rgba(251,146,60,.15) 74%, transparent 88%),
-    radial-gradient(ellipse 80% 45% at 50% 100%, rgba(251,146,60,.20), transparent 70%);
-  background-size: 220% 100%, 100% 100%;
-  opacity: calc(.22 + var(--fs-mid, 0) * .40);
-  animation: folia-mist 12s ease-in-out infinite alternate;
-  will-change: background-position, opacity;
+    linear-gradient(90deg, transparent 0 8%, rgba(254,215,170,.18) 22%, transparent 36% 60%, rgba(251,146,60,.17) 74%, transparent 88%),
+    radial-gradient(ellipse 80% 45% at 50% 100%, rgba(251,146,60,.22), transparent 70%);
+  inset: 0 -12%;
+  opacity: calc(.14 + var(--fs-mid, 0) * .42);
+  animation: folia-sweep-x 20s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="velvet-dawn"] .ls-root .ls-cover-card img { animation: folia-float-y 8s ease-in-out infinite; }
 
-/* 3) 暗房胶片：暗房聚光慢移 + 胶片齿孔扫描 + 黑白缓推 */
+/* 3) 暗房胶片：暗房聚光慢移 + 胶片齿孔滑移 + 黑白缓推 */
 html[data-folia-skin="noir-frame"] .ls-root::before {
   background:
-    radial-gradient(ellipse 46% 62% at 32% 42%, rgba(255,255,255,.16), transparent 68%),
-    radial-gradient(ellipse 30% 40% at 78% 66%, rgba(255,255,255,.06), transparent 70%);
-  animation: folia-drift-a 12s ease-in-out infinite alternate;
-  opacity: calc(.28 + var(--fs-mid, 0) * .34 + var(--fs-energy, 0) * .14);
+    radial-gradient(ellipse 46% 62% at 32% 42%, rgba(255,255,255,.18), transparent 68%),
+    radial-gradient(ellipse 30% 40% at 78% 66%, rgba(255,255,255,.08), transparent 70%);
+  opacity: calc(.20 + var(--fs-mid, 0) * .38 + var(--fs-energy, 0) * .14);
+  animation: folia-drift-a 15s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
 html[data-folia-skin="noir-frame"] .ls-root::after {
   background:
-    repeating-linear-gradient(180deg, rgba(255,255,255,.15) 0 2px, transparent 2px 18px),
+    repeating-linear-gradient(180deg, rgba(255,255,255,.16) 0 2px, transparent 2px 18px),
     repeating-linear-gradient(90deg, transparent 0 76px, rgba(255,255,255,.10) 76px 78px);
-  opacity: calc(.28 + var(--fs-high, 0) * .30 + var(--fs-energy, 0) * .12);
-  animation: folia-scan-soft 12s linear infinite;
-  will-change: background-position, opacity;
+  inset: -18% 0;
+  opacity: calc(.18 + var(--fs-high, 0) * .28 + var(--fs-energy, 0) * .12);
+  animation: folia-sweep-y 16s linear infinite alternate;
+  will-change: transform, opacity;
 }
-html[data-folia-skin="noir-frame"] .ls-root .ls-cover-card img { animation: folia-kenburns 24s ease-in-out infinite alternate; }
+html[data-folia-skin="noir-frame"] .ls-root .ls-cover-card img { animation: folia-kenburns 26s ease-in-out infinite alternate; }
 
-/* 4) 玻璃轨道：椭圆轨道环慢转 + 玻璃光斑漂移 + 封面玻璃反光 */
+/* 4) 玻璃轨道：椭圆轨道环慢漂 + 玻璃光斑 + 封面玻璃反光 */
 html[data-folia-skin="glass-orbit"] .ls-root::before {
   background:
     repeating-radial-gradient(ellipse 70% 42% at 24% 44%, transparent 0 56px, rgba(125,211,252,.20) 58px 60px),
-    radial-gradient(ellipse 60% 44% at 82% 68%, rgba(129,140,248,.22), transparent 64%);
-  opacity: calc(.36 + var(--fs-energy, 0) * .30 + var(--fs-mid, 0) * .16);
-  animation: folia-drift-b 14s ease-in-out infinite alternate;
+    radial-gradient(ellipse 60% 44% at 82% 68%, rgba(129,140,248,.24), transparent 64%);
+  opacity: calc(.26 + var(--fs-energy, 0) * .34 + var(--fs-mid, 0) * .16);
+  animation: folia-drift-b 18s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
 html[data-folia-skin="glass-orbit"] .ls-root::after {
   background:
-    radial-gradient(circle at 22% 30%, rgba(125,211,252,.28), transparent 18%),
-    radial-gradient(circle at 76% 58%, rgba(129,140,248,.22), transparent 22%),
-    linear-gradient(118deg, transparent 0 40%, rgba(255,255,255,.14) 50%, transparent 60%);
-  background-size: 100% 100%, 100% 100%, 230% 100%;
-  opacity: calc(.26 + var(--fs-high, 0) * .32 + var(--fs-bass, 0) * .18);
-  animation: folia-drift-a 16s ease-in-out infinite alternate, folia-sheen-bg 11s linear infinite;
-  will-change: transform, opacity, background-position;
+    radial-gradient(circle at 22% 30%, rgba(125,211,252,.30), transparent 18%),
+    radial-gradient(circle at 76% 58%, rgba(129,140,248,.24), transparent 22%),
+    linear-gradient(118deg, transparent 0 42%, rgba(255,255,255,.16) 50%, transparent 58%);
+  opacity: calc(.18 + var(--fs-high, 0) * .32 + var(--fs-bass, 0) * .20);
+  animation: folia-drift-a 20s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="glass-orbit"] .ls-root .ls-cover-card img { animation: folia-float-y 7.5s ease-in-out infinite; }
 html[data-folia-skin="glass-orbit"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 6.5s ease-in-out infinite; }
 
-/* 5) 黑白社论：大块留白光带滑过 + 版面横线缓慢上移 */
+/* 5) 黑白社论：留白光带滑过 + 版面横线上下漂移 */
 html[data-folia-skin="mono-editorial"] .ls-root::before {
   background:
-    linear-gradient(115deg, transparent 0 34%, rgba(255,255,255,.16) 46%, transparent 58% 100%),
+    linear-gradient(115deg, transparent 0 36%, rgba(255,255,255,.18) 46%, transparent 56% 100%),
     radial-gradient(circle at 80% 30%, rgba(232,230,224,.10), transparent 46%);
-  background-size: 240% 100%, 100% 100%;
-  opacity: calc(.24 + var(--fs-energy, 0) * .28 + var(--fs-mid, 0) * .12);
-  animation: folia-sheen-bg 12s ease-in-out infinite alternate;
-  will-change: background-position, opacity;
+  inset: 0 -14%;
+  opacity: calc(.16 + var(--fs-energy, 0) * .28 + var(--fs-mid, 0) * .12);
+  animation: folia-sweep-x 18s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="mono-editorial"] .ls-root::after {
   background:
-    repeating-linear-gradient(180deg, transparent 0 61px, rgba(244,244,245,.14) 61px 62px),
+    repeating-linear-gradient(180deg, transparent 0 61px, rgba(244,244,245,.15) 61px 62px),
     linear-gradient(90deg, rgba(244,244,245,.12) 0 2px, transparent 2px);
-  opacity: calc(.26 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .14);
-  animation: folia-scan-soft 18s linear infinite;
-  will-change: background-position, opacity;
+  inset: -14% 0;
+  opacity: calc(.18 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .14);
+  animation: folia-sweep-y 22s linear infinite alternate;
+  will-change: transform, opacity;
 }
-html[data-folia-skin="mono-editorial"] .ls-root .ls-cover-card img { animation: folia-kenburns 26s ease-in-out infinite alternate; }
+html[data-folia-skin="mono-editorial"] .ls-root .ls-cover-card img { animation: folia-kenburns 28s ease-in-out infinite alternate; }
 
-/* 6) 流光 K 歌：缓慢流动的粉色扫光 + 旋转光束；亮度和缩放跟随真实能量 / 低频 / 中频 */
+/* 6) 流光 K 歌：流光扫过 + 旋转光束（随真实能量 / 中频 / 节拍明暗） */
 html[data-folia-skin="karaoke-bloom"] .ls-root::before {
   background:
     radial-gradient(circle at 70% 38%, rgba(251,113,133,.42), transparent 46%),
-    linear-gradient(110deg, transparent 0 22%, rgba(251,113,133,.22) 36%, rgba(254,205,211,.36) 50%, rgba(251,113,133,.22) 64%, transparent 78% 100%);
-  background-size: 100% 100%, 220% 100%;
-  background-position: 50% 50%, 0% 50%;
-  opacity: calc(.50 + var(--fs-energy, 0) * .32 + var(--fs-beat, 0) * .20);
-  transform: scale(calc(1 + var(--fs-bass, 0) * .085 + var(--fs-beat, 0) * .025));
-  transition: opacity .18s linear;
-  will-change: transform, opacity, background-position;
-  animation: folia-karaoke-sweep 7.5s ease-in-out infinite alternate;
+    linear-gradient(110deg, transparent 0 24%, rgba(251,113,133,.24) 38%, rgba(254,205,211,.38) 50%, rgba(251,113,133,.24) 62%, transparent 76% 100%);
+  inset: 0 -12%;
+  opacity: calc(.34 + var(--fs-energy, 0) * .42 + var(--fs-beat, 0) * .20);
+  transition: opacity .06s linear;
+  animation: folia-karaoke-sweep 8s ease-in-out infinite alternate;
   animation-play-state: paused;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="karaoke-bloom"] .ls-root::after {
-  background: conic-gradient(from 0deg at 72% 36%, transparent 0 8%, rgba(251,113,133,.26) 14%, transparent 24%, rgba(254,205,211,.18) 38%, transparent 52%, rgba(251,113,133,.22) 68%, transparent 84%);
-  opacity: calc(.18 + var(--fs-mid, 0) * .55 + var(--fs-beat, 0) * .25);
-  will-change: transform, opacity;
-  animation: folia-orbit-spin 26s linear infinite;
+  background: conic-gradient(from 0deg at 72% 36%, transparent 0 8%, rgba(251,113,133,.28) 14%, transparent 24%, rgba(254,205,211,.20) 38%, transparent 52%, rgba(251,113,133,.24) 68%, transparent 84%);
+  opacity: calc(.10 + var(--fs-mid, 0) * .56 + var(--fs-beat, 0) * .26);
+  transition: opacity .06s linear;
+  animation: folia-orbit-spin 28s linear infinite;
   animation-play-state: paused;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::before,
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
-html[data-folia-skin="karaoke-bloom"] .ls-root .ls-cover-card img { transform: scale(calc(1 + var(--fs-beat, 0) * .035)); transition: transform .14s linear; }
 
-/* 7) 专注舱：橙色聚能光随真实低频缩放，能量环随响度扩散并缓慢旋转 */
+/* 7) 专注舱：橙色聚能光呼吸 + 能量环旋转缩放（低频 / 节拍驱动） */
 html[data-folia-skin="focus-pod"] .ls-root::before {
   background:
-    radial-gradient(circle at 50% 46%, rgba(249,115,22,.44), transparent 44%),
-    radial-gradient(circle at 50% 46%, rgba(253,186,116,.22), transparent 68%);
-  background-size: 130% 130%;
-  opacity: calc(.42 + var(--fs-energy, 0) * .42 + var(--fs-bass, 0) * .16);
-  transform: scale(calc(1 + var(--fs-bass, 0) * .14 + var(--fs-beat, 0) * .04));
-  transition: opacity .16s linear;
-  animation: folia-glow-wander 10s ease-in-out infinite alternate;
-  will-change: transform, opacity, background-position;
+    radial-gradient(circle at 50% 46%, rgba(249,115,22,.46), transparent 44%),
+    radial-gradient(circle at 50% 46%, rgba(253,186,116,.24), transparent 68%);
+  opacity: calc(.30 + var(--fs-energy, 0) * .48 + var(--fs-bass, 0) * .18);
+  transition: opacity .06s linear;
+  animation: folia-breathe 9s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="focus-pod"] .ls-root::after {
-  background: repeating-radial-gradient(circle at 50% 46%, transparent 0 76px, rgba(249,115,22,.18) 79px, transparent 84px 156px);
-  opacity: calc(.22 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .36);
-  transform: scale(calc(.86 + var(--fs-bass, 0) * .38));
+  background: repeating-radial-gradient(circle at 50% 46%, transparent 0 76px, rgba(249,115,22,.20) 79px, transparent 84px 156px);
+  opacity: calc(.12 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .38);
+  transform: scale(calc(.88 + var(--fs-bass, 0) * .28 + var(--fs-pulse, 0) * .10));
   transform-origin: 50% 46%;
+  transition: opacity .05s linear, transform .05s linear;
   will-change: transform, opacity, rotate;
-  animation: folia-rotate 34s linear infinite;
+  animation: folia-rotate 36s linear infinite;
   animation-play-state: paused;
 }
 html[data-folia-skin="focus-pod"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
-html[data-folia-skin="focus-pod"] .ls-root .ls-cover-card img { transform: scale(calc(1 + var(--fs-bass, 0) * .045)); transition: transform .12s linear; }
 
-/* 8) 蓝调午夜（黑胶时钟）：暖光缓慢漂移，亮度跟随真实响度 / 中高频；放射光随频谱明暗变化 */
+/* 8) 蓝调午夜（黑胶时钟）：暖光缓慢漂移 + 放射光旋转，随真实响度与中高频呼吸 */
 html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::before {
   content: "";
   position: absolute;
@@ -749,11 +767,12 @@ html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::bef
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 58% 46% at 72% 40%, rgba(245,158,11,.38), transparent 64%),
-    radial-gradient(ellipse 48% 42% at 16% 78%, rgba(59,130,246,.28), transparent 68%);
-  opacity: calc(.26 + var(--fs-energy, 0) * .56 + var(--fs-beat, 0) * .16);
+    radial-gradient(ellipse 58% 46% at 72% 40%, rgba(245,158,11,.40), transparent 64%),
+    radial-gradient(ellipse 48% 42% at 16% 78%, rgba(59,130,246,.30), transparent 68%);
+  opacity: calc(.18 + var(--fs-energy, 0) * .56 + var(--fs-beat, 0) * .18);
+  transition: opacity .06s linear;
   will-change: transform, opacity;
-  animation: folia-jazz-drift 13s ease-in-out infinite alternate;
+  animation: folia-jazz-drift 14s ease-in-out infinite alternate;
   animation-play-state: paused;
 }
 html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::after {
@@ -762,146 +781,147 @@ html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::aft
   inset: -28%;
   z-index: 0;
   pointer-events: none;
-  background: conic-gradient(from 20deg at 70% 42%, transparent 0 10%, rgba(245,158,11,.18) 16%, transparent 25%, rgba(59,130,246,.13) 40%, transparent 52%, rgba(252,211,77,.16) 68%, transparent 82%);
-  mix-blend-mode: screen;
-  opacity: calc(.14 + var(--fs-mid, 0) * .46 + var(--fs-high, 0) * .20 + var(--fs-beat, 0) * .16);
+  background: conic-gradient(from 20deg at 70% 42%, transparent 0 10%, rgba(245,158,11,.20) 16%, transparent 25%, rgba(59,130,246,.15) 40%, transparent 52%, rgba(252,211,77,.18) 68%, transparent 82%);
+  opacity: calc(.10 + var(--fs-mid, 0) * .46 + var(--fs-high, 0) * .20 + var(--fs-beat, 0) * .18);
+  transition: opacity .06s linear;
   will-change: rotate, opacity;
-  animation: folia-rotate 38s linear infinite;
+  animation: folia-rotate 40s linear infinite;
   animation-play-state: paused;
 }
 html[data-folia-skin="midnight-jazz"] .ls-root[data-folia-playing="1"] [data-landscape-clock-stage]::before,
 html[data-folia-skin="midnight-jazz"] .ls-root[data-folia-playing="1"] [data-landscape-clock-stage]::after { animation-play-state: running; }
 html[data-folia-skin="midnight-jazz"] .ls-root::before {
-  opacity: calc(.28 + var(--fs-energy, 0) * .38);
-  animation: folia-breathe 9s ease-in-out infinite;
+  opacity: calc(.16 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .14);
+  animation: folia-breathe 10s ease-in-out infinite;
   transform-origin: 74% 42%;
   will-change: transform, opacity;
 }
 
-/* 9) 像素街机：CRT 扫描线像素步进 + 霓虹光斑 + 封面像素反光 */
+/* 9) 像素街机：CRT 扫描线步进 + 霓虹光斑漂移 + 像素反光 */
 html[data-folia-skin="pixel-arcade"] .ls-root::before {
   background:
     repeating-linear-gradient(180deg, transparent 0 4px, rgba(192,132,252,.16) 4px 5px),
     linear-gradient(180deg, transparent 0 62%, rgba(34,211,238,.18) 62% 63%, transparent 63%);
-  opacity: calc(.36 + var(--fs-energy, 0) * .26 + var(--fs-beat, 0) * .22);
-  animation: folia-scan-down 5.5s steps(12, end) infinite;
-  will-change: background-position, opacity;
+  inset: -4% 0;
+  opacity: calc(.24 + var(--fs-energy, 0) * .28 + var(--fs-beat, 0) * .20);
+  animation: folia-sweep-y 4.8s steps(8, end) infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="pixel-arcade"] .ls-root::after {
   background:
-    radial-gradient(circle at 76% 30%, rgba(192,132,252,.28), transparent 26%),
-    radial-gradient(circle at 16% 74%, rgba(34,211,238,.22), transparent 28%),
+    radial-gradient(circle at 76% 30%, rgba(192,132,252,.30), transparent 26%),
+    radial-gradient(circle at 16% 74%, rgba(34,211,238,.24), transparent 28%),
     linear-gradient(90deg, transparent 49.4%, rgba(34,211,238,.20) 49.4% 50.6%, transparent 50.6%);
-  background-size: 100% 100%, 100% 100%, 100% 100%;
-  opacity: calc(.26 + var(--fs-bass, 0) * .42 + var(--fs-high, 0) * .22);
-  animation: folia-arcade-drift 7s steps(10, end) infinite;
-  will-change: background-position, opacity;
+  opacity: calc(.16 + var(--fs-bass, 0) * .42 + var(--fs-high, 0) * .22);
+  animation: folia-drift-b 10s steps(9, end) infinite alternate;
+  will-change: transform, opacity;
 }
-html[data-folia-skin="pixel-arcade"] .ls-root .ls-cover-card::after { animation: folia-card-sheen-step 5s steps(9, end) infinite; }
-html[data-folia-skin="pixel-arcade"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-beat, 0) * .16)); }
+html[data-folia-skin="pixel-arcade"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 5s steps(9, end) infinite; }
 
-/* 10) 纸感花园：纸面光斑漂移 + 花纹摇曳 + 封面临光轻浮 */
+/* 10) 纸感花园：纸面光斑漂浮 + 花纹摇曳 + 封面轻浮 */
 html[data-folia-skin="paper-bloom"] .ls-root::before {
   background:
-    radial-gradient(circle at 18% 28%, rgba(187,247,208,.28), transparent 24%),
-    radial-gradient(circle at 78% 66%, rgba(16,185,129,.22), transparent 26%),
-    radial-gradient(circle at 54% 18%, rgba(255,255,255,.14), transparent 16%);
-  animation: folia-drift-a 17s ease-in-out infinite alternate;
-  opacity: calc(.28 + var(--fs-energy, 0) * .28 + var(--fs-mid, 0) * .16);
-  transition: opacity .2s linear;
+    radial-gradient(circle at 18% 28%, rgba(187,247,208,.30), transparent 24%),
+    radial-gradient(circle at 78% 66%, rgba(16,185,129,.24), transparent 26%),
+    radial-gradient(circle at 54% 18%, rgba(255,255,255,.15), transparent 16%);
+  opacity: calc(.20 + var(--fs-energy, 0) * .30 + var(--fs-mid, 0) * .16);
+  transition: opacity .06s linear;
+  animation: folia-drift-a 22s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
 html[data-folia-skin="paper-bloom"] .ls-root::after {
   background:
     repeating-linear-gradient(105deg, transparent 0 42px, rgba(187,247,208,.12) 42px 44px),
-    radial-gradient(circle at 84% 78%, rgba(52,211,153,.16) 0 86px, transparent 88px);
-  background-size: 180% 100%, 100% 100%;
-  opacity: calc(.22 + var(--fs-mid, 0) * .36 + var(--fs-high, 0) * .14);
-  animation: folia-mist 18s ease-in-out infinite alternate;
-  will-change: background-position, opacity;
+    radial-gradient(circle at 84% 78%, rgba(52,211,153,.18) 0 86px, transparent 88px);
+  inset: 0 -10%;
+  opacity: calc(.16 + var(--fs-mid, 0) * .38 + var(--fs-high, 0) * .14);
+  animation: folia-sweep-x 24s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="paper-bloom"] .ls-root .ls-cover-card img { animation: folia-float-y 9s ease-in-out infinite; }
 
-/* 11) 全息电台：雷达环慢转 + 全息扫描光束上下巡游 + 封面全息反光 */
+/* 11) 全息电台：雷达环慢转 + 全息扫描光束上下巡游 + 封面反光 */
 html[data-folia-skin="hologram-radio"] .ls-root::before {
   background:
-    repeating-radial-gradient(circle at 78% 50%, transparent 0 54px, rgba(103,232,249,.20) 56px 58px),
-    radial-gradient(circle at 68% 44%, rgba(34,211,238,.26), transparent 50%);
-  opacity: calc(.32 + var(--fs-energy, 0) * .30 + var(--fs-bass, 0) * .14);
-  animation: folia-orbit-spin 30s linear infinite;
+    repeating-radial-gradient(circle at 78% 50%, transparent 0 54px, rgba(103,232,249,.22) 56px 58px),
+    radial-gradient(circle at 68% 44%, rgba(34,211,238,.28), transparent 50%);
+  opacity: calc(.24 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .16);
+  animation: folia-orbit-spin 34s linear infinite;
   will-change: transform, opacity;
 }
 html[data-folia-skin="hologram-radio"] .ls-root::after {
   background:
-    linear-gradient(180deg, transparent 0 40%, rgba(103,232,249,.14) 47%, rgba(165,243,252,.30) 50%, rgba(103,232,249,.14) 53%, transparent 60%),
+    linear-gradient(180deg, transparent 0 40%, rgba(103,232,249,.16) 47%, rgba(165,243,252,.32) 50%, rgba(103,232,249,.16) 53%, transparent 60%),
     repeating-linear-gradient(180deg, transparent 0 6px, rgba(103,232,249,.06) 6px 7px);
-  opacity: calc(.20 + var(--fs-high, 0) * .34 + var(--fs-mid, 0) * .24);
-  animation: folia-scan-beam 6.5s ease-in-out infinite alternate;
+  inset: 0;
+  opacity: calc(.14 + var(--fs-high, 0) * .34 + var(--fs-mid, 0) * .22);
+  animation: folia-scan-beam 8s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
 html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 5.5s linear infinite; }
-html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card { filter: brightness(calc(1 + var(--fs-energy, 0) * .12)); }
 
-/* 12) 琥珀 Hi-Fi：电子管暖光呼吸 + VU 格栅光扫 + 封面暖调缓推 */
+/* 12) 琥珀 Hi-Fi：电子管暖光呼吸 + 格栅光扫 + 暖调缓推 */
 html[data-folia-skin="amber-hifi"] .ls-root::before {
   background:
-    radial-gradient(circle at 76% 34%, rgba(251,191,36,.46), transparent 46%),
-    radial-gradient(circle at 24% 72%, rgba(217,119,6,.24), transparent 54%);
-  opacity: calc(.42 + var(--fs-energy, 0) * .38 + var(--fs-bass, 0) * .18);
-  animation: folia-breathe 6.5s ease-in-out infinite;
+    radial-gradient(circle at 76% 34%, rgba(251,191,36,.48), transparent 46%),
+    radial-gradient(circle at 24% 72%, rgba(217,119,6,.26), transparent 54%);
   transform-origin: 76% 34%;
+  opacity: calc(.30 + var(--fs-energy, 0) * .44 + var(--fs-bass, 0) * .18);
+  transition: opacity .06s linear;
+  animation: folia-breathe 8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 html[data-folia-skin="amber-hifi"] .ls-root::after {
   background:
-    repeating-linear-gradient(90deg, transparent 0 26px, rgba(253,230,138,.14) 26px 28px),
-    linear-gradient(180deg, transparent 0 62%, rgba(253,230,138,.16) 62% 63%, transparent 63%);
-  background-size: 100% 100%, 100% 100%;
-  opacity: calc(.22 + var(--fs-mid, 0) * .38 + var(--fs-high, 0) * .20);
-  animation: folia-scan-soft 11s linear infinite;
-  will-change: background-position, opacity;
+    repeating-linear-gradient(90deg, transparent 0 26px, rgba(253,230,138,.15) 26px 28px),
+    linear-gradient(180deg, transparent 0 62%, rgba(253,230,138,.18) 62% 63%, transparent 63%);
+  inset: 0 -10%;
+  opacity: calc(.16 + var(--fs-mid, 0) * .38 + var(--fs-high, 0) * .20);
+  animation: folia-sweep-x 15s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
-html[data-folia-skin="amber-hifi"] .ls-root .ls-cover-card img { animation: folia-kenburns 22s ease-in-out infinite alternate; }
+html[data-folia-skin="amber-hifi"] .ls-root .ls-cover-card img { animation: folia-kenburns 24s ease-in-out infinite alternate; }
 
-/* 13) 磁带倒带：卷盘旋转 + 磁带纹路慢移 + 封面临光轻浮 */
+/* 13) 磁带倒带：卷盘旋转 + 磁带纹路滑移 + 封面轻浮 */
 html[data-folia-skin="cassette-rewind"] .ls-root::before {
   background:
-    repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,255,255,.12) 0 10deg, transparent 10deg 30deg),
-    radial-gradient(circle at 50% 44%, rgba(255,255,255,.10), transparent 50%);
-  opacity: calc(.26 + var(--fs-energy, 0) * .30 + var(--fs-bass, 0) * .14);
-  animation: folia-rotate 18s linear infinite;
+    repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,255,255,.14) 0 10deg, transparent 10deg 30deg),
+    radial-gradient(circle at 50% 44%, rgba(255,255,255,.12), transparent 50%);
+  opacity: calc(.18 + var(--fs-energy, 0) * .32 + var(--fs-bass, 0) * .14);
+  animation: folia-rotate 24s linear infinite;
   will-change: rotate, opacity;
 }
 html[data-folia-skin="cassette-rewind"] .ls-root::after {
   background:
-    repeating-linear-gradient(180deg, transparent 0 21px, rgba(255,255,255,.11) 21px 23px),
-    repeating-linear-gradient(180deg, transparent 0 77px, rgba(255,255,255,.11) 77px 79px);
-  opacity: calc(.22 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .18);
-  animation: folia-scan-soft 13s linear infinite;
-  will-change: background-position, opacity;
+    repeating-linear-gradient(180deg, transparent 0 21px, rgba(255,255,255,.12) 21px 23px),
+    repeating-linear-gradient(180deg, transparent 0 77px, rgba(255,255,255,.12) 77px 79px);
+  inset: -16% 0;
+  opacity: calc(.16 + var(--fs-mid, 0) * .34 + var(--fs-high, 0) * .18);
+  animation: folia-sweep-y 16s linear infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="cassette-rewind"] .ls-root .ls-cover-card img { animation: folia-float-y 8.5s ease-in-out infinite; }
 
-/* 14) 极光放映厅：极光绸带波动 + 放映机光束漂移 + 封面放映光扫 */
+/* 14) 极光放映厅：极光绸带波动 + 放映光束漂移 + 封面光扫 */
 html[data-folia-skin="aurora-screening"] .ls-root::before {
   background:
-    linear-gradient(112deg, transparent 0 8%, rgba(96,165,250,.28) 22%, rgba(167,139,250,.22) 38%, transparent 52%, rgba(244,114,182,.20) 68%, transparent 84%),
-    radial-gradient(ellipse 72% 52% at 24% 36%, rgba(96,165,250,.28), transparent 62%);
-  background-size: 220% 100%, 100% 100%;
-  opacity: calc(.38 + var(--fs-energy, 0) * .34 + var(--fs-mid, 0) * .18);
-  animation: folia-aurora-wave 15s ease-in-out infinite alternate;
-  will-change: background-position, transform, opacity;
+    linear-gradient(112deg, transparent 0 8%, rgba(96,165,250,.30) 22%, rgba(167,139,250,.24) 38%, transparent 52%, rgba(244,114,182,.22) 68%, transparent 84%),
+    radial-gradient(ellipse 72% 52% at 24% 36%, rgba(96,165,250,.30), transparent 62%);
+  inset: -6% -14%;
+  opacity: calc(.26 + var(--fs-energy, 0) * .38 + var(--fs-mid, 0) * .18);
+  transition: opacity .06s linear;
+  animation: folia-aurora-wave 18s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 html[data-folia-skin="aurora-screening"] .ls-root::after {
   background:
-    conic-gradient(from 200deg at 50% 0%, transparent 0 32%, rgba(244,114,182,.18) 40%, transparent 48% 100%),
-    radial-gradient(circle at 84% 70%, rgba(244,114,182,.18), transparent 30%);
-  mix-blend-mode: screen;
-  opacity: calc(.20 + var(--fs-high, 0) * .34 + var(--fs-beat, 0) * .16);
-  animation: folia-drift-b 16s ease-in-out infinite alternate;
+    conic-gradient(from 200deg at 50% 0%, transparent 0 32%, rgba(244,114,182,.20) 40%, transparent 48% 100%),
+    radial-gradient(circle at 84% 70%, rgba(244,114,182,.20), transparent 30%);
+  opacity: calc(.12 + var(--fs-high, 0) * .34 + var(--fs-beat, 0) * .16);
+  animation: folia-drift-b 20s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
-html[data-folia-skin="aurora-screening"] .ls-root .ls-cover-card img { animation: folia-kenburns 20s ease-in-out infinite alternate; }
+html[data-folia-skin="aurora-screening"] .ls-root .ls-cover-card img { animation: folia-kenburns 22s ease-in-out infinite alternate; }
 html[data-folia-skin="aurora-screening"] .ls-root .ls-cover-card::after { animation: folia-card-sheen 8s ease-in-out infinite; }
 `;
 }
@@ -1293,26 +1313,44 @@ module.exports = defineMelunePlugin({
     }
 
     // 宿主把实时音频数据放在 Pinia 的 player store（audioEnergy / 16 段 audioSpectrum）。
-    // 插件与宿主共享同一 WebView，可通过 Vue 挂载根节点读取只读音频能量，用于让律动舞台背景
+    // 插件与宿主共享同一 WebView，可通过 Vue 挂载根节点读取只读音频能量，用于让舞台动画
     // 跟随真实歌曲响度与频段变化；取不到时不会报错，会退回柔和环境呼吸。
+    function unwrapRef(v) {
+      return v && typeof v === 'object' && 'value' in v ? v.value : v;
+    }
+
     function getHostPlayerStore() {
-      if (cachedPlayerStore) return cachedPlayerStore;
+      if (cachedPlayerStore) {
+        try {
+          const connected = cachedPlayerStore.$state && cachedPlayerStore.$state.currentSong;
+          if (cachedPlayerStore && (connected !== false)) return cachedPlayerStore;
+        } catch {
+          return cachedPlayerStore;
+        }
+      }
       try {
         if (typeof document === 'undefined' || !document || typeof document.querySelector !== 'function') return null;
-        const appEl = document.querySelector('#app') || document.querySelector('[data-v-app]');
-        const app = appEl && (appEl.__vue_app__ || appEl._vnode && appEl._vnode.appContext);
-        const g = app && app.config && app.config.globalProperties;
-        const pinia = g && g.$pinia;
-        if (pinia) {
-          if (pinia._s && typeof pinia._s.get === 'function') {
-            const store = pinia._s.get('player');
-            if (store) {
-              cachedPlayerStore = store;
-              return store;
-            }
-          }
-          if (pinia.state && pinia.state.value && pinia.state.value.player) {
-            return pinia.state.value.player;
+        const candidates = [];
+        const direct = document.querySelector('#app') || document.querySelector('[data-v-app]');
+        if (direct) candidates.push(direct);
+        if (typeof document.querySelectorAll === 'function') {
+          try {
+            const all = document.querySelectorAll('#app, [data-v-app], [data-v-app] > *');
+            for (let i = 0; i < all.length; i += 1) candidates.push(all[i]);
+          } catch {}
+        }
+        for (let i = 0; i < candidates.length; i += 1) {
+          const el = candidates[i];
+          const app = el && (el.__vue_app__ || (el._vnode && el._vnode.appContext && el._vnode.appContext.app));
+          const g = app && app.config && app.config.globalProperties;
+          const pinia = g && g.$pinia;
+          if (!pinia) continue;
+          let store = null;
+          if (pinia._s && typeof pinia._s.get === 'function') store = pinia._s.get('player');
+          if (!store && pinia.state && pinia.state.value) store = pinia.state.value.player;
+          if (store) {
+            cachedPlayerStore = store;
+            return store;
           }
         }
       } catch {}
@@ -1326,14 +1364,15 @@ module.exports = defineMelunePlugin({
       const store = getHostPlayerStore();
       if (store) {
         try {
-          if (typeof store.isPlaying === 'boolean') playing = store.isPlaying;
-          else if (typeof store.isPlaying === 'function') playing = Boolean(store.isPlaying());
-          const e = store.audioEnergy;
-          if (typeof e === 'number' && Number.isFinite(e)) energy = Math.max(0, Math.min(1, e));
-          const sp = store.audioSpectrum;
+          const spPlaying = unwrapRef(store.isPlaying);
+          if (typeof spPlaying === 'boolean') playing = playing || spPlaying;
+          else if (typeof spPlaying === 'function') playing = playing || Boolean(spPlaying());
+          const e = Number(unwrapRef(store.audioEnergy));
+          if (Number.isFinite(e)) energy = Math.max(0, Math.min(1, e));
+          const sp = unwrapRef(store.audioSpectrum);
           if (Array.isArray(sp) && sp.length) {
             spectrum = sp.map((v) => {
-              const n = Number(v);
+              const n = Number(unwrapRef(v));
               return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
             });
           }
@@ -1361,8 +1400,11 @@ module.exports = defineMelunePlugin({
       let bass = 0;
       let mid = 0;
       let high = 0;
+      let bassSlow = 0;
+      let beatPulse = 0;
       let transient = 0;
       let lastSignalAt = 0;
+      let lastBeatAt = 0;
       const follow = (cur, target, attack, release, dt) => {
         const k = target > cur ? attack : release;
         return cur + (target - cur) * (1 - Math.exp(-dt * k));
@@ -1375,78 +1417,97 @@ module.exports = defineMelunePlugin({
             : null;
           const audio = readHostAudioState();
           if (!rootNow || !rootNow.style || !audio.playing) {
-            if (rootNow && rootNow.style) rootNow.style.setProperty('--fs-beat', '0');
+            if (rootNow && rootNow.style) zeroReactiveVars(rootNow);
             beatSkin = '';
             return;
           }
           const nowSafe = typeof now === 'number' ? now : performance.now();
-          const dt = Math.min(0.12, Math.max(0.008, (nowSafe - lastT) / 1000));
+          const dt = Math.min(0.10, Math.max(0.008, (nowSafe - lastT) / 1000));
           lastT = nowSafe;
 
+          const spectrum = audio.spectrum;
+          let hasSpectrum = false;
           let bassRaw = 0;
           let midRaw = 0;
           let highRaw = 0;
-          let hasSpectrum = false;
-          const spectrum = audio.spectrum;
-          if (spectrum && spectrum.length >= 4) {
+          if (spectrum && spectrum.length >= 8) {
+            hasSpectrum = spectrum.some((v) => v > 0.02);
             const n = spectrum.length;
-            hasSpectrum = spectrum.some((v) => v > 0.015);
+            const norm = (v) => Math.max(0, Math.min(1, ((Number(v) || 0) - 0.08) / 0.86));
             const avg = (a, b) => {
               let sum = 0;
-              const s = Math.max(a, 0);
+              const s = Math.max(0, a);
               const e = Math.min(b, n);
-              for (let i = s; i < e; i += 1) sum += spectrum[i] || 0;
+              for (let i = s; i < e; i += 1) sum += norm(spectrum[i]);
               return e > s ? sum / (e - s) : 0;
             };
-            const b1 = Math.max(1, Math.round(n * 0.25));
-            const b2 = Math.max(b1 + 1, Math.round(n * 0.65));
-            bassRaw = avg(0, b1);
-            midRaw = avg(b1, b2);
-            highRaw = avg(b2, n);
+            // 低频 0-2 段加权（对应鼓点 / bass），中频 3-8 段（旋律 / 人声），高频 9-15 段
+            bassRaw = Math.min(1, ((Number(spectrum[0]) || 0) * 0.45 + (Number(spectrum[1]) || 0) * 0.35 + (Number(spectrum[2]) || 0) * 0.20));
+            bassRaw = norm(bassRaw);
+            midRaw = avg(Math.min(3, n - 1), Math.min(9, n));
+            highRaw = avg(Math.min(9, n - 1), n);
           }
-          let energyRaw = audio.energy;
+          const energyRaw = audio.energy;
           if (!hasSpectrum && energyRaw > 0) {
             bassRaw = energyRaw;
-            midRaw = energyRaw * 0.78;
-            highRaw = energyRaw * 0.48;
+            midRaw = energyRaw * 0.75;
+            highRaw = energyRaw * 0.45;
           }
           const delta = energyRaw - prevEnergy;
-          if (hasSpectrum || Math.abs(delta) > 0.025) lastSignalAt = nowSafe;
-          const realSignal = (nowSafe - lastSignalAt) < 3000 && (hasSpectrum || energyRaw > 0.02);
+          if (hasSpectrum || Math.abs(delta) > 0.02) lastSignalAt = nowSafe;
+          const realSignal = (nowSafe - lastSignalAt) < 3200 && (hasSpectrum || energyRaw > 0.02);
 
-          smoothEnergy = follow(smoothEnergy, energyRaw, 12, 3.5, dt);
-          bass = follow(bass, bassRaw, 20, 5.5, dt);
-          mid = follow(mid, midRaw, 11, 4.5, dt);
-          high = follow(high, highRaw, 18, 6.5, dt);
-          transient = Math.max(transient * Math.exp(-dt * 6.2), Math.min(1, Math.max(0, delta) * 6));
-          prevEnergy = energyRaw;
+          smoothEnergy = follow(smoothEnergy, energyRaw, 10, 3.0, dt);
+          bass = follow(bass, bassRaw, 22, 4.2, dt);
+          mid = follow(mid, midRaw, 10, 3.6, dt);
+          high = follow(high, highRaw, 16, 5.2, dt);
+          bassSlow = follow(bassSlow, bassRaw, 2.0, 1.5, dt);
+          transient = Math.max(transient * Math.exp(-dt * 7.0), Math.min(1, Math.max(0, delta) * 8));
+
+          // 低频鼓点检测：当前低频明显高于慢速均值时打一拍，再按指数衰减
+          let hit = false;
+          if (realSignal && hasSpectrum) {
+            const threshold = Math.max(0.10, bassSlow * 1.26);
+            hit = bassRaw > threshold && (bassRaw - bassSlow) > 0.035 && (nowSafe - lastBeatAt) > 130;
+          }
+          if (hit) {
+            beatPulse = 1;
+            lastBeatAt = nowSafe;
+          } else {
+            beatPulse *= Math.exp(-dt * 7.2);
+          }
+          if (!hasSpectrum && realSignal) beatPulse = Math.max(beatPulse, transient);
 
           let energyVar;
           let bassVar;
           let midVar;
           let highVar;
           let beatVar;
+          let pulseVar;
           let swayVar;
           if (realSignal) {
-            // 用真实响度 + 低频能量 + 瞬时起音驱动，不再使用固定 BPM 假节拍
-            energyVar = smoothEnergy;
-            bassVar = Math.min(1.2, bass * 0.86 + transient * 0.32);
+            // 真实响度 + 分频能量 + 鼓点起音；所有舞台的动效都由这组变量直接驱动
+            pulseVar = Math.min(1.15, Math.max(beatPulse, transient * 0.85));
+            energyVar = Math.min(1, smoothEnergy);
+            bassVar = Math.min(1.15, bass * 0.9 + pulseVar * 0.22);
             midVar = mid;
             highVar = high;
-            beatVar = Math.min(1.25, bass * 0.52 + smoothEnergy * 0.28 + transient * 0.58);
+            beatVar = Math.min(1.2, Math.max(beatPulse * 0.92, bass * 0.68 + pulseVar * 0.28));
             swayVar = 0.5 + 0.5 * Math.sin((nowSafe - fallbackStart) / 1000 * 0.9 + mid * 2.4);
           } else {
             // 无频谱/能量数据时只做很轻的慢呼吸，不抢拍、不与旋律打架
             const t = (nowSafe - fallbackStart) / 1000;
-            const ambient = 0.5 + 0.5 * Math.sin(t * Math.PI * 0.42);
-            energyVar = 0.26 + ambient * 0.10;
-            bassVar = 0.20 + ambient * 0.10;
-            midVar = 0.18 + ambient * 0.08;
-            highVar = 0.14 + ambient * 0.06;
-            beatVar = 0.16 + ambient * 0.10;
+            const ambient = 0.5 + 0.5 * Math.sin(t * Math.PI * 0.40);
+            energyVar = 0.24 + ambient * 0.09;
+            bassVar = 0.18 + ambient * 0.08;
+            midVar = 0.16 + ambient * 0.07;
+            highVar = 0.12 + ambient * 0.05;
+            pulseVar = 0;
+            beatVar = 0.14 + ambient * 0.08;
             swayVar = 0.5 + 0.5 * Math.sin(t * 0.55);
           }
           rootNow.style.setProperty('--fs-beat', beatVar.toFixed(3));
+          rootNow.style.setProperty('--fs-pulse', pulseVar.toFixed(3));
           rootNow.style.setProperty('--fs-energy', energyVar.toFixed(3));
           rootNow.style.setProperty('--fs-bass', bassVar.toFixed(3));
           rootNow.style.setProperty('--fs-mid', midVar.toFixed(3));
@@ -1464,6 +1525,7 @@ module.exports = defineMelunePlugin({
       try {
         if (root && root.style) {
           root.style.removeProperty('--fs-beat');
+          root.style.removeProperty('--fs-pulse');
           root.style.removeProperty('--fs-sway');
           root.style.removeProperty('--fs-energy');
           root.style.removeProperty('--fs-bass');
@@ -1477,6 +1539,7 @@ module.exports = defineMelunePlugin({
       try {
         if (root && root.style) {
           root.style.setProperty('--fs-beat', '0');
+          root.style.setProperty('--fs-pulse', '0');
           root.style.setProperty('--fs-sway', '0');
           root.style.setProperty('--fs-energy', '0');
           root.style.setProperty('--fs-bass', '0');
@@ -1488,6 +1551,11 @@ module.exports = defineMelunePlugin({
 
     function applyPlaybackReactive(root) {
       if (!root || typeof root.setAttribute !== 'function') return;
+      if (pickerOpen) {
+        stopBeatLoop();
+        zeroReactiveVars(root);
+        return;
+      }
       const skin = getSkin(prefs.selectedSkin);
       const visual = SKIN_VISUALS[skin.id] || {};
       const isReactive = visual.reactive !== false;
@@ -1675,6 +1743,7 @@ module.exports = defineMelunePlugin({
           }
           if (liveRoot.style && typeof liveRoot.style.removeProperty === 'function') {
             liveRoot.style.removeProperty('--fs-beat');
+            liveRoot.style.removeProperty('--fs-pulse');
             liveRoot.style.removeProperty('--fs-sway');
             liveRoot.style.removeProperty('--fs-energy');
             liveRoot.style.removeProperty('--fs-bass');
@@ -1779,8 +1848,35 @@ module.exports = defineMelunePlugin({
     let pickerKeyDown = null;
     const PICKER_GLOBAL_KEY = '__meluneFoliaSkinPicker_v1__';
 
+    const pickerArtCache = Object.create(null);
     function skinPreviewHtml(skin) {
-      return skinArtSvg(skin);
+      const id = (skin && skin.id) || 'prism-stage';
+      if (!pickerArtCache[id]) {
+        try {
+          pickerArtCache[id] = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(skinArtSvg(skin))}`;
+        } catch {
+          return skinArtSvg(skin);
+        }
+      }
+      return `<div class="art" style='background-image:url("${pickerArtCache[id]}")'></div>`;
+    }
+    function pickerCardsHtml(list, curSkinId) {
+      const allSkins = SKIN_STAGES;
+      return list.map((skin) => {
+        const meta = skinMeta(skin);
+        const selected = skin.id === curSkinId;
+        const serial = String(allSkins.findIndex((x) => x.id === skin.id) + 1).padStart(2, '0');
+        return `<button type="button" class="card${selected ? ' selected' : ''}" data-skin-id="${skin.id}">
+          <div class="thumb">
+            ${skinPreviewHtml(skin)}
+            <span class="no">${serial}</span>
+            <span class="tag">${meta.tag}</span>
+            <span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          </div>
+          <div class="label">${skin.label}</div>
+          <div class="sub">${engineLabel(skinEngine(skin))} · ${meta.tag}</div>
+        </button>`;
+      }).join('');
     }
 
     function pickerCss() {
@@ -1822,22 +1918,23 @@ module.exports = defineMelunePlugin({
           font-size: 26px; line-height: 40px; font-weight: 300; cursor: pointer; font-family: inherit; transition: background .16s ease, transform .16s ease; }
         .close:hover { background: rgba(255,255,255,.17); transform: rotate(90deg); }
         .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 18px 18px; align-content: start; padding: 2px 6px 14px 2px; overscroll-behavior: contain; }
+          gap: 18px 18px; align-content: start; padding: 2px 6px 14px 2px; overscroll-behavior: contain;
+          -webkit-overflow-scrolling: touch; contain: layout style paint; }
         .grid::-webkit-scrollbar { width: 6px; }
         .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
         .card { position: relative; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
-          font-family: inherit; cursor: pointer; }
+          font-family: inherit; cursor: pointer; contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 240px; }
         .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden; background: #121318;
           border: 2px solid rgba(255,255,255,.08); box-shadow: 0 12px 30px rgba(0,0,0,.28);
-          transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
-        .card:hover .thumb { transform: translateY(-3px); border-color: rgba(255,255,255,.22); }
+          transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; contain: paint; }
+        @media (hover: hover) { .card:hover .thumb { transform: translateY(-3px); border-color: rgba(255,255,255,.22); } }
         .card.selected .thumb { border-color: var(--pk-a); box-shadow: 0 0 0 2px var(--pk-glow-soft), 0 16px 42px var(--pk-glow); }
-        .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-        .no { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 4px 8px; border-radius: 99px; background: rgba(7,8,11,.58);
-          color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+        .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background-size: cover; background-position: center; background-repeat: no-repeat; pointer-events: none; }
+        .no { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 4px 8px; border-radius: 99px; background: rgba(7,8,11,.82);
+          color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
         .tag { position: absolute; left: 12px; bottom: 12px; z-index: 3; max-width: calc(100% - 58px); padding: 5px 9px; border-radius: 99px;
-          background: rgba(7,8,11,.55); color: rgba(255,255,255,.86); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden;
-          text-overflow: ellipsis; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+          background: rgba(7,8,11,.80); color: rgba(255,255,255,.86); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden;
+          text-overflow: ellipsis; }
         .check { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: 34px; height: 34px; border-radius: 50%;
           background: var(--pk-a); box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 18px var(--pk-glow); display: none; align-items: center; justify-content: center; }
         .card.selected .check { display: flex; }
@@ -1883,33 +1980,15 @@ module.exports = defineMelunePlugin({
       `;
     }
 
-    function renderPicker() {
-      if (!pickerShadow) return;
-      const curSkinId = resolveSkinState(prefs).id;
+    function pickerShellHtml(curSkinId) {
       const catMeta = skinCategoryMeta(pickerCategory);
       const list = skinsInCategory(pickerCategory);
-      const allSkins = SKIN_STAGES;
-      const cards = list.map((skin) => {
-        const meta = skinMeta(skin);
-        const selected = skin.id === curSkinId;
-        const serial = String(allSkins.findIndex((x) => x.id === skin.id) + 1).padStart(2, '0');
-        return `<button type="button" class="card${selected ? ' selected' : ''}" data-skin-id="${skin.id}">
-          <div class="thumb">
-            ${skinPreviewHtml(skin)}
-            <span class="no">${serial}</span>
-            <span class="tag">${meta.tag}</span>
-            <span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
-          </div>
-          <div class="label">${skin.label}</div>
-          <div class="sub">${engineLabel(skinEngine(skin))} · ${meta.tag}</div>
-        </button>`;
-      }).join('');
+      const cards = pickerCardsHtml(list, curSkinId);
       const cats = SKIN_CATEGORIES.map((cat) =>
         `<button type="button" class="cat${cat.id === pickerCategory ? ' active' : ''}" data-cat="${cat.id}" title="${cat.title}"><span class="cat-ico">${cat.icon}</span><span class="cat-tx">${cat.nav}</span></button>`
       ).join('');
       const themeVars = skinPickerThemeVars(curSkinId);
-      pickerShadow.innerHTML = `<style>${pickerCss()}</style>
-        <div class="wrap" data-picker-backdrop="1" data-active-skin="${curSkinId}" style="${themeVars}">
+      return `<div class="wrap" data-picker-backdrop="1" data-active-skin="${curSkinId}" style="${themeVars}">
           <div class="shell">
             <aside class="rail">
               <div class="brand"><span class="brand-mark">镜</span><div><b>镜面画廊</b><small>SKIN STAGE</small></div></div>
@@ -1932,9 +2011,85 @@ module.exports = defineMelunePlugin({
         </div>`;
     }
 
+    function renderPicker() {
+      if (!pickerShadow) return;
+      const curSkinId = resolveSkinState(prefs).id;
+      const shell = pickerShellHtml(curSkinId);
+      const canQuery = typeof pickerShadow.querySelector === 'function';
+      const mount = canQuery ? pickerShadow.querySelector('.mount') : null;
+      if (mount) {
+        mount.innerHTML = shell;
+        return;
+      }
+      // 兼容不支持 querySelector 的简化环境 / 测试桩
+      const style = pickerShadow.style ? '' : `<style>${pickerCss()}</style>`;
+      if (pickerShadow.style) pickerShadow.innerHTML = shell;
+      else pickerShadow.innerHTML = `${style}${shell}`;
+    }
+
+    function updatePickerCategory() {
+      if (!pickerShadow) return;
+      const curSkinId = resolveSkinState(prefs).id;
+      const catMeta = skinCategoryMeta(pickerCategory);
+      const list = skinsInCategory(pickerCategory);
+      const canQuery = typeof pickerShadow.querySelector === 'function';
+      const wrap = canQuery ? pickerShadow.querySelector('.wrap') : null;
+      if (!wrap) {
+        renderPicker();
+        return;
+      }
+      try {
+        wrap.setAttribute('data-active-skin', curSkinId);
+        const catsEl = wrap.querySelector('.cats');
+        if (catsEl && typeof catsEl.querySelectorAll === 'function') {
+          const btns = catsEl.querySelectorAll('.cat');
+          for (let i = 0; i < btns.length; i += 1) {
+            const b = btns[i];
+            if (b && b.classList) b.classList.toggle('active', b.getAttribute('data-cat') === pickerCategory);
+          }
+        }
+        const ey = wrap.querySelector('.eyebrow');
+        const h2 = wrap.querySelector('.head h2');
+        const p = wrap.querySelector('.head p');
+        const grid = wrap.querySelector('.grid');
+        if (ey) ey.textContent = `SKIN GALLERY · ${catMeta.nav}`;
+        if (h2) h2.textContent = catMeta.title;
+        if (p) p.textContent = `${catMeta.hint} · 当前 ${getSkin(curSkinId).label} · 共 ${list.length} 个舞台`;
+        if (grid) {
+          grid.innerHTML = pickerCardsHtml(list, curSkinId);
+          if (typeof grid.scrollTo === 'function') grid.scrollTo(0, 0);
+          else grid.scrollTop = 0;
+        }
+      } catch {
+        renderPicker();
+      }
+    }
+
+    function setPickingAttr(on) {
+      try {
+        if (typeof document === 'undefined' || !document || !document.documentElement) return;
+        const root = document.documentElement;
+        if (on) {
+          if (typeof root.setAttribute === 'function') root.setAttribute('data-folia-picking', '1');
+        } else if (typeof root.removeAttribute === 'function') {
+          root.removeAttribute('data-folia-picking');
+        } else if (typeof root.setAttribute === 'function') {
+          root.setAttribute('data-folia-picking', '0');
+        }
+      } catch {}
+    }
+
     function closePicker() {
       pickerOpen = false;
+      setPickingAttr(false);
       if (pickerHost && pickerHost.style) pickerHost.style.display = 'none';
+      // 关闭后立刻让音频循环按当前播放状态恢复，不必等下一次轮询
+      try {
+        const root = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
+          ? document.querySelector('.ls-root')
+          : null;
+        if (root) applyPlaybackReactive(root);
+      } catch {}
     }
 
     async function pickSkinFromOverlay(skin) {
@@ -1984,7 +2139,7 @@ module.exports = defineMelunePlugin({
         const id = String(catEl.getAttribute('data-cat') || 'hot');
         if (SKIN_CATEGORIES.some((c) => c.id === id)) {
           pickerCategory = id;
-          renderPicker();
+          updatePickerCategory();
         }
         return;
       }
@@ -2011,6 +2166,11 @@ module.exports = defineMelunePlugin({
       parent.appendChild(host);
       pickerHost = host;
       pickerShadow = shadow;
+      try {
+        if (typeof shadow.querySelector === 'function') {
+          shadow.innerHTML = `<style>${pickerCss()}</style><div class="mount"></div>`;
+        }
+      } catch {}
       return true;
     }
 
@@ -2027,6 +2187,12 @@ module.exports = defineMelunePlugin({
       pickerCategory = curMeta.category || 'hot';
       pickerHost.style.display = 'block';
       pickerOpen = true;
+      setPickingAttr(true);
+      stopBeatLoop();
+      const liveRoot = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
+        ? document.querySelector('.ls-root')
+        : null;
+      if (liveRoot) zeroReactiveVars(liveRoot);
       renderPicker();
     }
 
@@ -2049,6 +2215,7 @@ module.exports = defineMelunePlugin({
       pickerHost = null;
       pickerShadow = null;
       pickerOpen = false;
+      setPickingAttr(false);
       pickerDocClick = null;
       pickerKeyDown = null;
     }

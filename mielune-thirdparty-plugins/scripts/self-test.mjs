@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.6';
+      const TAG = 'Folia 3.6.7';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -429,7 +429,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.6', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.6.7', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -640,7 +640,7 @@ async function main() {
         assert.ok(html.includes('<h2>热门舞台</h2>') && html.includes('SKIN GALLERY · 经典'), `${TAG}：右侧内容分类标题与左侧名称不同（热门舞台）`);
         assert.ok(html.includes('data-skin-id="prism-stage"') && html.includes('class="card selected"'), `${TAG}：默认选中棱镜舞台并带主题色选中态`);
         assert.ok(html.includes('data-active-skin="prism-stage"') && html.includes('--pk-a:#34d399'), `${TAG}：画廊主题变量跟随当前皮肤（棱镜舞台）`);
-        assert.ok(html.includes('class="art"') && html.includes('id="bg-prism-stage"') && html.includes('class="no">01<'), `${TAG}：卡片渲染专属舞台插画与编号`);
+        assert.ok(html.includes('class="art"') && html.includes('background-image:url(') && html.includes('bg-prism-stage') && html.includes('class="no">01<'), `${TAG}：卡片渲染专属舞台插画（data URI 轻量预览）与编号`);
         assert.ok(html.includes('data-close-picker') && html.includes('class="check"'), `${TAG}：浮层含关闭按钮与对勾徽标`);
         assert.ok(html.includes('width: 76px') && html.includes('.cat-tx { display: block; font-size: 12.5px;') && html.includes('white-space: nowrap'), `${TAG}：窄屏左侧栏收窄为 76px 且短词不换行，保证图标与文字完整显示`);
         const shadowClick = hostEl._shadow.listeners.click;
@@ -757,6 +757,12 @@ async function main() {
           assert.ok(themeCss.includes('@keyframes folia-breathe') && themeCss.includes('@keyframes folia-kenburns') && themeCss.includes('@keyframes folia-card-sheen') && themeCss.includes('@keyframes folia-aurora-wave'), `${TAG}：新增呼吸 / 缓推 / 封面光扫 / 极光等动画关键帧`);
           assert.ok(themeCss.includes('html[data-folia-skin="prism-stage"] .ls-root .ls-cover-card::after') && themeCss.includes('html[data-folia-skin="hologram-radio"] .ls-root .ls-cover-card::after'), `${TAG}：封面光扫覆盖棱镜 / 全息等舞台`);
           assert.ok(code.includes("visual.reactive !== false"), `${TAG}：音频驱动循环对所有 14 套舞台启用而非仅律动三套`);
+          assert.ok(themeCss.includes('--fs-glow-rgb') && themeCss.includes('.ls-art-stage::before') && themeCss.includes('.ls-art-stage::after'), `${TAG}：全部舞台共享主题色封面光晕与环形频谱层`);
+          assert.ok(themeCss.includes('var(--fs-pulse') && themeCss.includes('scale(calc(1 + var(--fs-pulse'), `${TAG}：封面弹跳由节拍脉冲变量驱动`);
+          assert.ok(code.includes("style.setProperty('--fs-pulse'") && code.includes('bassSlow') && code.includes('lastBeatAt'), `${TAG}：音频引擎包含低频鼓点检测并写入 --fs-pulse`);
+          assert.ok(themeCss.includes('html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }'), `${TAG}：打开皮肤画廊时冻结并隐藏底层舞台动画`);
+          assert.ok(!code.includes('backdrop-filter:') && !code.includes('-webkit-backdrop-filter') && code.includes('contain: layout style paint') && code.includes('content-visibility: auto'), `${TAG}：画廊移除 backdrop-filter 并启用渲染隔离优化`);
+          assert.ok(code.includes('pickerArtCache') && code.includes('updatePickerCategory'), `${TAG}：舞台预览缓存为 data URI 且切换分类只更新卡片网格`);
           assert.strictEqual(htmlEl.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：页面根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：横屏舞台根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-playing'], '0', `${TAG}：暂停状态背景动效冻结`);
@@ -799,7 +805,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 14, `${TAG}：player.control 被拒时仍正常注册 14 个新舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.6：14 套舞台动画大修（棱镜/晨曦/胶片/轨道/社论/街机/纸感/全息/琥珀/磁带/极光专属动画 + 全舞台真实频谱驱动）');
+      ok('镜面画廊 v3.6.7：GPU 轻量动画 + 真实鼓点/频谱律动（封面光晕/环形频谱/封面弹跳）+ 皮肤画廊缓存与去模糊解决卡顿');
       continue;
     }
 

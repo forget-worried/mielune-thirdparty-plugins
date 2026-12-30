@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.6.6",
+      "version": "3.6.7",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.6.6：全部 14 套舞台动画大修——每套新增专属环境动画层（棱镜旋转折光、晨曦暖光呼吸与晨雾、胶片扫描孔、玻璃轨道环转、社论光带、K 歌扫光、专注舱能量环、蓝调暖光、街机扫描线、纸感花园漂浮、全息雷达扫描、琥珀电子管暖光、磁带卷盘、极光绸带），封面加入缓推/光扫/漂浮；全部舞台共用真实 audioEnergy + 16 段 audioSpectrum 驱动变量，跟随旋律鼓点自然起伏，暂停归零。",
-      "tagline": "14 套舞台专属环境动画 · 真实频谱驱动封面与背景起伏",
+      "description": "v3.6.7：性能与音乐律动重做——舞台动画改用 GPU 合成 transform/opacity，移除全屏背景重绘与封面滤镜逐帧重绘；全部 14 套舞台新增随真实音频包络起伏的封面光晕、环形频谱与封面弹跳，音频引擎加入低频鼓点检测并兼容 Pinia ref/多挂载点；皮肤画廊缓存样式与 data URI 预览、移除 backdrop-filter、切分类只更新卡片网格、打开时冻结底层舞台，解决舞台下拉卡顿。",
+      "tagline": "GPU 轻量动画 · 真实鼓点光晕/环形频谱/封面弹跳 · 画廊毛玻璃移除不卡顿",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,7 +56,7 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "216816689de6918dfd07b747a33435fdaa1054ff81d1b8fc71fd0fba8a64918d",
+      "sha256": "b4667b75690d0bd90ce4826f5807cfd506274974044f5ca163072bab91a89444",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",
