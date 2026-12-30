@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.3';
+      const TAG = 'Folia 3.6.4';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -429,7 +429,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.3', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.6.4', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -680,8 +680,14 @@ async function main() {
         const prevWin2 = globalThis.window;
         const styleChildren = [];
         const stageEl = { getAttribute(k) { return k === 'data-landscape-mode' ? 'studio' : null; } };
+        const lsStyle = {};
         const lsRoot = {
           attrs: {},
+          style: {
+            setProperty(k, v) { lsStyle[k] = v; },
+            removeProperty(k) { delete lsStyle[k]; },
+            getPropertyValue(k) { return lsStyle[k] || ''; },
+          },
           setAttribute(k, v) { this.attrs[k] = v; },
           getAttribute(k) { return this.attrs[k] || ''; },
           querySelector() { return null; },
@@ -718,9 +724,16 @@ async function main() {
           await clockPlugin.setup(clockCtx.ctx);
           assert.ok(clockCtx.uiStageCalls.set.includes('clock'), `${TAG}：黑胶时钟皮肤同步写入宿主默认横屏模式 clock`);
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入 14 套皮肤独立主题层 CSS`);
+          const themeCss = styleChildren[0].textContent;
+          assert.ok(themeCss.includes('@keyframes folia-karaoke-sweep') && themeCss.includes('@keyframes folia-ring-breathe') && themeCss.includes('@keyframes folia-jazz-drift'), `${TAG}：三套律动舞台均有独立背景动画关键帧（扫光 / 能量环 / 暖光漂移）`);
+          assert.ok(themeCss.includes('html[data-folia-skin="karaoke-bloom"] .ls-root::before') && themeCss.includes('html[data-folia-skin="focus-pod"] .ls-root::after') && themeCss.includes('html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::before'), `${TAG}：律动舞台背景层绑定流光 / 专注舱 / 午夜时钟选择器`);
+          assert.ok(themeCss.includes('animation-play-state: paused') && themeCss.includes('data-folia-playing="1"') && themeCss.includes('var(--fs-beat'), `${TAG}：背景动效由 data-folia-playing 与节拍变量驱动，暂停冻结`);
           assert.strictEqual(htmlEl.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：页面根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：横屏舞台根节点写入当前皮肤主题标记`);
-          await new Promise((r) => setTimeout(r, 220));
+          assert.strictEqual(lsRoot.attrs['data-folia-playing'], '0', `${TAG}：暂停状态背景动效冻结`);
+          clockCtx.playerState.playing = true;
+          await new Promise((r) => setTimeout(r, 320));
+          assert.strictEqual(lsRoot.attrs['data-folia-playing'], '1', `${TAG}：播放时律动舞台进入动态背景状态`);
           assert.ok(clockCtx.uiStageCalls.preview.includes('clock'), `${TAG}：退出横屏再进入处于 studio 时自动恢复所选黑胶时钟舞台`);
           if (globalThis.window.__meluneFoliaSkinPicker_v1__ && typeof globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup === 'function') {
             globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup();
@@ -744,7 +757,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 14, `${TAG}：player.control 被拒时仍正常注册 14 个新舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.3：黑胶时钟持久恢复 · 14 套独立主题层舞台 · 新分类 经典/律动/趣玩/怀旧 · 画廊跟随当前皮肤');
+      ok('镜面画廊 v3.6.4：律动舞台背景随音乐动态呼吸（扫光/能量环/暖光漂移）· 播放驱动暂停冻结');
       continue;
     }
 
