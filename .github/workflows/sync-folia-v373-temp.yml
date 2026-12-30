@@ -1,4 +1,4 @@
-name: sync-folia-v373
+name: sync-folia-v373b
 on:
   push:
     branches: [main]
