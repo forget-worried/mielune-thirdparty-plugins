@@ -1,9 +1,5 @@
-name: sync-folia-v360
-on:
-  push:
-    paths:
-      - '.github/workflows/sync-folia-v360-temp.yml'
-  workflow_dispatch:
+name: Sync folia v3.6.0
+on: push
 permissions:
   contents: write
 jobs:
@@ -13,19 +9,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download overlay
         run: |
-          curl -fsSL -o /tmp/sync.zip https://aka.doubaocdn.com/s/kmsfgEmuxm
-          unzip -o /tmp/sync.zip -d .
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Verify registry and self-test
+          for i in 1 2 3 4 5; do
+            curl -fL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o /tmp/sync.zip https://aka.doubaocdn.com/s/kmsfgEmuxm && break
+            sleep 5
+          done
+      - name: Apply overlay
+        run: unzip -o /tmp/sync.zip -d .
+      - name: Verify
         run: |
           cd mielune-thirdparty-plugins
           node scripts/build-registry.mjs --check
           node scripts/self-test.mjs
-      - name: Commit and push overlay
+      - name: Commit and push
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'feat: folia v3.6.0 14 skin stages deep rewrite'; git push; fi
+          git diff --cached --quiet || git commit -m "feat: folia v3.6.0 14 skin stages deep rewrite"
+          git push
