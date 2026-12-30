@@ -1,11 +1,14 @@
 /**
- * melune-folia (镜面画廊) — v3.7.2
+ * melune-folia (镜面画廊) — v3.7.3
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.3: 四类画廊分类各 10 套、四类宿主引擎各 10 个专属舞台（共 40 套特效舞台 + 默认舞台与 3 个原生效果）；
+ *         新增 17 套独立场景舞台与完整卡面；底层 120Hz 高刷优化——不节流 rAF、按真实帧间隔估算刷新率与帧预算、
+ *         掉帧自动降 Canvas 内部渲染倍率、复用帧对象/频带缓冲、缓存颜色解析与 Canvas 引用、降频写调试快照。
  * v3.7.2: 重新打开皮肤画廊自动定位并高亮上次选中的舞台；底层律动引擎升级为多源音频驱动——
  *         宿主频谱 → DOM 媒体 captureStream 实时频谱 → 歌词逐字/逐行时间戳 + 副歌高潮区间 + 插值进度
  *         构造旋律/音高/16 段动态频带包络（不伪造固定 BPM）；重做 5 套律动类舞台的旋律光环、
@@ -58,7 +61,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.2';
+const PLUGIN_VERSION = '3.7.3';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -379,6 +382,193 @@ const SKIN_STAGES = [
     },
   },
   {
+    id: 'golden-salon', label: '金色沙龙', title: '金色沙龙',
+    source: '参考宫廷镜厅与黑金舞台',
+    desc: '金色拱镜与吊灯光斑层层排开，低频推开镜面光波。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'orchid-mosaic', label: '兰紫花墙', title: '兰紫花墙',
+    source: '参考夜兰花园与矩阵花砖',
+    desc: '兰紫花砖随音乐波浪般起伏，高频点亮花瓣边缘。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'ivory-portrait', label: '象牙画框', title: '象牙画框',
+    source: '参考古典画廊与象牙浮雕',
+    desc: '一排象牙画框沿透视长廊滑过，聚光灯扫过画框边缘。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'poem-stream', label: '诗行瀑布', title: '诗行瀑布',
+    source: '参考竖排诗句与雨幕文字',
+    desc: '一行行诗句如瀑布垂落，逐字脉冲让字行发亮。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'neon-ballad', label: '霓虹情书', title: '霓虹情书',
+    source: '参考霓虹手写信与夜雨橱窗',
+    desc: '霓虹手写线条在夜雨玻璃上流动，副歌点亮整封情书。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'vinyl-poet', label: '唱片诗人', title: '唱片诗人',
+    source: '参考黑胶书桌与羽毛笔',
+    desc: '黑胶时钟旁墨迹与羽毛笔环绕，逐字节奏落下诗句。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'echo-beacon', label: '回响灯塔', title: '回响灯塔',
+    source: '参考海岸灯塔与回声光弧',
+    desc: '灯塔光束缓缓扫过海面，歌词重音荡开一圈圈回响光弧。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'ripple-lines', label: '涟漪歌词', title: '涟漪歌词',
+    source: '参考水波投影与矩阵水面',
+    desc: '封面矩阵像水面一样从中心向外荡开涟漪，歌词重音推动波心。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'origami-crane', label: '折纸千鹤', title: '折纸千鹤',
+    source: '参考千纸鹤与折纸光影',
+    desc: '一群折纸千鹤沿屏风飞过，鼓点时翅膀展开、纸影轻颤。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'circuit-bloom', label: '电路开花', title: '电路开花',
+    source: '参考电路板与赛博植物',
+    desc: '电路走线随音乐生长，中频处绽开一朵朵发光电路花。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'bubble-lab', label: '气泡实验室', title: '气泡实验室',
+    source: '参考玻璃气泡与折射光斑',
+    desc: '彩色气泡从底部升起，低频让气泡膨胀、高频让折射光闪动。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'stained-glass', label: '彩窗拼贴', title: '彩窗拼贴',
+    source: '参考教堂花窗与彩色玻璃',
+    desc: '彩窗玻璃拼片按频谱依次点亮，低频让整面花窗透出圣光。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'gramophone-brass', label: '黄铜留声机', title: '黄铜留声机',
+    source: '参考老上海留声机与黄铜喇叭',
+    desc: '黄铜喇叭随旋律摇摆，声波像金粉一样从喇叭口扩散。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'crt-memories', label: '显像管记忆', title: '显像管记忆',
+    source: '参考 80 年代 CRT 电视与录像带',
+    desc: '显像管扫描线、彩色测试条与故障错位随节拍闪动。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'film-premiere', label: '胶片首映', title: '胶片首映',
+    source: '参考黄金年代影院霓虹与首映礼',
+    desc: '首映礼灯泡招牌一圈圈跑马闪烁，胶片卷盘随旋律翻转。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'pocket-radio', label: '口袋收音机', title: '口袋收音机',
+    source: '参考复古便携收音机与调频刻度',
+    desc: '调频指针随旋律滑动，暖色声波从刻度盘荡出。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'moon-projection', label: '露天放映', title: '露天放映',
+    source: '参考露天电影与月光放映机',
+    desc: '放映机光束穿过夜色，胶片颗粒与月光云层一起流动。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: true,
+    },
+  },
+  {
     id: 'default',
     label: '默认舞台',
     title: '默认舞台',
@@ -450,6 +640,23 @@ const SKIN_ENGINE_BY_ID = {
   'amber-hifi': 'folia-canvas-mosaic',
   'cassette-rewind': 'folia-canvas-mosaic',
   'aurora-screening': 'landscape-studio',
+  'golden-salon': 'landscape-studio',
+  'orchid-mosaic': 'folia-canvas-mosaic',
+  'ivory-portrait': 'coverflow-3d',
+  'poem-stream': 'landscape-studio',
+  'neon-ballad': 'landscape-studio',
+  'vinyl-poet': 'folia-vinyl-clock',
+  'echo-beacon': 'folia-vinyl-clock',
+  'ripple-lines': 'folia-canvas-mosaic',
+  'origami-crane': 'landscape-studio',
+  'circuit-bloom': 'coverflow-3d',
+  'bubble-lab': 'coverflow-3d',
+  'stained-glass': 'folia-canvas-mosaic',
+  'gramophone-brass': 'landscape-studio',
+  'crt-memories': 'folia-canvas-mosaic',
+  'film-premiere': 'coverflow-3d',
+  'pocket-radio': 'folia-vinyl-clock',
+  'moon-projection': 'folia-vinyl-clock',
   'default': 'landscape-studio',
   'nebula-mosaic': 'folia-canvas-mosaic',
   'chrome-deck': 'coverflow-3d',
@@ -516,6 +723,23 @@ const SKIN_GALLERY_META = {
   'tide-clock': { category: 'lyric', art: 'tide', tag: '潮汐层浪 · 月光倒影', accent: '#2dd4bf', bg: ['#062a33', '#020a0e'], covers: ['#99f6e4', '#0d9488', '#e0f2fe', '#134e4a'] },
   'ember-hourglass': { category: 'collab', art: 'ember', tag: '余烬沙漏 · 黑金炉火', accent: '#f59e0b', bg: ['#241207', '#080301'], covers: ['#fde68a', '#d97706', '#fef3c7', '#451a03'] },
   'starlight-orbit': { category: 'collab', art: 'starlight', tag: '星轨天文钟 · 古典星盘', accent: '#fbbf24', bg: ['#151033', '#05030f'], covers: ['#fde68a', '#818cf8', '#e2e8f0', '#1e1b4b'] },
+  'golden-salon': { category: 'hot', art: 'salon', tag: '金色镜厅 · 吊灯光斑', accent: '#f6c453', bg: ['#2a1d08', '#0b0702'], covers: ['#fef3c7', '#f6c453', '#7c4a03', '#1c1305'] },
+  'orchid-mosaic': { category: 'hot', art: 'orchid', tag: '兰紫花砖 · 波浪矩阵', accent: '#c084fc', bg: ['#26113f', '#08030f'], covers: ['#e9d5ff', '#c084fc', '#6d28d9', '#1e1b4b'] },
+  'ivory-portrait': { category: 'hot', art: 'ivory', tag: '象牙画框 · 画廊长廊', accent: '#e7d8b8', bg: ['#241f17', '#0a0805'], covers: ['#faf5e9', '#d6c3a1', '#8c7858', '#1c1917'] },
+  'poem-stream': { category: 'lyric', art: 'poem', tag: '诗行瀑布 · 垂落字幕', accent: '#60a5fa', bg: ['#0b1d3a', '#03060f'], covers: ['#dbeafe', '#60a5fa', '#1d4ed8', '#0f172a'] },
+  'neon-ballad': { category: 'lyric', art: 'ballad', tag: '霓虹情书 · 夜雨玻璃', accent: '#f472b6', bg: ['#35102b', '#0a0308'], covers: ['#fbcfe8', '#f472b6', '#be185d', '#1f2937'] },
+  'vinyl-poet': { category: 'lyric', art: 'poet', tag: '唱片诗人 · 墨迹羽毛', accent: '#c4b5fd', bg: ['#1b1638', '#07040f'], covers: ['#ede9fe', '#a78bfa', '#4c1d95', '#111827'] },
+  'echo-beacon': { category: 'lyric', art: 'beacon', tag: '回响灯塔 · 扫海光束', accent: '#fde68a', bg: ['#0d2330', '#03080d'], covers: ['#fef9c3', '#fbbf24', '#0e7490', '#082f49'] },
+  'ripple-lines': { category: 'lyric', art: 'ripple', tag: '涟漪歌词 · 水波矩阵', accent: '#38bdf8', bg: ['#08283b', '#020912'], covers: ['#bae6fd', '#38bdf8', '#0369a1', '#0c4a6e'] },
+  'origami-crane': { category: 'creative', art: 'origami', tag: '折纸千鹤 · 屏风纸影', accent: '#fb923c', bg: ['#2b1710', '#0b0503'], covers: ['#ffedd5', '#fb923c', '#c2410c', '#1c1917'] },
+  'circuit-bloom': { category: 'creative', art: 'circuit', tag: '电路开花 · 赛博植物', accent: '#34d399', bg: ['#06261f', '#020a08'], covers: ['#a7f3d0', '#34d399', '#047857', '#052e2b'] },
+  'bubble-lab': { category: 'creative', art: 'bubble', tag: '气泡实验室 · 玻璃折射', accent: '#22d3ee', bg: ['#08202b', '#02080c'], covers: ['#cffafe', '#22d3ee', '#0e7490', '#164e63'] },
+  'stained-glass': { category: 'creative', art: 'glasswork', tag: '彩窗拼贴 · 花窗圣光', accent: '#f59e0b', bg: ['#241407', '#090401'], covers: ['#fde68a', '#f59e0b', '#dc2626', '#1e3a8a'] },
+  'gramophone-brass': { category: 'collab', art: 'gramophone', tag: '黄铜留声机 · 金粉声波', accent: '#d4a24e', bg: ['#28180a', '#0a0502'], covers: ['#fef3c7', '#d4a24e', '#78350f', '#1c1917'] },
+  'crt-memories': { category: 'collab', art: 'crt', tag: '显像管记忆 · CRT 扫描', accent: '#4ade80', bg: ['#0b1f14', '#030805'], covers: ['#bbf7d0', '#4ade80', '#f87171', '#1f2937'] },
+  'film-premiere': { category: 'collab', art: 'premiere', tag: '胶片首映 · 跑马灯牌', accent: '#f43f5e', bg: ['#2b0c16', '#0a0306'], covers: ['#fecdd3', '#f43f5e', '#fbbf24', '#1c1917'] },
+  'pocket-radio': { category: 'collab', art: 'radio', tag: '口袋收音机 · 调频刻度', accent: '#fb923c', bg: ['#24160c', '#090402'], covers: ['#fed7aa', '#fb923c', '#9a3412', '#1c1917'] },
+  'moon-projection': { category: 'collab', art: 'projection', tag: '露天放映 · 月光放映机', accent: '#fde68a', bg: ['#121a2e', '#04060d'], covers: ['#fef3c7', '#fde68a', '#64748b', '#0f172a'] },
   'default': { category: 'default', art: 'default', tag: '宿主原生 · 沉浸台', accent: '#94a3b8', bg: ['#1c1f26', '#07080b'], covers: ['#e5e7eb', '#64748b', '#334155', '#94a3b8'] },
   'native-mosaic': { category: 'default', art: 'default', tag: '宿主原生 · 矩阵引擎', accent: '#22d3ee', bg: ['#0e1720', '#05080c'], covers: ['#67e8f9', '#0e7490', '#e2e8f0', '#1e293b'] },
   'native-coverflow': { category: 'default', art: 'default', tag: '宿主原生 · 3D 引擎', accent: '#a78bfa', bg: ['#15112a', '#07060f'], covers: ['#c4b5fd', '#6d28d9', '#f4f4f5', '#1e1b4b'] },
@@ -786,7 +1010,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.2：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
+/* ===== 舞台动效系统 v3.7.3：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
@@ -930,6 +1154,57 @@ function skinArtSvg(skin) {
     case 'starlight':
       motif = `<g fill="none" stroke="${a}" stroke-opacity=".30"><circle cx="520" cy="90" r="120" stroke-width="2"/><circle cx="520" cy="90" r="84" stroke-width="1"/><circle cx="520" cy="90" r="48" stroke-width="1"/></g>${Array.from({ length: 8 }, (_, i) => `<circle cx="${154 + Math.cos(i * Math.PI / 4) * 76}" cy="${260 + Math.sin(i * Math.PI / 4) * 54}" r="2.4" fill="#fde68a" opacity=".6"/>`).join('')}`;
       break;
+    case 'salon':
+      motif = `<g fill="none" stroke="${a}" stroke-opacity=".30" stroke-width="2">${[0,1,2].map((i)=>`<path d="M${74+i*182} 360V${130-i*10}a54 54 0 01108 0V360"/>`).join('')}</g><circle cx="320" cy="90" r="54" fill="${a}" opacity=".14"/>${[0,1,2,3].map((i)=>`<circle cx="${150+i*140}" cy="${48+(i%2)*22}" r="${8-(i%2)*2}" fill="${c[0]}" opacity=".5"/>`).join('')}`;
+      break;
+    case 'orchid':
+      motif = `${Array.from({length:7},(_,i)=>`<ellipse cx="${70+i*88}" cy="${140+Math.sin(i*1.4)*72}" rx="30" ry="54" fill="${i%2?a:c[2]}" opacity=".22" transform="rotate(${i*28-40} ${70+i*88} ${140+Math.sin(i*1.4)*72})"/>`).join('')}<circle cx="520" cy="78" r="90" fill="${a}" opacity=".12"/>`;
+      break;
+    case 'ivory':
+      motif = `<g fill="none" stroke="${a}" stroke-opacity=".32" stroke-width="3"><rect x="58" y="54" width="150" height="196" rx="4"/><rect x="246" y="84" width="150" height="196" rx="4"/><rect x="434" y="54" width="150" height="196" rx="4"/></g><polygon points="0,0 220,0 90,360 0,360" fill="${a}" opacity=".08"/>`;
+      break;
+    case 'poem':
+      motif = `${[0,1,2,3,4,5].map((i)=>`<rect x="${64+i*90}" y="${24+(i%3)*34}" width="3" height="${180+(i%2)*80}" rx="1.5" fill="${i%2?c[1]:a}" opacity=".18"/><rect x="${80+i*90}" y="${60+(i%3)*20}" width="30" height="6" rx="3" fill="${c[0]}" opacity=".18"/>`).join('')}`;
+      break;
+    case 'ballad':
+      motif = `<path d="M320 236c-74-52-112-92-112-136a62 62 0 01112-40 62 62 0 01112 40c0 44-38 84-112 136z" fill="${a}" opacity=".16" stroke="${a}" stroke-opacity=".42" stroke-width="2"/><path d="M60 40l520 280M50 110l520 280" stroke="${c[1]}" stroke-opacity=".10" stroke-width="1"/>`;
+      break;
+    case 'poet':
+      motif = `<path d="M500 60c56 30 74 104 42 158-18 30-48 48-84 56" fill="none" stroke="${a}" stroke-opacity=".34" stroke-width="3"/><g fill="${c[0]}" opacity=".22">${[0,1,2].map((i)=>`<ellipse cx="${110+i*54}" cy="${280-i*36}" rx="30" ry="7" transform="rotate(-16 ${110+i*54} ${280-i*36})"/>`).join('')}</g>`;
+      break;
+    case 'beacon':
+      motif = `<polygon points="540,60 640,300 300,360" fill="${a}" opacity=".13"/><circle cx="540" cy="60" r="20" fill="${a}" opacity=".55"/><path d="M0 302q80-30 160 0t160 0 160 0 160 0v58H0z" fill="${c[2]}" opacity=".34"/><circle cx="540" cy="60" r="54" fill="none" stroke="${a}" stroke-opacity=".22" stroke-width="2"/>`;
+      break;
+    case 'ripple':
+      motif = `${[0,1,2,3].map((i)=>`<ellipse cx="320" cy="190" rx="${70+i*64}" ry="${34+i*30}" fill="none" stroke="${i%2?c[1]:a}" stroke-opacity="${0.34-i*0.07}" stroke-width="2"/>`).join('')}<circle cx="320" cy="190" r="18" fill="${a}" opacity=".30"/>`;
+      break;
+    case 'origami':
+      motif = `<g fill="${c[0]}" opacity=".22" stroke="${a}" stroke-opacity=".38" stroke-width="1.5">${[0,1,2,3].map((i)=>`<polygon points="${110+i*140},${90+(i%2)*70} ${150+i*140},${74+(i%2)*70} ${156+i*140},${104+(i%2)*70} ${124+i*140},${116+(i%2)*70}"/>`).join('')}</g><path d="M0 300L640 250V360H0z" fill="${a}" opacity=".08"/>`;
+      break;
+    case 'circuit':
+      motif = `<g fill="none" stroke="${a}" stroke-opacity=".34" stroke-width="2">${[0,1,2,3,4].map((i)=>`<path d="M${40+i*124} 360V${230-i*22}h56v-70h40"/>`).join('')}</g>${[0,1,2,3,4].map((i)=>`<circle cx="${152+i*124}" cy="${160-i*22}" r="12" fill="${i%2?a:c[1]}" opacity=".22"/><circle cx="${152+i*124}" cy="${160-i*22}" r="4" fill="${c[0]}" opacity=".5"/>`).join('')}`;
+      break;
+    case 'bubble':
+      motif = `${Array.from({length:9},(_,i)=>`<circle cx="${74+i*66}" cy="${220+Math.sin(i*2.1)*70}" r="${18+(i%3)*10}" fill="none" stroke="${i%2?a:c[1]}" stroke-opacity=".28" stroke-width="2"/><circle cx="${68+i*66}" cy="${212+Math.sin(i*2.1)*70}" r="3" fill="#fff" opacity=".42"/>`).join('')}`;
+      break;
+    case 'glasswork':
+      motif = `<g opacity=".26">${[0,1,2,3,4,5,6,7].map((i)=>`<polygon points="${i*88},0 ${i*88+44},90 ${i*88+88},0" fill="${c[i%4]}"/><polygon points="${i*88+44},90 ${i*88+88},0 ${i*88+88},120" fill="${c[(i+1)%4]}" opacity=".7"/>`).join('')}</g><circle cx="320" cy="96" r="70" fill="${a}" opacity=".10"/>`;
+      break;
+    case 'gramophone':
+      motif = `<path d="M400 220c-40-90 10-190 120-190 70 0 120 52 120 120 0 66-56 110-130 110-46 0-84-16-110-40z" fill="${a}" opacity=".13" stroke="${a}" stroke-opacity=".40" stroke-width="2"/><g fill="none" stroke="${c[0]}" stroke-opacity=".20"><circle cx="520" cy="130" r="110" stroke-width="2"/><circle cx="520" cy="130" r="150" stroke-width="1.5"/></g><rect x="46" y="282" width="140" height="34" rx="10" fill="${a}" opacity=".14"/>`;
+      break;
+    case 'crt':
+      motif = `<rect x="380" y="42" width="220" height="170" rx="18" fill="none" stroke="${a}" stroke-opacity=".38" stroke-width="3"/>${[0,1,2,3].map((i)=>`<rect x="${404+i*46}" y="66" width="34" height="50" fill="${c[i%4]}" opacity=".24"/>`).join('')}${[0,1,2,3,4].map((i)=>`<rect x="380" y="${130+i*14}" width="220" height="2" fill="${a}" opacity=".16"/>`).join('')}`;
+      break;
+    case 'premiere':
+      motif = `<rect x="30" y="34" width="580" height="58" rx="29" fill="${a}" opacity=".14"/><rect x="30" y="34" width="580" height="58" rx="29" fill="none" stroke="${a}" stroke-opacity=".42" stroke-width="3"/>${Array.from({length:16},(_,i)=>`<circle cx="${60+i*35}" cy="63" r="${4+(i%2)*2}" fill="${c[i%4]}" opacity=".55"/>`).join('')}<circle cx="520" cy="230" r="62" fill="none" stroke="${a}" stroke-opacity=".28" stroke-width="3"/><circle cx="520" cy="230" r="12" fill="${a}" opacity=".5"/>`;
+      break;
+    case 'radio':
+      motif = `<rect x="390" y="96" width="210" height="130" rx="18" fill="${a}" opacity=".10" stroke="${a}" stroke-opacity=".40" stroke-width="2"/><circle cx="442" cy="162" r="26" fill="none" stroke="${c[0]}" stroke-opacity=".44" stroke-width="3"/><rect x="486" y="140" width="92" height="8" rx="4" fill="${c[0]}" opacity=".20"/><rect x="486" y="158" width="92" height="8" rx="4" fill="${c[0]}" opacity=".16"/><rect x="524" y="132" width="6" height="44" rx="3" fill="${a}" opacity=".6"/>`;
+      break;
+    case 'projection':
+      motif = `<polygon points="470,110 640,10 640,320 470,220" fill="${a}" opacity=".13"/><circle cx="470" cy="165" r="34" fill="${c[0]}" opacity=".18"/><circle cx="540" cy="78" r="46" fill="${a}" opacity=".12"/><circle cx="560" cy="62" r="34" fill="${c[0]}" opacity=".16"/><rect x="0" y="312" width="640" height="48" fill="#000" opacity=".25"/>`;
+      break;
     default:
       motif = `<circle cx="560" cy="64" r="120" fill="#fff" opacity=".035"/><rect x="0" y="0" width="640" height="6" fill="#fff" opacity=".08"/>`;
   }
@@ -1014,16 +1289,23 @@ function foliaFxHtml(skin) {
   };
 }
 
+const FOLIA_RGB_CACHE = Object.create(null);
 function foliaRgb(hex) {
-  const h = String(hex || '#22c55e').replace('#', '');
+  const key = String(hex || '#22c55e');
+  const cached = FOLIA_RGB_CACHE[key];
+  if (cached) return cached;
+  const h = key.replace('#', '');
   const full = h.length === 3 ? h.split('').map((ch) => ch + ch).join('') : h;
   const n = parseInt(full || '22c55e', 16);
-  if (!Number.isFinite(n)) return [34, 197, 94];
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const rgb = Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [34, 197, 94];
+  FOLIA_RGB_CACHE[key] = rgb;
+  return rgb;
 }
 function foliaRgba(hex, a) {
   const c = foliaRgb(hex);
-  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+  // 避免每帧大量 toFixed 产生临时字符串；四舍五入到千分位即可，120Hz 下显著降低 GC
+  const alpha = Math.round(Math.max(0, Math.min(1, a)) * 1000) / 1000;
+  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')';
 }
 function foliaBezierCurve(ctx, w, h, fn) {
   ctx.beginPath();
@@ -1907,6 +2189,384 @@ const FOLIA_SCENES = {
       ctx.strokeStyle = lg; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + base * 0.6, sy + base * 0.3); ctx.stroke();
     }
   },
+  // 24 金色沙龙：拱镜长廊 + 吊灯光斑 + 扫过镜面的金色光波
+  'golden-salon': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const H = A.h, W = A.w;
+    for (let i = 0; i < 4; i += 1) {
+      const x = W * (0.12 + i * 0.25);
+      const w = W * 0.15;
+      const h = H * (0.42 + 0.06 * Math.sin(A.t * 0.6 + i * 1.3)) * (1 + A.bass * 0.12);
+      ctx.beginPath(); ctx.moveTo(x - w * 0.5, H);
+      ctx.lineTo(x - w * 0.5, H * 0.48 - h * 0.5);
+      ctx.quadraticCurveTo(x, H * 0.48 - h * 0.5 - w * 0.62, x + w * 0.5, H * 0.48 - h * 0.5);
+      ctx.lineTo(x + w * 0.5, H); ctx.closePath();
+      ctx.fillStyle = foliaRgba(i % 2 ? '#f6c453' : '#fef3c7', 0.05 + A.bands[(i * 3) % 16] * 0.10 + A.melody * 0.04);
+      ctx.fill(); ctx.strokeStyle = foliaRgba('#f6c453', 0.20 + A.mid * 0.18); ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    const sweep = ((A.t * 0.22) % 1) * (W + H * 0.8) - H * 0.4;
+    const sg = ctx.createLinearGradient(sweep, 0, sweep + H * 0.5, H * 0.4);
+    sg.addColorStop(0, 'rgba(246,196,83,0)'); sg.addColorStop(0.5, foliaRgba('#fef3c7', 0.20 + A.high * 0.16)); sg.addColorStop(1, 'rgba(246,196,83,0)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 9; i += 1) {
+      const bx = W * (0.14 + (i * 37 % 74) / 100), by = H * (0.14 + (i * 23 % 30) / 100) + Math.sin(A.t * 0.8 + i) * 8;
+      const br = 8 + (i % 4) * 5 + A.bands[i % 16] * 22;
+      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      bg.addColorStop(0, foliaRgba('#fef3c7', 0.34 + A.high * 0.25)); bg.addColorStop(1, 'rgba(246,196,83,0)');
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+    }
+  },
+  // 25 兰紫花墙：花砖矩阵波浪起伏 + 花瓣边缘高光
+  'orchid-mosaic': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cols = 10, rows = 4, cw = A.w / cols, ch = A.h / rows;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const idx = (r * cols + c) % 16;
+        const wave = 0.5 + 0.5 * Math.sin(c * 0.8 + r * 1.1 - A.t * (0.9 + A.melody * 0.9));
+        const v = Math.max(A.bands[idx] * 0.75, wave * 0.35);
+        const x = c * cw + cw * 0.5, y = r * ch + ch * 0.5 + Math.sin(A.t * 0.7 + c * 0.6) * 4;
+        const pr = Math.min(cw, ch) * (0.18 + v * 0.22);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4 + Math.sin(A.t * 0.5 + c + r) * 0.3);
+        ctx.beginPath();
+        ctx.ellipse(-pr * 0.45, 0, pr * 0.62, pr * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(pr * 0.45, 0, pr * 0.62, pr * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -pr * 0.45, pr * 0.34, pr * 0.62, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, pr * 0.45, pr * 0.34, pr * 0.62, 0, 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba((r + c) % 2 ? '#c084fc' : '#e9d5ff', 0.10 + v * 0.26 + A.pulse * 0.08); ctx.fill();
+        ctx.restore();
+      }
+    }
+  },
+  // 26 象牙画框：透视画框长廊 + 顶部聚光灯
+  'ivory-portrait': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.48;
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 7; i += 1) {
+      const p = ((i + (A.t * 0.16) % 1) / 7);
+      const s = 0.42 + p * 1.25;
+      const w = A.w * 0.16 * s, h = A.h * 0.34 * s;
+      const x = cx + (i % 2 ? 1 : -1) * A.w * 0.22 * (0.4 + p) - w / 2;
+      const y = cy - h / 2 + Math.sin(A.t * 0.5 + i) * 6;
+      ctx.strokeStyle = foliaRgba('#e7d8b8', (0.26 - p * 0.18) * (0.7 + A.bands[i * 2] * 0.8)); ctx.lineWidth = 2 + A.pulse * 1.5;
+      ctx.strokeRect(x, y, w, h);
+      ctx.strokeStyle = foliaRgba('#faf5e9', 0.10); ctx.lineWidth = 1; ctx.strokeRect(x + w * 0.09, y + h * 0.09, w * 0.82, h * 0.82);
+    }
+    const lampX = A.w * (0.5 + Math.sin(A.t * 0.4) * 0.22);
+    const lg = ctx.createLinearGradient(lampX, 0, cx, A.h);
+    lg.addColorStop(0, foliaRgba('#faf5e9', 0.15 + A.high * 0.12)); lg.addColorStop(1, 'rgba(231,216,184,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(lampX - 18, 0); ctx.lineTo(lampX + 18, 0); ctx.lineTo(cx + A.w * 0.18, A.h); ctx.lineTo(cx - A.w * 0.18, A.h); ctx.closePath(); ctx.fill();
+  },
+  // 27 诗行瀑布：竖排字行垂落 + 逐字高亮
+  'poem-stream': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    for (let c = 0; c < 11; c += 1) {
+      const x = A.w * (0.08 + c * 0.084);
+      const speed = 16 + (c % 4) * 9 + A.mid * 34;
+      const off = (A.t * speed + c * 57) % (A.h + 80);
+      for (let k = 0; k < 6; k += 1) {
+        const y = (off + k * 46) % (A.h + 80) - 40;
+        const band = A.bands[(c + k) % 16];
+        const hot = k === 2 && (A.wordHit > 0.2 || A.lineHit > 0.3);
+        ctx.fillStyle = foliaRgba(hot ? '#ffffff' : (c % 2 ? '#60a5fa' : '#dbeafe'), (0.10 + band * 0.34 + (hot ? A.wordHit * 0.35 : 0)));
+        ctx.fillRect(x, y, 2 + band * 3.5, 24 + band * 16);
+      }
+      ctx.fillStyle = foliaRgba('#60a5fa', 0.05 + A.melody * 0.08);
+      ctx.fillRect(x - 6, 0, 1, A.h);
+    }
+  },
+  // 28 霓虹情书：手绘霓虹心形 + 夜雨玻璃流光
+  'neon-ballad': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cx = A.w * 0.5, cy = A.h * 0.46, R = Math.min(A.w, A.h) * (0.17 + A.pulse * 0.025);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.sin(A.t * 0.4) * 0.05);
+    ctx.beginPath();
+    for (let i = 0; i <= 72; i += 1) {
+      const a = i / 72 * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(a), 3);
+      const hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+      const px = hx / 16 * R, py = hy / 16 * R;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = foliaRgba('#f472b6', 0.34 + A.melody * 0.26 + A.pulse * 0.22); ctx.lineWidth = 2.2 + A.pulse * 2.6; ctx.stroke();
+    ctx.strokeStyle = foliaRgba('#fbcfe8', 0.14 + A.wordHit * 0.30); ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.restore();
+    for (let i = 0; i < 22; i += 1) {
+      const rx = (i * 89) % A.w, ry = (i * 53 + A.t * (40 + (i % 4) * 18)) % A.h;
+      ctx.strokeStyle = foliaRgba('#fbcfe8', 0.06 + A.high * 0.14); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 5, ry + 22); ctx.stroke();
+    }
+  },
+  // 29 唱片诗人：旋转墨迹轨道 + 羽毛笔弧线 + 诗句落点
+  'vinyl-poet': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cx = A.w * 0.74, cy = A.h * 0.5, R = Math.min(A.w, A.h) * (0.25 + A.bass * 0.02);
+    for (let i = 0; i < 3; i += 1) {
+      const rr = R * (0.72 + i * 0.26);
+      ctx.beginPath(); ctx.arc(cx, cy, rr, A.t * (0.22 + i * 0.09), A.t * (0.22 + i * 0.09) + 1.2 + A.melody * 0.8);
+      ctx.strokeStyle = foliaRgba(i % 2 ? '#c4b5fd' : '#ede9fe', 0.16 + A.bands[i * 4] * 0.26 + A.pulse * 0.12); ctx.lineWidth = 1.6 + A.pulse * 1.6; ctx.stroke();
+    }
+    for (let i = 0; i < 10; i += 1) {
+      const ang = i * 0.63 + A.t * 0.5;
+      const rr = R * (0.36 + (i % 4) * 0.2) + A.high * 8;
+      const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr * 0.72;
+      const s = 4 + A.bands[i % 16] * 10 + A.wordHit * 8;
+      ctx.beginPath(); ctx.ellipse(x, y, s * 1.5, s * 0.6, ang * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba('#c4b5fd', 0.20 + A.mid * 0.25); ctx.fill();
+    }
+    ctx.save(); ctx.translate(A.w * 0.18, A.h * 0.34);
+    ctx.rotate(-0.5 + Math.sin(A.t * 0.7) * 0.22 + A.melody * 0.16);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(A.w * 0.16, -A.h * 0.16, A.w * 0.24, A.h * 0.04);
+    ctx.strokeStyle = foliaRgba('#ede9fe', 0.24 + A.melody * 0.25 + A.lineHit * 0.2); ctx.lineWidth = 2 + A.high * 2; ctx.stroke();
+    ctx.restore();
+  },
+  // 30 回响灯塔：旋转扫海光束 + 歌词重音回声环
+  'echo-beacon': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const lx = A.w * 0.84, ly = A.h * 0.26;
+    for (let k = 0; k < 2; k += 1) {
+      const ang = Math.PI * 0.78 + Math.sin(A.t * (0.42 + A.melody * 0.25) + k * Math.PI) * 0.55;
+      const len = A.w * 0.8;
+      const g = ctx.createLinearGradient(lx, ly, lx + Math.cos(ang) * len, ly + Math.sin(ang) * len);
+      g.addColorStop(0, foliaRgba('#fde68a', 0.20 + A.melody * 0.16 + A.pulse * 0.10)); g.addColorStop(1, 'rgba(253,230,138,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(lx, ly);
+      ctx.lineTo(lx + Math.cos(ang - 0.12) * len, ly + Math.sin(ang - 0.12) * len);
+      ctx.lineTo(lx + Math.cos(ang + 0.12) * len, ly + Math.sin(ang + 0.12) * len); ctx.closePath(); ctx.fill();
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const rr = Math.min(A.w, A.h) * (0.12 + i * 0.11 + (1 - A.pulse) * 0.12);
+      ctx.beginPath(); ctx.arc(lx, ly, rr, Math.PI * 0.55, Math.PI * 1.45);
+      ctx.strokeStyle = foliaRgba('#fde68a', (0.18 + A.lineHit * 0.20 + A.melody * 0.12) * (1 - i * 0.2)); ctx.lineWidth = 1.4; ctx.stroke();
+    }
+    ctx.fillStyle = foliaRgba('#fbbf24', 0.55 + A.pulse * 0.35);
+    ctx.beginPath(); ctx.arc(lx, ly, 7 + A.pulse * 5, 0, Math.PI * 2); ctx.fill();
+  },
+  // 31 涟漪歌词：矩阵水波从中心扩散 + 波心脉冲
+  'ripple-lines': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cx = A.w * 0.5, cy = A.h * 0.5, cols = 12, rows = 5;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const x = A.w * (c + 0.5) / cols, y = A.h * (r + 0.5) / rows;
+        const d = Math.hypot((x - cx) / A.w, (y - cy) / A.h);
+        const wave = 0.5 + 0.5 * Math.sin(d * 16 - A.t * (1.8 + A.melody * 1.6));
+        const v = wave * (0.35 + A.bands[(r * cols + c) % 16] * 0.75) + A.pulse * 0.25 * (1 - d);
+        const rad = Math.max(1.2, Math.min(A.w, A.h) * (0.010 + v * 0.020));
+        ctx.beginPath(); ctx.arc(x, y + Math.sin(d * 12 - A.t) * 3, rad, 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba((r + c) % 3 === 0 ? '#e0f2fe' : '#38bdf8', 0.12 + v * 0.42); ctx.fill();
+      }
+    }
+    for (let k = 0; k < 3; k += 1) {
+      const rr = Math.min(A.w, A.h) * (0.10 + k * 0.07 + (1 - A.pulse) * 0.10);
+      ctx.beginPath(); ctx.ellipse(cx, cy, rr * 1.7, rr, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba('#bae6fd', 0.10 + A.pulse * 0.22); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  },
+  // 32 折纸千鹤：三角纸鹤扇翅飞过 + 屏风折影
+  'origami-crane': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 6; i += 1) {
+      const x = ((i * 137 + A.t * (26 + (i % 3) * 12)) % (A.w + 180)) - 90;
+      const y = A.h * (0.24 + (i % 3) * 0.2) + Math.sin(A.t * 0.9 + i * 1.8) * 20;
+      const s = Math.min(A.w, A.h) * (0.06 + (i % 2) * 0.02);
+      const flap = Math.sin(A.t * (1.3 + A.melody * 1.1) + i * 1.4) * 0.35 + A.high * 0.25;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-0.12 + Math.sin(A.t * 0.6 + i) * 0.08);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s * 1.2, -s * (0.45 + flap)); ctx.lineTo(-s * 0.15, s * 0.12); ctx.closePath();
+      ctx.fillStyle = foliaRgba(i % 2 ? '#fb923c' : '#ffedd5', 0.22 + A.bands[i * 2] * 0.35); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 1.2, -s * (0.45 + flap)); ctx.lineTo(s * 0.15, s * 0.12); ctx.closePath();
+      ctx.fillStyle = foliaRgba(i % 2 ? '#ffedd5' : '#fb923c', 0.22 + A.bands[i * 2] * 0.35); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-s * 0.2, s * 0.05); ctx.lineTo(s * 0.2, s * 0.05); ctx.lineTo(s * 0.7, s * 0.48); ctx.lineTo(0, s * 0.3); ctx.lineTo(-s * 0.5, s * 0.46); ctx.closePath();
+      ctx.fillStyle = foliaRgba('#f97316', 0.16 + A.mid * 0.22); ctx.fill();
+      ctx.restore();
+    }
+    ctx.strokeStyle = foliaRgba('#ffedd5', 0.06 + A.melody * 0.06); ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i += 1) { ctx.beginPath(); ctx.moveTo(A.w * i / 5, 0); ctx.lineTo(A.w * i / 5 + 20, A.h); ctx.stroke(); }
+  },
+  // 33 电路开花：脉络从底部生长 + 节点花朵脉冲
+  'circuit-bloom': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const trunks = 5;
+    for (let i = 0; i < trunks; i += 1) {
+      const bx = A.w * (0.12 + i * 0.19);
+      const grow = (A.t * (0.35 + A.melody * 0.35) + i * 0.7) % 3;
+      const hgt = A.h * Math.min(1, 0.28 + grow * 0.22);
+      const band = A.bands[(i * 3 + 1) % 16];
+      ctx.strokeStyle = foliaRgba(i % 2 ? '#34d399' : '#a7f3d0', 0.22 + band * 0.34); ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(bx, A.h); ctx.lineTo(bx, A.h - hgt * 0.55);
+      ctx.lineTo(bx + A.w * 0.06, A.h - hgt * 0.7); ctx.lineTo(bx + A.w * 0.06, A.h - hgt); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx, A.h - hgt * 0.42); ctx.lineTo(bx - A.w * 0.055, A.h - hgt * 0.56); ctx.lineTo(bx - A.w * 0.055, A.h - hgt * 0.72); ctx.stroke();
+      const fx = bx + A.w * 0.06, fy = A.h - hgt;
+      const fr = Math.min(A.w, A.h) * (0.036 + band * 0.03 + A.pulse * 0.015);
+      for (let k = 0; k < 5; k += 1) {
+        const ang = k * Math.PI * 0.4 + A.t * 0.6 + i;
+        ctx.beginPath(); ctx.ellipse(fx + Math.cos(ang) * fr * 0.7, fy + Math.sin(ang) * fr * 0.7, fr * 0.55, fr * 0.28, ang, 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba(k % 2 ? '#34d399' : '#a7f3d0', 0.16 + band * 0.30); ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(fx, fy, fr * 0.3, 0, Math.PI * 2); ctx.fillStyle = foliaRgba('#ecfdf5', 0.46 + A.pulse * 0.3); ctx.fill();
+    }
+  },
+  // 34 气泡实验室：折射气泡上升 + 鼓点破裂光环
+  'bubble-lab': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 16; i += 1) {
+      const speed = 22 + (i % 5) * 11 + A.mid * 26;
+      const x = A.w * (0.06 + (i * 37) % 88 / 100) + Math.sin(A.t * 0.8 + i) * 18;
+      const y = A.h + 40 - ((A.t * speed + i * 73) % (A.h + 90));
+      const r = Math.min(A.w, A.h) * (0.022 + (i % 4) * 0.010) * (1 + A.bass * 0.30 + A.bands[i % 16] * 0.35);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(i % 3 ? '#22d3ee' : '#cffafe', 0.20 + A.high * 0.32); ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.34, r * 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.28 + A.high * 0.32) + ')'; ctx.fill();
+    }
+    for (let k = 0; k < 2; k += 1) {
+      if (A.pulse > 0.06) {
+        const pr = Math.min(A.w, A.h) * (0.16 + k * 0.08 + (1 - A.pulse) * 0.30);
+        ctx.beginPath(); ctx.arc(A.w * 0.5, A.h * 0.48, pr, 0, Math.PI * 2);
+        ctx.strokeStyle = foliaRgba('#cffafe', A.pulse * (0.26 - k * 0.08)); ctx.lineWidth = 1.4; ctx.stroke();
+      }
+    }
+  },
+  // 35 花窗拼贴：彩色玻璃碎片按频段点亮 + 顶部圣光
+  'stained-glass': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cols = 8, rows = 4, cw = A.w / cols, ch = A.h / rows;
+    const palette = ['#fde68a', '#f59e0b', '#dc2626', '#1e3a8a', '#7c3aed'];
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const idx = (r * cols + c) % 16;
+        const v = A.bands[idx];
+        const x = c * cw, y = r * ch;
+        const cut = ((r + c) % 2 ? 0.5 : 0.12) * cw;
+        ctx.beginPath(); ctx.moveTo(x, y + ch * 0.08); ctx.lineTo(x + cut, y); ctx.lineTo(x + cw, y + ch * 0.18); ctx.lineTo(x + cw, y + ch * 0.88); ctx.lineTo(x + cw * 0.4, y + ch); ctx.lineTo(x, y + ch * 0.8); ctx.closePath();
+        ctx.fillStyle = foliaRgba(palette[(r * 2 + c) % palette.length], 0.06 + v * 0.30 + A.pulse * 0.05);
+        ctx.fill(); ctx.strokeStyle = foliaRgba('#fde68a', 0.08 + v * 0.14); ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    const sx = A.w * 0.5 + Math.sin(A.t * 0.3) * A.w * 0.16;
+    const g = ctx.createLinearGradient(sx, 0, A.w * 0.5, A.h);
+    g.addColorStop(0, foliaRgba('#fef3c7', 0.18 + A.chorus * 0.16 + A.melody * 0.10)); g.addColorStop(1, 'rgba(253,230,138,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(sx - 30, 0); ctx.lineTo(sx + 30, 0); ctx.lineTo(A.w * 0.68, A.h); ctx.lineTo(A.w * 0.32, A.h); ctx.closePath(); ctx.fill();
+  },
+  // 36 黄铜留声机：旋转黄铜喇叭 + 金粉声波扩散
+  'gramophone-brass': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const hx = A.w * 0.78, hy = A.h * 0.4;
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(Math.sin(A.t * 0.55) * 0.14 + (A.melody - 0.5) * 0.12);
+    ctx.beginPath(); ctx.moveTo(-A.w * 0.10, A.h * 0.18); ctx.quadraticCurveTo(-A.w * 0.12, -A.h * 0.12, A.w * 0.16, -A.h * 0.20);
+    ctx.quadraticCurveTo(A.w * 0.02, -A.h * 0.04, A.w * 0.08, A.h * 0.06); ctx.closePath();
+    ctx.fillStyle = foliaRgba('#d4a24e', 0.13 + A.mid * 0.18 + A.pulse * 0.08); ctx.fill();
+    ctx.strokeStyle = foliaRgba('#fef3c7', 0.32 + A.high * 0.24); ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.restore();
+    for (let k = 0; k < 4; k += 1) {
+      const r = Math.min(A.w, A.h) * (0.10 + k * 0.07 + ((A.t * 0.35) % 0.2));
+      ctx.beginPath(); ctx.arc(hx - A.w * 0.08, hy, r, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.strokeStyle = foliaRgba('#d4a24e', (0.20 + A.melody * 0.20) * (1 - k * 0.18)); ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    for (let i = 0; i < 22; i += 1) {
+      const x = hx - ((A.t * (30 + (i % 4) * 14) + i * 37) % (A.w * 0.8));
+      const y = hy + Math.sin(A.t + i * 1.9) * A.h * 0.14;
+      ctx.fillStyle = foliaRgba('#fef3c7', 0.16 + A.high * 0.30); ctx.fillRect(x, y, 2.2, 2.2);
+    }
+  },
+  // 37 显像管记忆：CRT 扫描线 + 彩条测试卡 + 节拍故障错位
+  'crt-memories': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const bars = ['#f87171', '#4ade80', '#38bdf8', '#fbbf24', '#c084fc', '#f472b6'];
+    for (let i = 0; i < 6; i += 1) {
+      const v = A.bands[i * 2];
+      ctx.fillStyle = foliaRgba(bars[i], 0.07 + v * 0.18 + A.high * 0.05);
+      ctx.fillRect(A.w * (0.6 + i * 0.045), A.h * 0.12, A.w * 0.035, A.h * (0.18 + v * 0.12));
+    }
+    const scanOff = (A.t * 70) % 8;
+    ctx.fillStyle = 'rgba(0,0,0,.18)';
+    for (let y = -8 + scanOff; y < A.h; y += 8) ctx.fillRect(0, y, A.w, 2);
+    const gl = (A.t * 160) % A.h;
+    const shift = A.pulse > 0.45 ? (Math.random() - 0.5) * A.w * 0.04 : 0;
+    ctx.fillStyle = foliaRgba('#4ade80', 0.06 + A.pulse * 0.16);
+    ctx.fillRect(-10 + shift, gl, A.w + 20, 3 + A.pulse * 12);
+    ctx.fillStyle = foliaRgba('#f87171', 0.05 + A.high * 0.10);
+    ctx.fillRect(10 - shift, gl - 10, A.w + 20, 2);
+    for (let i = 0; i < 3; i += 1) {
+      const bx = A.w * (0.08 + i * 0.12), by = A.h * (0.72 + Math.sin(A.t * 0.6 + i) * 0.02);
+      ctx.strokeStyle = foliaRgba('#4ade80', 0.16 + A.mid * 0.16); ctx.lineWidth = 1.2; ctx.strokeRect(bx, by, A.w * 0.07, A.h * 0.08);
+    }
+  },
+  // 38 胶片首映：跑马灯泡边框 + 旋转胶片盘
+  'film-premiere': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const step = A.w * 0.055;
+    const phase = A.t * 5.5;
+    for (let i = 0; i < 20; i += 1) {
+      const x = i * step + step * 0.5;
+      const on = (i + Math.floor(phase)) % 3 === 0 || (i + Math.floor(phase)) % 3 === 1 && A.pulse > 0.3;
+      ctx.beginPath(); ctx.arc(x, A.h * 0.12, 4 + (on ? A.pulse * 3 : 0), 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba(on ? '#fecdd3' : '#fbbf24', on ? 0.52 + A.pulse * 0.3 : 0.14); ctx.fill();
+    }
+    const rx = A.w * 0.78, ry = A.h * 0.44, rr = Math.min(A.w, A.h) * 0.14;
+    ctx.save(); ctx.translate(rx, ry); ctx.rotate(A.t * (0.6 + A.mid * 0.5) + A.pulse * 0.25);
+    for (let k = 0; k < 5; k += 1) {
+      const ang = k * Math.PI * 0.4;
+      ctx.beginPath(); ctx.arc(Math.cos(ang) * rr * 0.6, Math.sin(ang) * rr * 0.6, rr * 0.24, 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba('#f43f5e', 0.10 + A.bands[k * 2] * 0.20); ctx.fill();
+      ctx.strokeStyle = foliaRgba('#fecdd3', 0.22); ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, rr * 0.26, 0, Math.PI * 2); ctx.fillStyle = foliaRgba('#fbbf24', 0.44); ctx.fill();
+    ctx.restore();
+    const beam = ctx.createLinearGradient(rx, ry, A.w * 0.2, A.h * 0.6);
+    beam.addColorStop(0, foliaRgba('#fecdd3', 0.14 + A.high * 0.12)); beam.addColorStop(1, 'rgba(254,205,211,0)');
+    ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(A.w * 0.05, A.h * 0.42); ctx.lineTo(A.w * 0.05, A.h * 0.78); ctx.closePath(); ctx.fill();
+  },
+  // 39 口袋收音机：调频指针滑动 + 声波刻度弧
+  'pocket-radio': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const dx = A.w * 0.2, dy = A.h * 0.72, dw = A.w * 0.46, dh = A.h * 0.16;
+    ctx.strokeStyle = foliaRgba('#fb923c', 0.26 + A.mid * 0.18); ctx.lineWidth = 2;
+    ctx.strokeRect(dx, dy, dw, dh);
+    for (let i = 0; i <= 12; i += 1) {
+      const tx = dx + dw * i / 12;
+      ctx.beginPath(); ctx.moveTo(tx, dy + dh); ctx.lineTo(tx, dy + dh + (i % 3 === 0 ? 10 : 5));
+      ctx.strokeStyle = foliaRgba('#fed7aa', 0.16 + A.bands[i % 16] * 0.22); ctx.lineWidth = 1; ctx.stroke();
+    }
+    const needle = dx + dw * (0.5 + 0.45 * Math.sin(A.t * (0.5 + A.melody * 0.4)));
+    ctx.fillStyle = foliaRgba('#fb923c', 0.65 + A.pulse * 0.3); ctx.fillRect(needle - 1.5, dy - 4, 3, dh + 8);
+    const ax = dx + dw * 0.86, ay = dy;
+    ctx.strokeStyle = foliaRgba('#fed7aa', 0.32); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 34, ay - A.h * 0.24); ctx.stroke();
+    for (let k = 0; k < 4; k += 1) {
+      const r = A.w * (0.04 + k * 0.035) + A.pulse * A.w * 0.02;
+      ctx.beginPath(); ctx.arc(ax + 34, ay - A.h * 0.24, r, -Math.PI * 0.7, -Math.PI * 0.1);
+      ctx.strokeStyle = foliaRgba('#fb923c', (0.18 + A.melody * 0.18) * (1 - k * 0.2)); ctx.lineWidth = 1.4; ctx.stroke();
+    }
+  },
+  // 40 露天放映：放映机光束 + 移动胶片条 + 月光云层
+  'moon-projection': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const px = A.w * 0.74, py = A.h * 0.72;
+    const g = ctx.createLinearGradient(px, py, A.w * 0.25, A.h * 0.3);
+    g.addColorStop(0, foliaRgba('#fde68a', 0.20 + A.melody * 0.14 + A.pulse * 0.08)); g.addColorStop(1, 'rgba(253,230,138,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(A.w * 0.02, A.h * 0.14); ctx.lineTo(A.w * 0.02, A.h * 0.78); ctx.closePath(); ctx.fill();
+    const strip = (A.t * 46) % 54;
+    ctx.fillStyle = foliaRgba('#fef3c7', 0.10 + A.high * 0.10);
+    ctx.fillRect(0, A.h * 0.86, A.w, A.h * 0.10);
+    for (let i = 0; i < 14; i += 1) {
+      const x = i * 54 - strip;
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.24 + A.bands[i % 16] * 0.2) + ')';
+      ctx.fillRect(x + 8, A.h * 0.88, 30, 6); ctx.fillRect(x + 8, A.h * 0.92, 30, 18);
+    }
+    const mx = A.w * 0.26, my = A.h * 0.24, mr = Math.min(A.w, A.h) * 0.09;
+    ctx.beginPath(); ctx.arc(mx, my, mr * (1 + A.bass * 0.12), 0, Math.PI * 2);
+    ctx.fillStyle = foliaRgba('#fef3c7', 0.22 + A.melody * 0.16); ctx.fill();
+    for (let c = 0; c < 3; c += 1) {
+      const cx = ((c * 190 + A.t * (10 + c * 6)) % (A.w + 200)) - 100, cy = A.h * (0.18 + c * 0.09);
+      const cg = ctx.createLinearGradient(cx - 80, cy, cx + 80, cy);
+      cg.addColorStop(0, 'rgba(255,255,255,0)'); cg.addColorStop(0.5, 'rgba(226,232,240,' + (0.06 + A.mid * 0.08) + ')'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = cg; ctx.fillRect(cx - 90, cy, 180, A.h * 0.07);
+    }
+    if (A.pulse > 0.08) {
+      ctx.strokeStyle = foliaRgba('#fde68a', A.pulse * 0.25); ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(px, py, 10 + (1 - A.pulse) * 36, 0, Math.PI * 2); ctx.stroke();
+    }
+  },
 };
 const ENGINE_LABELS = {
   'landscape-studio': '沉浸工作台',
@@ -2191,6 +2851,15 @@ module.exports = defineMelunePlugin({
     let fxCanvasState = null;
     let fxResizeObserver = null;
     let fxMusicPhase = 0;
+    // v3.7.3 120Hz 高刷引擎：按实际帧间隔估算刷新率与帧预算，动态调整 Canvas 内部渲染倍率（CSS 尺寸不变）
+    let fxRenderScale = 1;
+    let fxDisplayHz = 60;
+    let fxHasDisplayHz = false;
+    let fxFrameMsAvg = 16.7;
+    let fxScaleCheckFrames = 0;
+    let fxGoodFrames = 0;
+    const fxBandsTarget = new Array(16).fill(0);
+    const fxFrame = { spectrum: null, hasSpectrum: false, energyRaw: 0, dt: 0.016, realSignal: false, pulse: 0, energyVar: 0, bass: 0, mid: 0, high: 0, now: 0, phase: 0, flux: 0, skinId: '', bandsTarget: null, melody: 0, pitch: 0.5, flow: 0, wordHit: 0, lineHit: 0, chorus: 0, source: 'spectrum', q: 1, hz: 60 };
     // v3.7.2 多源律动引擎：优先宿主频谱 → 其次 DOM 媒体 captureStream 实时频谱 → 再用歌词逐字/逐行、副歌高潮区间与播放进度构造可见的旋律包络。
     let mediaAnalyser = null;
     let mediaTapScanAt = 0;
@@ -2301,10 +2970,14 @@ module.exports = defineMelunePlugin({
         const k = target > cur ? 18 : 6;
         fxBands[i] = cur + (target - cur) * (1 - Math.exp(-frame.dt * k));
       }
-      const canvas = root && typeof root.querySelector === 'function' ? root.querySelector('.fx-canvas') : null;
+      // 120Hz 下避免每帧 querySelector：优先复用已绑定并仍存活的 Canvas 引用
+      let canvas = fxCanvasState && fxCanvasState.canvas && fxCanvasState.ownerRoot === root ? fxCanvasState.canvas : null;
+      if (canvas && canvas.isConnected === false) canvas = null;
+      if (!canvas && root && typeof root.querySelector === 'function') canvas = root.querySelector('.fx-canvas');
       if (!canvas || typeof canvas.getContext !== 'function') return;
       try {
         let st = fxCanvasState;
+        const targetScale = Math.max(0.5, Math.min(1, fxRenderScale));
         if (!st || st.canvas !== canvas) {
           const winW = (typeof window !== 'undefined' && window && window.innerWidth) || 960;
           const winH = (typeof window !== 'undefined' && window && window.innerHeight) || 540;
@@ -2312,16 +2985,21 @@ module.exports = defineMelunePlugin({
           const ch = Math.max(140, Math.round(canvas.clientHeight || winH));
           const ctx = canvas.getContext('2d');
           if (!ctx) return;
-          let dpr = Math.min(2, (typeof window !== 'undefined' && window && window.devicePixelRatio) || 1);
+          let baseDpr = Math.min(2, (typeof window !== 'undefined' && window && window.devicePixelRatio) || 1);
           // 限制超高清全屏 Canvas 的像素总量，避免移动端逐帧重绘时掉帧或上下文丢失
-          const maxPixels = 1600000;
-          if (cw * ch * dpr * dpr > maxPixels) {
-            dpr = Math.max(1, Math.sqrt(maxPixels / Math.max(1, cw * ch)));
+          const maxPixels = 1800000;
+          if (cw * ch * baseDpr * baseDpr > maxPixels) {
+            baseDpr = Math.max(0.75, Math.sqrt(maxPixels / Math.max(1, cw * ch)));
           }
-          st = { canvas, ctx, w: cw, h: ch, dpr };
-          canvas.width = Math.max(1, Math.round(cw * dpr));
-          canvas.height = Math.max(1, Math.round(ch * dpr));
+          st = { canvas, ctx, ownerRoot: root, w: cw, h: ch, baseDpr, dpr: baseDpr * targetScale, scale: targetScale };
+          canvas.width = Math.max(1, Math.round(cw * st.dpr));
+          canvas.height = Math.max(1, Math.round(ch * st.dpr));
           fxCanvasState = st;
+        } else if (Math.abs((st.scale || 1) - targetScale) > 0.001) {
+          st.scale = targetScale;
+          st.dpr = st.baseDpr * targetScale;
+          canvas.width = Math.max(1, Math.round(st.w * st.dpr));
+          canvas.height = Math.max(1, Math.round(st.h * st.dpr));
         }
         const ctx = st.ctx;
         if (!ctx) return;
@@ -2367,6 +3045,8 @@ module.exports = defineMelunePlugin({
           lineHit: Math.max(0, Math.min(1, Number(frame.lineHit) || 0)),
           chorus: Math.max(0, Math.min(1, Number(frame.chorus) || 0)),
           source: frame.source || 'spectrum',
+          q: st.scale || 1,
+          hz: frame.hz || 60,
         };
         ctx.save();
         try {
@@ -2636,6 +3316,7 @@ module.exports = defineMelunePlugin({
       let errorFrames = 0;
       let melodyFlow = 0;
       let melodyPitch = 0.5;
+      let frameCounter = 0;
       const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(Number(v)) ? Number(v) : 0));
       const follow = (cur, target, attack, release, dt) => {
         const k = target > cur ? attack : release;
@@ -2668,8 +3349,36 @@ module.exports = defineMelunePlugin({
             fxBands.fill(0);
           }
           const nowSafe = typeof now === 'number' ? now : performance.now();
-          const dt = Math.min(0.10, Math.max(0.008, (nowSafe - lastT) / 1000));
+          const rawDt = (nowSafe - lastT) / 1000;
+          const dt = Math.min(0.10, Math.max(0.008, rawDt));
           lastT = nowSafe;
+          // v3.7.3：不节流 rAF，120Hz 屏每帧都画；用真实帧间隔估算屏幕刷新率与帧预算，
+          // 掉帧时自动降低 Canvas 内部渲染倍率（CSS 尺寸不变），流畅后再逐步升回，兼顾高刷与稳定。
+          if (rawDt > 0.004 && rawDt < 0.06) {
+            fxFrameMsAvg = follow(fxFrameMsAvg, rawDt * 1000, 2.4, 1.6, dt);
+            fxHasDisplayHz = true;
+            fxDisplayHz = fxFrameMsAvg <= 10.6 ? 120 : (fxFrameMsAvg <= 14.6 ? 90 : 60);
+          }
+          const budgetMs = 1000 / (fxDisplayHz >= 100 ? 120 : (fxDisplayHz >= 80 ? 90 : 60));
+          fxScaleCheckFrames += 1;
+          if (fxScaleCheckFrames >= 36) {
+            fxScaleCheckFrames = 0;
+            if (fxFrameMsAvg > budgetMs * 1.45 && fxRenderScale > 0.5) {
+              fxRenderScale = Math.max(0.5, fxRenderScale - 0.12);
+              fxGoodFrames = 0;
+            } else if (fxFrameMsAvg > budgetMs * 1.15 && fxRenderScale > 0.5) {
+              fxRenderScale = Math.max(0.5, fxRenderScale - 0.06);
+              fxGoodFrames = 0;
+            } else if (fxFrameMsAvg < budgetMs * 0.92 && fxRenderScale < 1) {
+              fxGoodFrames += 36;
+              if (fxGoodFrames >= 180) {
+                fxRenderScale = Math.min(1, fxRenderScale + 0.08);
+                fxGoodFrames = 0;
+              }
+            } else {
+              fxGoodFrames = 0;
+            }
+          }
 
           const audio = readHostAudioState(nowSafe);
           if (!audio.playing) {
@@ -2827,7 +3536,7 @@ module.exports = defineMelunePlugin({
             swayVar = 0.5 + 0.5 * Math.sin(timeMs / 1000 * (0.80 + smoothEnergy * 0.80) + mid * 2.4 + progress * Math.PI * 2);
             if (!hasSpectrum) {
               const tSec = timeMs / 1000;
-              bandsTarget = new Array(16);
+              bandsTarget = fxBandsTarget;
               for (let bi = 0; bi < 16; bi += 1) {
                 let v;
                 if (bi < 4) {
@@ -2850,7 +3559,7 @@ module.exports = defineMelunePlugin({
             pulseVar = 0;
             beatVar = 0.14 + ambient * 0.08;
             swayVar = 0.5 + 0.5 * Math.sin(tSec * 0.55);
-            bandsTarget = new Array(16);
+            bandsTarget = fxBandsTarget;
             for (let bi = 0; bi < 16; bi += 1) bandsTarget[bi] = clamp01((0.10 + ambient * 0.08) * (0.75 - bi * 0.025));
           }
           fxMusicPhase += dt * (realSignal
@@ -2872,34 +3581,42 @@ module.exports = defineMelunePlugin({
           fxState.wordHit = wordHit;
           fxState.lineHit = lineHit;
           fxState.chorus = chorusEnv;
-          fxState.source = hasSpectrum ? 'spectrum' : (lyricHas ? 'lyric' : (structured ? 'structure' : 'ambient'));
+          const sourceMode = hasSpectrum ? 'spectrum' : (lyricHas ? 'lyric' : (structured ? 'structure' : 'ambient'));
+          fxState.source = sourceMode;
+          fxState.hz = fxDisplayHz;
+          fxState.scale = fxRenderScale;
+          frameCounter += 1;
+          // 调试快照的频带数组降频到每 4 帧写入一次，避免 120Hz 下每帧生成 16 个字符串/数字
           if (!fxState.bands || fxState.bands.length !== 16) fxState.bands = new Array(16).fill(0);
-          for (let bi = 0; bi < 16; bi += 1) fxState.bands[bi] = Number(fxBands[bi].toFixed(3));
-          const frame = {
-            spectrum,
-            hasSpectrum,
-            energyRaw,
-            dt,
-            realSignal,
-            pulse: pulseVar,
-            energyVar,
-            bass: bassVar,
-            mid: midVar,
-            high: highVar,
-            now: nowSafe,
-            phase: fxMusicPhase,
-            flux,
-            skinId: liveSkin,
-            bandsTarget,
-            melody: melodyFlow,
-            pitch: melodyPitch,
-            flow: melodyFlow,
-            wordHit,
-            lineHit,
-            chorus: chorusEnv,
-            source: hasSpectrum ? 'spectrum' : (lyricHas ? 'lyric' : (structured ? 'structure' : 'ambient')),
-          };
-          drawFoliaFx(rootNow, frame);
+          if ((frameCounter & 3) === 0) {
+            for (let bi = 0; bi < 16; bi += 1) fxState.bands[bi] = Math.round(fxBands[bi] * 1000) / 1000;
+          }
+          // 复用同一个 frame 对象，减少 120Hz 下每帧对象分配与 GC
+          fxFrame.spectrum = spectrum;
+          fxFrame.hasSpectrum = hasSpectrum;
+          fxFrame.energyRaw = energyRaw;
+          fxFrame.dt = dt;
+          fxFrame.realSignal = realSignal;
+          fxFrame.pulse = pulseVar;
+          fxFrame.energyVar = energyVar;
+          fxFrame.bass = bassVar;
+          fxFrame.mid = midVar;
+          fxFrame.high = highVar;
+          fxFrame.now = nowSafe;
+          fxFrame.phase = fxMusicPhase;
+          fxFrame.flux = flux;
+          fxFrame.skinId = liveSkin;
+          fxFrame.bandsTarget = hasSpectrum ? null : bandsTarget;
+          fxFrame.melody = melodyFlow;
+          fxFrame.pitch = melodyPitch;
+          fxFrame.flow = melodyFlow;
+          fxFrame.wordHit = wordHit;
+          fxFrame.lineHit = lineHit;
+          fxFrame.chorus = chorusEnv;
+          fxFrame.source = sourceMode;
+          fxFrame.q = fxRenderScale;
+          fxFrame.hz = fxDisplayHz;
+          drawFoliaFx(rootNow, fxFrame);
           errorFrames = 0;
           scheduleNext();
         } catch {
@@ -3804,7 +4521,8 @@ module.exports = defineMelunePlugin({
     function renderLookTab(curSkinId, enabledSkinCount, skinCustomized) {
       const curSkin = getSkin(curSkinId);
       const curEngine = skinEngine(curSkin);
-      const countByEngine = (engine) => SKIN_STAGES.filter((p) => skinEngine(p) === engine).length;
+      // v3.7.3：只统计 40 套专属特效舞台（默认原生舞台不计入），四类引擎各 10 个专属舞台
+      const countByEngine = (engine) => SKIN_STAGES.filter((p) => !isPlainStage(p) && skinEngine(p) === engine).length;
       const blocks = [
         {
           // Clean compact hero: text + two stats only, so narrow screens never overlap.
