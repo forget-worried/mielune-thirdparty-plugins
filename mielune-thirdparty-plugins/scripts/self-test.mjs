@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.4';
+      const TAG = 'Folia 3.6.5';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -429,7 +429,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.4', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.6.5', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -697,6 +697,16 @@ async function main() {
           setAttribute(k, v) { this.attrs[k] = v; },
           removeAttribute(k) { delete this.attrs[k]; },
         };
+        const fakePlayerStore = {
+          isPlaying: false,
+          audioEnergy: 0,
+          audioSpectrum: Array.from({ length: 16 }, () => 0),
+        };
+        const fakeAppEl = {
+          __vue_app__: {
+            config: { globalProperties: { $pinia: { _s: new Map([['player', fakePlayerStore]]) } } },
+          },
+        };
         const clockDoc = {
           head: {
             children: styleChildren,
@@ -710,10 +720,16 @@ async function main() {
           querySelector(sel) {
             if (sel === '[data-orientation-stage]') return stageEl;
             if (sel === '.ls-root') return lsRoot;
+            if (sel === '#app') return fakeAppEl;
             return null;
           },
           createElement() { return { id: '', textContent: '', parentNode: null }; },
         };
+        const prevRaf = globalThis.requestAnimationFrame;
+        const prevCancelRaf = globalThis.cancelAnimationFrame;
+        let rafCb = null;
+        globalThis.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
+        globalThis.cancelAnimationFrame = () => { rafCb = null; };
         globalThis.document = clockDoc;
         globalThis.window = globalThis;
         try {
@@ -725,15 +741,28 @@ async function main() {
           assert.ok(clockCtx.uiStageCalls.set.includes('clock'), `${TAG}：黑胶时钟皮肤同步写入宿主默认横屏模式 clock`);
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入 14 套皮肤独立主题层 CSS`);
           const themeCss = styleChildren[0].textContent;
-          assert.ok(themeCss.includes('@keyframes folia-karaoke-sweep') && themeCss.includes('@keyframes folia-ring-breathe') && themeCss.includes('@keyframes folia-jazz-drift'), `${TAG}：三套律动舞台均有独立背景动画关键帧（扫光 / 能量环 / 暖光漂移）`);
+          assert.ok(themeCss.includes('@keyframes folia-karaoke-sweep') && themeCss.includes('@keyframes folia-rotate') && themeCss.includes('@keyframes folia-jazz-drift'), `${TAG}：三套律动舞台均有独立背景动画关键帧（扫光 / 能量环 / 暖光漂移）`);
           assert.ok(themeCss.includes('html[data-folia-skin="karaoke-bloom"] .ls-root::before') && themeCss.includes('html[data-folia-skin="focus-pod"] .ls-root::after') && themeCss.includes('html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::before'), `${TAG}：律动舞台背景层绑定流光 / 专注舱 / 午夜时钟选择器`);
-          assert.ok(themeCss.includes('animation-play-state: paused') && themeCss.includes('data-folia-playing="1"') && themeCss.includes('var(--fs-beat'), `${TAG}：背景动效由 data-folia-playing 与节拍变量驱动，暂停冻结`);
+          assert.ok(themeCss.includes('animation-play-state: paused') && themeCss.includes('data-folia-playing="1"') && themeCss.includes('var(--fs-beat'), `${TAG}：背景动效由 data-folia-playing 与音频变量驱动，暂停冻结`);
+          assert.ok(themeCss.includes('var(--fs-energy') && themeCss.includes('var(--fs-bass') && themeCss.includes('var(--fs-mid') && themeCss.includes('var(--fs-high'), `${TAG}：律动背景绑定真实能量 / 低频 / 中频 / 高频变量`);
+          assert.ok(code.includes('audioEnergy') && code.includes('audioSpectrum') && !code.includes('RHYTHM_BPM'), `${TAG}：读取宿主真实 audioEnergy/audioSpectrum，移除固定 BPM 假节拍`);
           assert.strictEqual(htmlEl.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：页面根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-skin'], 'midnight-jazz', `${TAG}：横屏舞台根节点写入当前皮肤主题标记`);
           assert.strictEqual(lsRoot.attrs['data-folia-playing'], '0', `${TAG}：暂停状态背景动效冻结`);
           clockCtx.playerState.playing = true;
+          fakePlayerStore.isPlaying = true;
+          fakePlayerStore.audioEnergy = 0.72;
+          fakePlayerStore.audioSpectrum = Array.from({ length: 16 }, (_, i) => 0.25 + (i % 4) * 0.16);
           await new Promise((r) => setTimeout(r, 320));
           assert.strictEqual(lsRoot.attrs['data-folia-playing'], '1', `${TAG}：播放时律动舞台进入动态背景状态`);
+          assert.ok(typeof rafCb === 'function', `${TAG}：播放时启动音频分析动画循环`);
+          let fakeNow = performance.now();
+          for (let i = 0; i < 12; i += 1) {
+            fakeNow += 40;
+            if (typeof rafCb === 'function') await rafCb(fakeNow);
+          }
+          assert.ok(Number(lsStyle['--fs-energy']) > 0.25 && Number(lsStyle['--fs-bass']) > 0.15, `${TAG}：真实 audioEnergy 与低频频谱写入舞台变量`);
+          assert.ok(Number(lsStyle['--fs-mid']) > 0.10 && Number(lsStyle['--fs-high']) > 0.05, `${TAG}：真实中频/高频频谱写入舞台变量`);
           assert.ok(clockCtx.uiStageCalls.preview.includes('clock'), `${TAG}：退出横屏再进入处于 studio 时自动恢复所选黑胶时钟舞台`);
           if (globalThis.window.__meluneFoliaSkinPicker_v1__ && typeof globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup === 'function') {
             globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup();
@@ -741,6 +770,8 @@ async function main() {
           assert.strictEqual(styleChildren.length, 0, `${TAG}：清理时移除主题层样式与观察器`);
           assert.ok(!('data-folia-skin' in htmlEl.attrs), `${TAG}：清理时移除页面皮肤主题标记`);
         } finally {
+          if (prevRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = prevRaf;
+          if (prevCancelRaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = prevCancelRaf;
           if (prevDoc2 === undefined) delete globalThis.document; else globalThis.document = prevDoc2;
           if (prevWin2 === undefined) delete globalThis.window; else globalThis.window = prevWin2;
         }
@@ -757,7 +788,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 14, `${TAG}：player.control 被拒时仍正常注册 14 个新舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.4：律动舞台背景随音乐动态呼吸（扫光/能量环/暖光漂移）· 播放驱动暂停冻结');
+      ok('镜面画廊 v3.6.5：律动舞台背景由真实音频频谱/能量驱动（低频脉冲/中频扫光/高频闪烁）');
       continue;
     }
 

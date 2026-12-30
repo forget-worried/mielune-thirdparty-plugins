@@ -1,11 +1,15 @@
 /**
- * melune-folia (镜面画廊) — v3.6.4
+ * melune-folia (镜面画廊) — v3.6.5
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.6.5: 律动舞台背景改为真实音频频谱驱动 —— 从宿主 Vue/Pinia 播放器 store 读取
+ *        audioEnergy + 16 段 audioSpectrum（桌面 Rust 引擎 / iOS 实时频段），用低频、中频、
+ *        高频与真实响度瞬时变化分别驱动背景脉冲、扫光亮度、能量环缩放与暖光呼吸，
+ *        不再用固定 BPM 假节拍；无频谱数据时退回柔和环境呼吸（不再错拍）。
  * v3.6.4: 律动分类舞台（流光 K 歌 / 专注舱 / 蓝调午夜）背景装饰层改为随播放状态驱动的动态氛围：
  *        karaoke-bloom 流光扫过 + 旋转光束、focus-pod 能量环呼吸、midnight-jazz 暖光漂移 + 旋转放射光；
  *        监听 ctx.player.isPlaying() 与宿主播放进度节拍，播放时启动、暂停时冻结，避免"背景不动"。
@@ -23,7 +27,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.4';
+const PLUGIN_VERSION = '3.6.5';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -491,65 +495,63 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 律动分类舞台：背景随音乐播放动态呼吸 / 流动（暂停时冻结） ===== */
+/* ===== 律动分类舞台：背景由真实音频能量 / 频谱驱动（暂停时冻结） ===== */
 @keyframes folia-karaoke-sweep {
   0% { background-position: 50% 50%, 0% 50%; }
   100% { background-position: 50% 50%, 130% 50%; }
 }
 @keyframes folia-orbit-spin { to { transform: rotate(360deg) scale(1.06); } }
-@keyframes folia-ring-breathe {
-  0%, 100% { transform: scale(.86) rotate(0deg); }
-  50% { transform: scale(1.22) rotate(12deg); }
-}
+@keyframes folia-rotate { to { rotate: 360deg; } }
 @keyframes folia-jazz-drift {
   0% { transform: translate3d(-2%, 1%, 0) scale(1.02) rotate(0deg); }
   100% { transform: translate3d(2%, -1%, 0) scale(1.12) rotate(2deg); }
 }
-/* 流光 K 歌：流动粉红扫光 + 旋转舞台光束 + 节拍脉冲 */
+/* 流光 K 歌：缓慢流动的粉色扫光 + 旋转光束；亮度和缩放跟随真实能量 / 低频 / 中频 */
 html[data-folia-skin="karaoke-bloom"] .ls-root::before {
   background:
     radial-gradient(circle at 70% 38%, rgba(251,113,133,.42), transparent 46%),
     linear-gradient(110deg, transparent 0 22%, rgba(251,113,133,.22) 36%, rgba(254,205,211,.36) 50%, rgba(251,113,133,.22) 64%, transparent 78% 100%);
   background-size: 100% 100%, 220% 100%;
   background-position: 50% 50%, 0% 50%;
-  opacity: calc(.78 + var(--fs-beat, 0) * .22);
-  transform: scale(calc(1 + var(--fs-beat, 0) * .055));
-  transition: opacity .12s linear;
+  opacity: calc(.50 + var(--fs-energy, 0) * .32 + var(--fs-beat, 0) * .20);
+  transform: scale(calc(1 + var(--fs-bass, 0) * .085 + var(--fs-beat, 0) * .025));
+  transition: opacity .18s linear;
   will-change: transform, opacity, background-position;
-  animation: folia-karaoke-sweep 5.2s ease-in-out infinite alternate;
+  animation: folia-karaoke-sweep 7.5s ease-in-out infinite alternate;
   animation-play-state: paused;
 }
 html[data-folia-skin="karaoke-bloom"] .ls-root::after {
   background: conic-gradient(from 0deg at 72% 36%, transparent 0 8%, rgba(251,113,133,.26) 14%, transparent 24%, rgba(254,205,211,.18) 38%, transparent 52%, rgba(251,113,133,.22) 68%, transparent 84%);
-  opacity: calc(.50 + var(--fs-beat, 0) * .42);
+  opacity: calc(.18 + var(--fs-mid, 0) * .55 + var(--fs-beat, 0) * .25);
   will-change: transform, opacity;
-  animation: folia-orbit-spin 18s linear infinite;
+  animation: folia-orbit-spin 26s linear infinite;
   animation-play-state: paused;
 }
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::before,
 html[data-folia-skin="karaoke-bloom"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
 
-/* 专注舱：橙色聚能光随节拍缩放 + 能量环呼吸扩散 */
+/* 专注舱：橙色聚能光随真实低频缩放，能量环随响度扩散并缓慢旋转 */
 html[data-folia-skin="focus-pod"] .ls-root::before {
   background:
     radial-gradient(circle at 50% 46%, rgba(249,115,22,.44), transparent 44%),
     radial-gradient(circle at 50% 46%, rgba(253,186,116,.22), transparent 68%);
-  opacity: calc(.72 + var(--fs-beat, 0) * .28);
-  transform: scale(calc(1 + var(--fs-beat, 0) * .075));
-  transition: opacity .12s linear;
+  opacity: calc(.42 + var(--fs-energy, 0) * .42 + var(--fs-bass, 0) * .16);
+  transform: scale(calc(1 + var(--fs-bass, 0) * .14 + var(--fs-beat, 0) * .04));
+  transition: opacity .16s linear;
   will-change: transform, opacity;
 }
 html[data-folia-skin="focus-pod"] .ls-root::after {
   background: repeating-radial-gradient(circle at 50% 46%, transparent 0 76px, rgba(249,115,22,.18) 79px, transparent 84px 156px);
-  opacity: calc(.42 + var(--fs-beat, 0) * .40);
+  opacity: calc(.22 + var(--fs-energy, 0) * .34 + var(--fs-bass, 0) * .36);
+  transform: scale(calc(.86 + var(--fs-bass, 0) * .38));
   transform-origin: 50% 46%;
-  will-change: transform, opacity;
-  animation: folia-ring-breathe 3.2s ease-in-out infinite;
+  will-change: transform, opacity, rotate;
+  animation: folia-rotate 34s linear infinite;
   animation-play-state: paused;
 }
 html[data-folia-skin="focus-pod"] .ls-root[data-folia-playing="1"]::after { animation-play-state: running; }
 
-/* 蓝调午夜（黑胶时钟）：暖光漂移 + 旋转放射光扫过时钟舞台背景 */
+/* 蓝调午夜（黑胶时钟）：暖光缓慢漂移，亮度跟随真实响度 / 中高频；放射光随频谱明暗变化 */
 html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::before {
   content: "";
   position: absolute;
@@ -559,9 +561,9 @@ html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::bef
   background:
     radial-gradient(ellipse 58% 46% at 72% 40%, rgba(245,158,11,.38), transparent 64%),
     radial-gradient(ellipse 48% 42% at 16% 78%, rgba(59,130,246,.28), transparent 68%);
-  opacity: calc(.54 + var(--fs-beat, 0) * .36);
+  opacity: calc(.26 + var(--fs-energy, 0) * .56 + var(--fs-beat, 0) * .16);
   will-change: transform, opacity;
-  animation: folia-jazz-drift 8.5s ease-in-out infinite alternate;
+  animation: folia-jazz-drift 13s ease-in-out infinite alternate;
   animation-play-state: paused;
 }
 html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::after {
@@ -572,9 +574,9 @@ html[data-folia-skin="midnight-jazz"] .ls-root [data-landscape-clock-stage]::aft
   pointer-events: none;
   background: conic-gradient(from 20deg at 70% 42%, transparent 0 10%, rgba(245,158,11,.18) 16%, transparent 25%, rgba(59,130,246,.13) 40%, transparent 52%, rgba(252,211,77,.16) 68%, transparent 82%);
   mix-blend-mode: screen;
-  opacity: calc(.36 + var(--fs-beat, 0) * .36);
-  will-change: transform, opacity;
-  animation: folia-orbit-spin 26s linear infinite;
+  opacity: calc(.14 + var(--fs-mid, 0) * .46 + var(--fs-high, 0) * .20 + var(--fs-beat, 0) * .16);
+  will-change: rotate, opacity;
+  animation: folia-rotate 38s linear infinite;
   animation-play-state: paused;
 }
 html[data-folia-skin="midnight-jazz"] .ls-root[data-folia-playing="1"] [data-landscape-clock-stage]::before,
@@ -957,9 +959,8 @@ module.exports = defineMelunePlugin({
     let artClickKey = '';
     let reactiveTimer = null;
     let beatRaf = null;
-    let beatStart = 0;
     let beatSkin = '';
-    const RHYTHM_BPM = { 'karaoke-bloom': 124, 'focus-pod': 76, 'midnight-jazz': 88 };
+    let cachedPlayerStore = null;
 
     function isPlayerPlaying() {
       try {
@@ -969,12 +970,61 @@ module.exports = defineMelunePlugin({
       }
     }
 
+    // 宿主把实时音频数据放在 Pinia 的 player store（audioEnergy / 16 段 audioSpectrum）。
+    // 插件与宿主共享同一 WebView，可通过 Vue 挂载根节点读取只读音频能量，用于让律动舞台背景
+    // 跟随真实歌曲响度与频段变化；取不到时不会报错，会退回柔和环境呼吸。
+    function getHostPlayerStore() {
+      if (cachedPlayerStore) return cachedPlayerStore;
+      try {
+        if (typeof document === 'undefined' || !document || typeof document.querySelector !== 'function') return null;
+        const appEl = document.querySelector('#app') || document.querySelector('[data-v-app]');
+        const app = appEl && (appEl.__vue_app__ || appEl._vnode && appEl._vnode.appContext);
+        const g = app && app.config && app.config.globalProperties;
+        const pinia = g && g.$pinia;
+        if (pinia) {
+          if (pinia._s && typeof pinia._s.get === 'function') {
+            const store = pinia._s.get('player');
+            if (store) {
+              cachedPlayerStore = store;
+              return store;
+            }
+          }
+          if (pinia.state && pinia.state.value && pinia.state.value.player) {
+            return pinia.state.value.player;
+          }
+        }
+      } catch {}
+      return null;
+    }
+
+    function readHostAudioState() {
+      let playing = isPlayerPlaying();
+      let energy = 0;
+      let spectrum = null;
+      const store = getHostPlayerStore();
+      if (store) {
+        try {
+          if (typeof store.isPlaying === 'boolean') playing = store.isPlaying;
+          else if (typeof store.isPlaying === 'function') playing = Boolean(store.isPlaying());
+          const e = store.audioEnergy;
+          if (typeof e === 'number' && Number.isFinite(e)) energy = Math.max(0, Math.min(1, e));
+          const sp = store.audioSpectrum;
+          if (Array.isArray(sp) && sp.length) {
+            spectrum = sp.map((v) => {
+              const n = Number(v);
+              return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+            });
+          }
+        } catch {}
+      }
+      return { playing, energy, spectrum };
+    }
+
     function stopBeatLoop() {
       if (beatRaf && typeof cancelAnimationFrame === 'function') {
         try { cancelAnimationFrame(beatRaf); } catch {}
       }
       beatRaf = null;
-      beatStart = 0;
       beatSkin = '';
     }
 
@@ -982,26 +1032,104 @@ module.exports = defineMelunePlugin({
       if (typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') return;
       if (beatRaf) return;
       beatSkin = skinId;
-      beatStart = performance.now();
+      const fallbackStart = performance.now();
+      let lastT = fallbackStart;
+      let smoothEnergy = 0;
+      let prevEnergy = 0;
+      let bass = 0;
+      let mid = 0;
+      let high = 0;
+      let transient = 0;
+      let lastSignalAt = 0;
+      const follow = (cur, target, attack, release, dt) => {
+        const k = target > cur ? attack : release;
+        return cur + (target - cur) * (1 - Math.exp(-dt * k));
+      };
       const step = (now) => {
         beatRaf = null;
         try {
           const rootNow = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
             ? document.querySelector('.ls-root')
             : null;
-          if (!rootNow || !rootNow.style || !isPlayerPlaying()) {
+          const audio = readHostAudioState();
+          if (!rootNow || !rootNow.style || !audio.playing) {
             if (rootNow && rootNow.style) rootNow.style.setProperty('--fs-beat', '0');
             beatSkin = '';
             return;
           }
-          const bpm = RHYTHM_BPM[beatSkin] || 110;
-          const beat = ((now - beatStart) / 60000) * bpm;
-          const phase = beat - Math.floor(beat);
-          // 快起慢落的节拍包络，让背景呼吸/扫光跟着节奏起伏
-          const pulse = Math.pow(1 - phase, 2.4);
-          const sway = 0.5 + 0.5 * Math.sin(((now - beatStart) / 1000) * (bpm / 60) * Math.PI);
-          rootNow.style.setProperty('--fs-beat', pulse.toFixed(3));
-          rootNow.style.setProperty('--fs-sway', sway.toFixed(3));
+          const nowSafe = typeof now === 'number' ? now : performance.now();
+          const dt = Math.min(0.12, Math.max(0.008, (nowSafe - lastT) / 1000));
+          lastT = nowSafe;
+
+          let bassRaw = 0;
+          let midRaw = 0;
+          let highRaw = 0;
+          let hasSpectrum = false;
+          const spectrum = audio.spectrum;
+          if (spectrum && spectrum.length >= 4) {
+            const n = spectrum.length;
+            hasSpectrum = spectrum.some((v) => v > 0.015);
+            const avg = (a, b) => {
+              let sum = 0;
+              const s = Math.max(a, 0);
+              const e = Math.min(b, n);
+              for (let i = s; i < e; i += 1) sum += spectrum[i] || 0;
+              return e > s ? sum / (e - s) : 0;
+            };
+            const b1 = Math.max(1, Math.round(n * 0.25));
+            const b2 = Math.max(b1 + 1, Math.round(n * 0.65));
+            bassRaw = avg(0, b1);
+            midRaw = avg(b1, b2);
+            highRaw = avg(b2, n);
+          }
+          let energyRaw = audio.energy;
+          if (!hasSpectrum && energyRaw > 0) {
+            bassRaw = energyRaw;
+            midRaw = energyRaw * 0.78;
+            highRaw = energyRaw * 0.48;
+          }
+          const delta = energyRaw - prevEnergy;
+          if (hasSpectrum || Math.abs(delta) > 0.025) lastSignalAt = nowSafe;
+          const realSignal = (nowSafe - lastSignalAt) < 3000 && (hasSpectrum || energyRaw > 0.02);
+
+          smoothEnergy = follow(smoothEnergy, energyRaw, 12, 3.5, dt);
+          bass = follow(bass, bassRaw, 20, 5.5, dt);
+          mid = follow(mid, midRaw, 11, 4.5, dt);
+          high = follow(high, highRaw, 18, 6.5, dt);
+          transient = Math.max(transient * Math.exp(-dt * 6.2), Math.min(1, Math.max(0, delta) * 6));
+          prevEnergy = energyRaw;
+
+          let energyVar;
+          let bassVar;
+          let midVar;
+          let highVar;
+          let beatVar;
+          let swayVar;
+          if (realSignal) {
+            // 用真实响度 + 低频能量 + 瞬时起音驱动，不再使用固定 BPM 假节拍
+            energyVar = smoothEnergy;
+            bassVar = Math.min(1.2, bass * 0.86 + transient * 0.32);
+            midVar = mid;
+            highVar = high;
+            beatVar = Math.min(1.25, bass * 0.52 + smoothEnergy * 0.28 + transient * 0.58);
+            swayVar = 0.5 + 0.5 * Math.sin((nowSafe - fallbackStart) / 1000 * 0.9 + mid * 2.4);
+          } else {
+            // 无频谱/能量数据时只做很轻的慢呼吸，不抢拍、不与旋律打架
+            const t = (nowSafe - fallbackStart) / 1000;
+            const ambient = 0.5 + 0.5 * Math.sin(t * Math.PI * 0.42);
+            energyVar = 0.26 + ambient * 0.10;
+            bassVar = 0.20 + ambient * 0.10;
+            midVar = 0.18 + ambient * 0.08;
+            highVar = 0.14 + ambient * 0.06;
+            beatVar = 0.16 + ambient * 0.10;
+            swayVar = 0.5 + 0.5 * Math.sin(t * 0.55);
+          }
+          rootNow.style.setProperty('--fs-beat', beatVar.toFixed(3));
+          rootNow.style.setProperty('--fs-energy', energyVar.toFixed(3));
+          rootNow.style.setProperty('--fs-bass', bassVar.toFixed(3));
+          rootNow.style.setProperty('--fs-mid', midVar.toFixed(3));
+          rootNow.style.setProperty('--fs-high', highVar.toFixed(3));
+          rootNow.style.setProperty('--fs-sway', swayVar.toFixed(3));
           beatRaf = requestAnimationFrame(step);
         } catch {
           beatRaf = null;
@@ -1010,12 +1138,38 @@ module.exports = defineMelunePlugin({
       beatRaf = requestAnimationFrame(step);
     }
 
+    function clearReactiveVars(root) {
+      try {
+        if (root && root.style) {
+          root.style.removeProperty('--fs-beat');
+          root.style.removeProperty('--fs-sway');
+          root.style.removeProperty('--fs-energy');
+          root.style.removeProperty('--fs-bass');
+          root.style.removeProperty('--fs-mid');
+          root.style.removeProperty('--fs-high');
+        }
+      } catch {}
+    }
+
+    function zeroReactiveVars(root) {
+      try {
+        if (root && root.style) {
+          root.style.setProperty('--fs-beat', '0');
+          root.style.setProperty('--fs-sway', '0');
+          root.style.setProperty('--fs-energy', '0');
+          root.style.setProperty('--fs-bass', '0');
+          root.style.setProperty('--fs-mid', '0');
+          root.style.setProperty('--fs-high', '0');
+        }
+      } catch {}
+    }
+
     function applyPlaybackReactive(root) {
       if (!root || typeof root.setAttribute !== 'function') return;
       const skin = getSkin(prefs.selectedSkin);
       const visual = SKIN_VISUALS[skin.id] || {};
       const isRhythm = Boolean(visual.rhythm);
-      const playing = isRhythm && isPlayerPlaying();
+      const playing = isRhythm && readHostAudioState().playing;
       const nextVal = playing ? '1' : '0';
       try {
         if (typeof root.getAttribute !== 'function' || root.getAttribute('data-folia-playing') !== nextVal) {
@@ -1024,24 +1178,14 @@ module.exports = defineMelunePlugin({
       } catch {}
       if (!isRhythm) {
         stopBeatLoop();
-        try {
-          if (root.style) {
-            root.style.removeProperty('--fs-beat');
-            root.style.removeProperty('--fs-sway');
-          }
-        } catch {}
+        clearReactiveVars(root);
         return;
       }
       if (playing) {
         startBeatLoop(root, skin.id);
       } else {
         stopBeatLoop();
-        try {
-          if (root.style) {
-            root.style.setProperty('--fs-beat', '0');
-            root.style.setProperty('--fs-sway', '0');
-          }
-        } catch {}
+        zeroReactiveVars(root);
       }
     }
 
@@ -1194,6 +1338,7 @@ module.exports = defineMelunePlugin({
       restoreKey = '';
       lastArtRoot = null;
       artClickKey = '';
+      cachedPlayerStore = null;
       try {
         if (typeof document !== 'undefined' && document && document.documentElement && typeof document.documentElement.removeAttribute === 'function') {
           document.documentElement.removeAttribute('data-folia-skin');
@@ -1209,6 +1354,10 @@ module.exports = defineMelunePlugin({
           if (liveRoot.style && typeof liveRoot.style.removeProperty === 'function') {
             liveRoot.style.removeProperty('--fs-beat');
             liveRoot.style.removeProperty('--fs-sway');
+            liveRoot.style.removeProperty('--fs-energy');
+            liveRoot.style.removeProperty('--fs-bass');
+            liveRoot.style.removeProperty('--fs-mid');
+            liveRoot.style.removeProperty('--fs-high');
           }
         }
         const el = typeof document !== 'undefined' && document && typeof document.getElementById === 'function'

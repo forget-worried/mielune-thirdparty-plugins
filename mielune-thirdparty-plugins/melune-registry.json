@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.6.4",
+      "version": "3.6.5",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.6.4：修复律动分类舞台背景不随音乐动的问题——流光 K 歌加入流动粉红扫光与旋转舞台光束，专注舱加入节拍聚能光与呼吸能量环，蓝调午夜（黑胶时钟）加入暖光漂移与旋转放射光；背景动效由播放状态驱动（播放时随节拍启动，暂停时冻结），并保持 v3.6.3 的独立主题层、黑胶时钟持久恢复与跟随当前皮肤的全屏皮肤画廊。",
-      "tagline": "律动舞台背景随音乐律动 · 流光扫光/能量环/暖光漂移 · 播放驱动暂停冻结",
+      "description": "v3.6.5：律动舞台背景改为真实音频频谱/能量驱动——读取宿主播放器的 audioEnergy 与 16 段 audioSpectrum，用低频、中频、高频与真实响度起音分别驱动流光扫光、聚能光缩放、能量环与暖光呼吸，不再用固定 BPM 假节拍；无频谱数据时退回柔和慢呼吸，不与旋律错拍。",
+      "tagline": "真实频谱驱动律动背景 · 低频脉冲/中频扫光/高频闪烁 · 无数据柔和呼吸",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,7 +56,7 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "ef6170a99940194d731787a160facb413a56ba0ab4b0d2f9c059c17553f377c1",
+      "sha256": "e96db550f30b5e2c5396aa7c35c183811e57130c72ae2f85c2cb6aa8e8640577",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",
