@@ -16,7 +16,7 @@ jobs:
       - name: Download, extract and rebuild bundle
         run: |
           set -euo pipefail
-          curl -fL 'https://aka.doubaocdn.com/s/yjv5ULE3UO' -o /tmp/delta.zip
+          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 120 'https://aka.doubaocdn.com/s/yjv5ULE3UO' -o /tmp/delta.zip
           unzip -o /tmp/delta.zip -d .
           rm -rf /tmp/pack
           mkdir -p '/tmp/pack/弥音插件整合包-2026-12-30'
@@ -28,8 +28,8 @@ jobs:
           set -euo pipefail
           cd mielune-thirdparty-plugins
           node scripts/build-registry.mjs --check
-          node scripts/self-test.mjs | tail -3
-          grep -q '全部通过：24 项断言，8 款插件' <(node scripts/self-test.mjs)
+          node scripts/self-test.mjs | tee /tmp/selftest.log | tail -3
+          grep -F '全部通过：24 项断言，8 款插件' /tmp/selftest.log
       - name: Commit and push
         run: |
           set -euo pipefail
