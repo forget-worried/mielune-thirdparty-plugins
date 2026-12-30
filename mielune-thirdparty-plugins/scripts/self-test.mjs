@@ -416,11 +416,13 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.6.9';
+      const TAG = 'Folia 3.7.0';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
         'hologram-radio', 'amber-hifi', 'cassette-rewind', 'aurora-screening',
+        'nebula-mosaic', 'chrome-deck', 'sakura-marquee', 'blueprint-3d', 'sunset-drive',
+        'lunar-dial', 'tide-clock', 'ember-hourglass', 'starlight-orbit',
       ];
       const OLD_SKIN_IDS = [
         'coda-gallery', 'aurora-cinema', 'midnight-vinyl', 'daylight-paper', 'neon-pulse', 'studio-focus',
@@ -429,13 +431,16 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.6.9', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.0', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
       const NATIVE_IDS = ['native-mosaic', 'native-coverflow', 'native-clock'];
-      assert.strictEqual(stages.length, 18, `${TAG}：14 套特效舞台 + 默认舞台 + 3 个宿主原生效果全部注册`);
-      assert.deepStrictEqual(stages.map((x) => x.id), [...SKIN_IDS, 'default', ...NATIVE_IDS].map((id) => `skin-${id}`), `${TAG}：18 个舞台 id 唯一且按顺序注册（默认舞台与原生效果排最后但分类置首）`);
+      assert.strictEqual(stages.length, 27, `${TAG}：23 套特效舞台 + 默认舞台 + 3 个宿主原生效果全部注册`);
+      assert.deepStrictEqual(stages.map((x) => x.id), [...SKIN_IDS, 'default', ...NATIVE_IDS].map((id) => `skin-${id}`), `${TAG}：27 个舞台 id 唯一且按顺序注册（默认舞台与原生效果排最后但分类置首）`);
+      const engineCount = {};
+      for (const x of stages.filter((st) => SKIN_IDS.includes(st.id.replace(/^skin-/, '')) || st.id === 'skin-default')) engineCount[x.engine] = (engineCount[x.engine] || 0) + 1;
+      assert.deepStrictEqual(engineCount, { 'landscape-studio': 6, 'folia-canvas-mosaic': 6, 'coverflow-3d': 6, 'folia-vinyl-clock': 6 }, `${TAG}：四类引擎各 6 种舞台（6/6/6/6）`);
       assert.ok(stages.every((x) => !OLD_SKIN_IDS.some((old) => x.id === `skin-${old}`)), `${TAG}：旧 14 套舞台 id 已全部推翻替换`);
       assert.ok(stages.every((x) => x.shortLabel === '皮肤'), `${TAG}：全部舞台 shortLabel 为「皮肤」`);
       assert.ok(stages.every((x) => x.label && !String(x.label).startsWith('skin-')), `${TAG}：每个舞台都有可读名称`);
@@ -444,7 +449,7 @@ async function main() {
       assert.strictEqual(stages[0].id, 'skin-prism-stage', `${TAG}：默认第一个舞台为棱镜舞台`);
       assert.strictEqual(stages[0].engine, 'landscape-studio', `${TAG}：棱镜舞台映射沉浸工作台引擎`);
       assert.ok(stages[0].options && stages[0].options.gap === 2 && stages[0].options.contrast === 'high', `${TAG}：舞台注册携带对应皮肤完整 options 参数`);
-      assert.strictEqual(new Set(stages.map((x) => x.label)).size, 18, `${TAG}：18 个舞台名称互不重复`);
+      assert.strictEqual(new Set(stages.map((x) => x.label)).size, 27, `${TAG}：27 个舞台名称互不重复`);
       const defaultStage = stages.find((x) => x.id === 'skin-default');
       assert.ok(defaultStage && defaultStage.label === '默认舞台' && defaultStage.engine === 'landscape-studio', `${TAG}：默认舞台注册为无特效的沉浸台原生舞台`);
       assert.strictEqual(defaultStage.options.showVinyl, true, `${TAG}：默认舞台使用宿主原生默认参数`);
@@ -475,18 +480,21 @@ async function main() {
       const actionChips = lookBlocks.find((b) => b.type === 'filter-chips' && b.items.some((i) => i.action === 'openSkinPicker'));
       assert.ok(actionChips, `${TAG}：提供打开全屏皮肤画廊的快捷入口`);
       assert.deepStrictEqual(actionChips.items.map((i) => i.label), ['打开全屏皮肤画廊', '进入当前皮肤', '矩阵引擎', '3D 引擎'], `${TAG}：画廊与预览快捷入口齐全`);
-      assert.ok(lookBlocks.some((b) => b.type === 'notice' && String(b.title || '').includes('18 个舞台样式')), `${TAG}：外观页说明 15 个舞台样式（含默认舞台）`);
+      const stageToggleSubs = lookBlocks.filter((b) => b.type === 'toggle' && /个专属舞台/.test(String(b.sub || ''))).map((b) => String(b.sub));
+      assert.strictEqual(stageToggleSubs.length, 4, `${TAG}：四类引擎开关齐全`);
+      assert.ok(stageToggleSubs.every((sub) => sub.includes('6 个专属舞台')), `${TAG}：四类引擎开关均显示 6 个专属舞台（${stageToggleSubs.join(' / ')}）`);
+      assert.ok(lookBlocks.some((b) => b.type === 'notice' && String(b.title || '').includes('27 个舞台样式')), `${TAG}：外观页说明 15 个舞台样式（含默认舞台）`);
       const allChips = lookBlocks.filter((b) => b.type === 'filter-chips' && b.items.some((i) => i.action === 'selectSkinStage'));
       assert.strictEqual(allChips.length, 5, `${TAG}：外观页按五类分区展示舞台（默认置首）`);
       assert.deepStrictEqual(allChips.map((b) => b.title.split(' · ')[0]), ['默认舞台', '热门舞台', '歌词动效', '创意空间', '复古联名'], `${TAG}：默认舞台分类排在第一位且其余四类名称保持一致`);
       const flatChips = allChips.flatMap((b) => b.items);
-      assert.strictEqual(flatChips.length, 18, `${TAG}：提供 18 个舞台切换条目`);
+      assert.strictEqual(flatChips.length, 27, `${TAG}：提供 27 个舞台切换条目`);
       assert.ok(flatChips.every((i) => i.action === 'selectSkinStage' && i.id.startsWith('skin-')), `${TAG}：每个条目直接调用舞台切换 action`);
       assert.ok(flatChips.some((i) => i.active === true && i.id === 'skin-prism-stage'), `${TAG}：默认高亮棱镜舞台`);
       assert.deepStrictEqual(allChips[0].items.map((i) => i.id), ['skin-default', 'skin-native-mosaic', 'skin-native-coverflow', 'skin-native-clock'], `${TAG}：默认分类包含默认舞台与矩阵 / 3D / 时钟三个宿主原生效果`);
 
       await panel.onAction('selectSkinStage', { id: 'pixel-arcade' });
-      assert.strictEqual(stages.length, 18, `${TAG}：切换后重新注册仍保持 18 个舞台不重复`);
+      assert.strictEqual(stages.length, 27, `${TAG}：切换后重新注册仍保持 27 个舞台不重复`);
       assert.strictEqual(stages[0].id, 'skin-pixel-arcade', `${TAG}：切换像素街机后该舞台排到最前`);
       const pixelStage = stages.find((x) => x.id === 'skin-pixel-arcade');
       assert.ok(pixelStage && pixelStage.engine === 'coverflow-3d', `${TAG}：像素街机映射 3D 封面墙引擎`);
@@ -518,7 +526,7 @@ async function main() {
       mobile.ctx.env = { platform: 'android', os: 'android', isDesktop: false };
       const mobilePlugin = loadPlugin(code, mobile.ctx);
       await mobilePlugin.setup(mobile.ctx);
-      assert.strictEqual(mobile.stages.length, 18, `${TAG}：手机端正常注册 18 个舞台`);
+      assert.strictEqual(mobile.stages.length, 27, `${TAG}：手机端正常注册 27 个舞台`);
       const mobilePrefs = JSON.parse(mobile.store.get('folia.prefs.v9'));
       assert.strictEqual(mobilePrefs.activeUiTab, 'landscape', `${TAG}：手机端默认横屏入口`);
       assert.strictEqual(mobilePrefs.defaultStage, 'skin-prism-stage', `${TAG}：手机端默认选择棱镜舞台`);
@@ -593,7 +601,7 @@ async function main() {
       await panel.onAction('toggleGravityScroll', {});
       assert.strictEqual(stages.find((x) => x.id === 'skin-pixel-arcade').options.gravityScroll, false, `${TAG}：重力倾斜开关即时更新舞台参数`);
       await panel.onAction('toggleStageModule', { key: 'enableClock' });
-      assert.strictEqual(stages.length, 16, `${TAG}：停用时钟类后 2 个时钟特效舞台不再注册，默认舞台与宿主原生效果始终保留`);
+      assert.strictEqual(stages.length, 21, `${TAG}：停用时钟类后 6 个时钟特效舞台不再注册，默认舞台与宿主原生效果始终保留`);
       await panel.onAction('resetPrefs', {});
       const vReset = panel.render();
       assert.strictEqual(vReset.sections[0].blocks[0].value, 'look', `${TAG}：恢复默认设置回到外观页`);
@@ -601,7 +609,7 @@ async function main() {
       assert.strictEqual(resetPrefs.activeUiTab, 'landscape', `${TAG}：恢复默认后仍默认横屏入口`);
       assert.strictEqual(resetPrefs.selectedSkin, 'prism-stage', `${TAG}：恢复默认后选中棱镜舞台`);
       assert.strictEqual(resetPrefs.defaultStage, 'skin-prism-stage', `${TAG}：恢复默认后默认舞台为 skin-prism-stage`);
-      assert.strictEqual(stages.length, 18, `${TAG}：恢复默认后 18 个舞台全部注册`);
+      assert.strictEqual(stages.length, 27, `${TAG}：恢复默认后 27 个舞台全部注册`);
 
       // v3.6.2：全新全屏皮肤画廊浮层（左侧短词分类、右侧不同分类标题、14 张专属插画卡片）
       const prevDoc = globalThis.document;
@@ -765,25 +773,20 @@ async function main() {
           assert.ok(clockCtx.uiStageCalls.set.includes('clock'), `${TAG}：黑胶时钟皮肤同步写入宿主默认横屏模式 clock`);
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
-          assert.ok(!themeCss.includes('舞台动效系统 v3.6.8') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:'), `${TAG}：v3.6.8 慢速 CSS 动画整段删除，改为逐帧音频驱动`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.6.9') && themeCss.includes('.fx-floor-eq') && themeCss.includes('.fx-burst') && themeCss.includes('.fx-beatflash'), `${TAG}：新增共享 16 段频谱地屏 / 鼓点冲击环 / 节拍闪光层`);
-          assert.ok(code.includes('function updateFoliaMotion') && code.includes('fxMusicPhase') && code.includes('fluxHit') && code.includes('updateFoliaMotion(rootNow, frame)'), `${TAG}：逐帧音频驱动 14 套图形（相位随响度加速、频谱通量参与鼓点检测）`);
+          assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.0') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
+          assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
+          const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
+          const uniqueSceneKeys = Array.from(new Set(sceneKeys));
+          assert.strictEqual(uniqueSceneKeys.length, 23, `${TAG}：23 套特效舞台各有独立 Canvas 场景函数（${uniqueSceneKeys.length}/23）`);
+          assert.ok(SKIN_IDS.every((id) => uniqueSceneKeys.includes(id)), `${TAG}：23 个舞台 id 与 23 个场景函数一一对应，无重复无遗漏`);
+          assert.ok(!uniqueSceneKeys.includes('default') && code.includes('if (isPlainStage(skin))') && code.includes('removeFxLayer(root)'), `${TAG}：默认分类原生舞台不加载 Canvas 场景`);
           assert.ok(themeCss.includes('html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }') && themeCss.includes('.fs-back { z-index: 1; }') && themeCss.includes('.fs-front { z-index: 40; }'), `${TAG}：独立 FX 层分为背景动效层与顶层星尘光束层`);
-          assert.ok(themeCss.includes('.fx-canvas') && themeCss.includes('var(--fx-size') && themeCss.includes('--fx-x: 22%'), `${TAG}：径向频谱画布 / 环形频谱 / 光束围绕舞台主视觉定位`);
-          assert.ok(code.includes('resetFoliaMotion(root)') && code.includes("rootNow.getAttribute") === false && code.includes("data-folia-playing"), `${TAG}：暂停 / 切到默认舞台时清除逐帧动效内联变换`);
-          assert.ok(themeCss.includes('var(--fs-energy') && themeCss.includes('var(--fs-bass') && themeCss.includes('var(--fs-mid') && themeCss.includes('var(--fs-high') && themeCss.includes('var(--fs-pulse') && themeCss.includes('var(--fs-beat'), `${TAG}：动效全面绑定真实能量 / 低频 / 中频 / 高频 / 节拍脉冲变量`);
+          assert.ok(themeCss.includes('.fx-canvas') && themeCss.includes('.fx-atmo') && code.includes('clientWidth || winW') && code.includes('devicePixelRatio'), `${TAG}：Canvas 全屏自适应尺寸与 DPR 缩放`);
           assert.ok(code.includes('audioEnergy') && code.includes('audioSpectrum') && !code.includes('RHYTHM_BPM'), `${TAG}：读取宿主真实 audioEnergy/audioSpectrum，移除固定 BPM 假节拍`);
           const skinIds = ['prism-stage','velvet-dawn','noir-frame','glass-orbit','mono-editorial','karaoke-bloom','focus-pod','midnight-jazz','pixel-arcade','paper-bloom','hologram-radio','amber-hifi','cassette-rewind','aurora-screening'];
-          const fxSkins = skinIds.filter((id) => {
-            const idx = themeCss.indexOf(`html[data-folia-skin="${id}"] .ls-root {`, themeCss.indexOf('舞台动效系统 v3.6.9'));
-            if (idx < 0) return false;
-            const block = themeCss.slice(idx, themeCss.indexOf('}', idx));
-            return block.includes('--fx-x:') && block.includes('--fx-size:');
-          });
-          assert.strictEqual(fxSkins.length, 14, `${TAG}：14 套特效舞台均定义专属动效中心与尺寸（${fxSkins.length}/14）`);
-          assert.ok(code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('--fs-b${i}') && code.includes("--v:var(--fs-b"), `${TAG}：FX 动效层 / 径向频谱画布 / 逐频段变量驱动均衡器均已实现`);
-          assert.ok(['fx-shapes .shard','fx-shapes .sun','fx-shapes .film','fx-shapes .orbit','fx-shapes .bigtype','fx-shapes .spot','fx-shapes .focus-core','fx-shapes .smoke','fx-shapes .pixel-grid','fx-shapes .petal','fx-shapes .radar','fx-shapes .vu','fx-shapes .reel','fx-shapes .ribbon'].every((sel) => themeCss.includes(sel)), `${TAG}：14 套舞台各自拥有独立的动态图形选择器`);
-          assert.ok(themeCss.includes("html[data-folia-skin=\"karaoke-bloom\"] .fx-eq .eq") && themeCss.includes("html[data-folia-skin=\"pixel-arcade\"] .fx-eq .px") && themeCss.includes("html[data-folia-skin=\"hologram-radio\"] .fx-eq .holo"), `${TAG}：K 歌 / 街机 / 全息舞台使用 16 段实时均衡器`);
+          assert.ok(code.includes('--fs-b${i}') && code.includes('fxBands') && code.includes('lowBand') && code.includes('midBand') && code.includes('highBand'), `${TAG}：16 段频谱逐帧平滑并分发至各场景`);
           assert.ok(code.includes("skin.id === 'default'") && code.includes('isPlainStage') && code.includes('removeFxLayer(root)'), `${TAG}：默认舞台与原生效果跳过 FX 层并清理皮肤主题 / 律动变量`);
           assert.ok(code.includes('visual.reactive !== false'), `${TAG}：音频驱动循环对所有特效舞台启用`);
           assert.ok(themeCss.includes('html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }'), `${TAG}：打开皮肤画廊时冻结并隐藏底层舞台动画`);
@@ -835,10 +838,10 @@ async function main() {
       };
       const deniedPlugin = loadPlugin(code, denied.ctx);
       await deniedPlugin.setup(denied.ctx);
-      assert.strictEqual(denied.stages.length, 18, `${TAG}：player.control 被拒时仍正常注册 18 个舞台，插件不被卸载`);
+      assert.strictEqual(denied.stages.length, 27, `${TAG}：player.control 被拒时仍正常注册 27 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.6.9：默认分类含矩阵/3D/时钟原生效果 + 14 套舞台真实音频逐帧律动重写 + 共享频谱地屏/鼓点冲击环');
+      ok('镜面画廊 v3.7.0：四类引擎各 6 种（23 特效）+ 默认分类 4 原生 + 23 套独立 Canvas 场景动画');
       continue;
     }
 

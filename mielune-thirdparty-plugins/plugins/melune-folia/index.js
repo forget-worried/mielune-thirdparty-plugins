@@ -1,11 +1,14 @@
 /**
- * melune-folia (镜面画廊) — v3.6.9
+ * melune-folia (镜面画廊) — v3.7.0
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.0: 23 套特效舞台（四类引擎各 6 种）全部改为独立 Canvas 场景与独立音频映射，
+ *         删除旧版 DOM 图形动画系统；新增星云拼贴 / 铬光唱片架 / 樱花回廊 / 蓝图立方 /
+ *         落日公路 / 月相表盘 / 潮汐时钟 / 余烬沙漏 / 星轨天文钟 9 套全新舞台。
  * v3.6.9: 默认分类补齐宿主原生矩阵引擎 / 3D 引擎 / 时钟屏保；14 套舞台动效整段删除重写，
  *         取消与音乐脱节的慢速 CSS 动画，改为逐帧真实频谱 + 鼓点直接驱动图形；共享频谱地屏。
  * v3.6.8: 全新音乐律动视觉引擎 + 舞台卡面预览 + 默认舞台 —— 删除旧版静态渐变动画，
@@ -47,7 +50,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.9';
+const PLUGIN_VERSION = '3.7.0';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -269,6 +272,105 @@ const SKIN_STAGES = [
     },
   },
   {
+    id: 'nebula-mosaic', label: '星云拼贴', title: '星云拼贴',
+    source: '参考 Folia Major 宇宙星图与 YesPlayMusic 专辑墙',
+    desc: '深空星云铺满封面矩阵，星座连线与螺旋星尘随鼓点旋转，像把整片银河铺成封面墙。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 8, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'chrome-deck', label: '铬光唱片架', title: '铬光唱片架',
+    source: '参考 Folia Major 金属反光舞台与 MoeKoeMusic 3D 唱片架',
+    desc: '液态铬金属圆盘与冷色光带沿轨道滑过封面墙，金属高光随高频闪烁。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'standard', coverFlowSpread: 'balanced',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'sakura-marquee', label: '樱花回廊', title: '樱花回廊',
+    source: '参考 YesPlayMusic 轻盈留白与 Folia Major 花瓣粒子舞台',
+    desc: '粉色鸟居回廊环绕 3D 封面墙，花瓣随人声旋舞，鼓点时花瓣爆开。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'blueprint-3d', label: '蓝图立方', title: '蓝图立方',
+    source: '参考工程蓝图与 3D 等距线框立方体概念',
+    desc: '深蓝蓝图网格上悬浮等距线框立方，频谱让立方体逐层展开与旋转。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'compact', coverFlowSpread: 'compact',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'compact', tileGap: 2, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'sunset-drive', label: '落日公路', title: '落日公路',
+    source: '参考 Synthwave 复古未来主义落日与公路透视',
+    desc: '霓虹落日悬在公路尽头，透视路面与车灯线随低频向观者飞驰。',
+    values: {
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 4, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'lunar-dial', label: '月相表盘', title: '月相表盘',
+    source: '参考天文月相盘与 Folia Major 静谧夜空',
+    desc: '八相月轮围着黑胶时钟缓缓公转，每一下低频都让月晕增亮。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'tide-clock', label: '潮汐时钟', title: '潮汐时钟',
+    source: '参考海洋潮汐层浪与月影水面',
+    desc: '层叠海浪在屏幕底部涨落，月光倒影随中频摇曳，鼓点荡开涟漪。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'ember-hourglass', label: '余烬沙漏', title: '余烬沙漏',
+    source: '参考暗黑电影感沙漏与余烬粒子',
+    desc: '黑金沙漏里的余烬随高频倾泻，低频让炉火骤亮、火星向上飘散。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'starlight-orbit', label: '星轨天文钟', title: '星轨天文钟',
+    source: '参考古典星盘与长曝光星轨摄影',
+    desc: '多层星盘刻度反向旋转，金色星轨与流星随节拍划过夜空。',
+    values: {
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: true,
+    },
+  },
+  {
     id: 'default',
     label: '默认舞台',
     title: '默认舞台',
@@ -341,6 +443,15 @@ const SKIN_ENGINE_BY_ID = {
   'cassette-rewind': 'folia-canvas-mosaic',
   'aurora-screening': 'landscape-studio',
   'default': 'landscape-studio',
+  'nebula-mosaic': 'folia-canvas-mosaic',
+  'chrome-deck': 'coverflow-3d',
+  'sakura-marquee': 'coverflow-3d',
+  'blueprint-3d': 'coverflow-3d',
+  'sunset-drive': 'coverflow-3d',
+  'lunar-dial': 'folia-vinyl-clock',
+  'tide-clock': 'folia-vinyl-clock',
+  'ember-hourglass': 'folia-vinyl-clock',
+  'starlight-orbit': 'folia-vinyl-clock',
   'native-mosaic': 'folia-canvas-mosaic',
   'native-coverflow': 'coverflow-3d',
   'native-clock': 'folia-vinyl-clock',
@@ -388,6 +499,15 @@ const SKIN_GALLERY_META = {
   'amber-hifi': { category: 'collab', art: 'hifi', tag: '琥珀暖光 · 复古功放', accent: '#fbbf24', bg: ['#2e1c0b', '#0b0603'], covers: ['#fde68a', '#d97706', '#78350f', '#292524'] },
   'cassette-rewind': { category: 'collab', art: 'tape', tag: '磁带倒带 · 复古卡带', accent: '#a3a3a3', bg: ['#1c1c1e', '#070708'], covers: ['#a1a1aa', '#52525b', '#27272a', '#f4f4f5'] },
   'aurora-screening': { category: 'collab', art: 'cinema', tag: '极光幕布 · 私人放映', accent: '#60a5fa', bg: ['#0b1b36', '#04060d'], covers: ['#60a5fa', '#a78bfa', '#f472b6', '#1e293b'] },
+  'nebula-mosaic': { category: 'hot', art: 'nebula', tag: '深空星云 · 银河封面墙', accent: '#8b5cf6', bg: ['#1a0f3d', '#05030f'], covers: ['#c4b5fd', '#7c3aed', '#38bdf8', '#f0abfc'] },
+  'chrome-deck': { category: 'hot', art: 'chrome', tag: '液态铬光 · 金属唱片架', accent: '#e2e8f0', bg: ['#1b1f27', '#07080b'], covers: ['#f8fafc', '#94a3b8', '#38bdf8', '#0f172a'] },
+  'sakura-marquee': { category: 'creative', art: 'sakura', tag: '樱花回廊 · 花瓣旋舞', accent: '#fb7185', bg: ['#3b1524', '#14060c'], covers: ['#fecdd3', '#fb7185', '#fff1f2', '#9f1239'] },
+  'blueprint-3d': { category: 'creative', art: 'blueprint', tag: '蓝图线框 · 等距立方', accent: '#38bdf8', bg: ['#071b33', '#020812'], covers: ['#7dd3fc', '#0ea5e9', '#e0f2fe', '#0c4a6e'] },
+  'sunset-drive': { category: 'creative', art: 'sunset', tag: '落日电波 · 公路透视', accent: '#f472b6', bg: ['#2b0b3a', '#08030f'], covers: ['#f9a8d4', '#f97316', '#a78bfa', '#1e1b4b'] },
+  'lunar-dial': { category: 'lyric', art: 'lunar', tag: '月相表盘 · 静谧公转', accent: '#fde68a', bg: ['#101a33', '#04060d'], covers: ['#fef3c7', '#f59e0b', '#cbd5e1', '#1e293b'] },
+  'tide-clock': { category: 'lyric', art: 'tide', tag: '潮汐层浪 · 月光倒影', accent: '#2dd4bf', bg: ['#062a33', '#020a0e'], covers: ['#99f6e4', '#0d9488', '#e0f2fe', '#134e4a'] },
+  'ember-hourglass': { category: 'collab', art: 'ember', tag: '余烬沙漏 · 黑金炉火', accent: '#f59e0b', bg: ['#241207', '#080301'], covers: ['#fde68a', '#d97706', '#fef3c7', '#451a03'] },
+  'starlight-orbit': { category: 'collab', art: 'starlight', tag: '星轨天文钟 · 古典星盘', accent: '#fbbf24', bg: ['#151033', '#05030f'], covers: ['#fde68a', '#818cf8', '#e2e8f0', '#1e1b4b'] },
   'default': { category: 'default', art: 'default', tag: '宿主原生 · 沉浸台', accent: '#94a3b8', bg: ['#1c1f26', '#07080b'], covers: ['#e5e7eb', '#64748b', '#334155', '#94a3b8'] },
   'native-mosaic': { category: 'default', art: 'default', tag: '宿主原生 · 矩阵引擎', accent: '#22d3ee', bg: ['#0e1720', '#05080c'], covers: ['#67e8f9', '#0e7490', '#e2e8f0', '#1e293b'] },
   'native-coverflow': { category: 'default', art: 'default', tag: '宿主原生 · 3D 引擎', accent: '#a78bfa', bg: ['#15112a', '#07060f'], covers: ['#c4b5fd', '#6d28d9', '#f4f4f5', '#1e1b4b'] },
@@ -529,6 +649,78 @@ const SKIN_VISUALS = {
     coverBorder: '1px solid rgba(96,165,250,.48)', coverShadow: '0 26px 60px rgba(0,0,0,.58), 0 0 46px rgba(96,165,250,.18)',
     hudBg: 'rgba(8,14,30,.82)', hudBorder: 'rgba(96,165,250,.45)',
   },
+  'nebula-mosaic': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 198px)', radius: '26px',
+    bg: 'linear-gradient(150deg, #1a0f3d 0%, #120a2c 50%, #05030f 100%)',
+    overlay: 'radial-gradient(circle at 74% 28%, rgba(139,92,246,.36), transparent 50%), radial-gradient(circle at 20% 74%, rgba(56,189,248,.22), transparent 48%)',
+    decor: 'radial-gradient(circle at 18% 22%, rgba(255,255,255,.32) 0 1.5px, transparent 2px), radial-gradient(circle at 72% 68%, rgba(255,255,255,.26) 0 1.5px, transparent 2px)',
+    decorOpacity: '.85', decorBlend: 'screen', coverBorder: '1px solid rgba(196,181,253,.5)',
+    coverShadow: '0 22px 54px rgba(0,0,0,.55), 0 0 40px rgba(139,92,246,.22)', hudBg: 'rgba(18,10,42,.82)', hudBorder: 'rgba(196,181,253,.48)',
+  },
+  'chrome-deck': {
+    art: 'cover', split: '44% 56%', artSize: 'min(52vh, 206px)', radius: '20px',
+    bg: 'linear-gradient(135deg, #232833 0%, #11141b 52%, #050608 100%)',
+    overlay: 'linear-gradient(120deg, rgba(255,255,255,.14) 0 18%, transparent 34%), radial-gradient(circle at 76% 34%, rgba(56,189,248,.26), transparent 50%)',
+    decor: 'repeating-linear-gradient(115deg, transparent 0 46px, rgba(255,255,255,.09) 46px 48px)',
+    decorOpacity: '.8', decorBlend: 'screen', coverBorder: '1px solid rgba(226,232,240,.55)',
+    coverShadow: '0 24px 58px rgba(0,0,0,.62), 0 0 38px rgba(148,163,184,.22)', hudBg: 'rgba(16,19,26,.82)', hudBorder: 'rgba(226,232,240,.46)',
+  },
+  'sakura-marquee': {
+    art: 'cover', split: '42% 58%', artSize: 'min(52vh, 204px)', radius: '30px',
+    bg: 'linear-gradient(150deg, #3b1524 0%, #220b16 54%, #0c0307 100%)',
+    overlay: 'radial-gradient(circle at 78% 26%, rgba(251,113,133,.34), transparent 52%), radial-gradient(circle at 16% 80%, rgba(254,205,211,.20), transparent 48%)',
+    decor: 'radial-gradient(circle at 88% 70%, rgba(251,113,133,.16) 0 44px, transparent 46px)',
+    decorOpacity: '.8', coverBorder: '1px solid rgba(254,205,211,.5)', font: 'Georgia, "Songti SC", serif',
+    coverShadow: '0 22px 52px rgba(0,0,0,.5), 0 0 38px rgba(251,113,133,.2)', hudBg: 'rgba(42,12,24,.8)', hudBorder: 'rgba(254,205,211,.5)',
+  },
+  'blueprint-3d': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 196px)', radius: '6px',
+    bg: 'linear-gradient(145deg, #0a2442 0%, #071b33 52%, #020812 100%)',
+    overlay: 'radial-gradient(circle at 72% 32%, rgba(56,189,248,.24), transparent 54%)',
+    decor: 'linear-gradient(rgba(125,211,252,.13) 1px, transparent 1px), linear-gradient(90deg, rgba(125,211,252,.13) 1px, transparent 1px)',
+    decorOpacity: '.75', decorBlend: 'screen', canvas: 'saturate(1.15) contrast(1.08)', coverBorder: '1px solid rgba(125,211,252,.5)',
+    coverShadow: '0 18px 44px rgba(0,0,0,.55)', hudBg: 'rgba(6,24,44,.84)', hudBorder: 'rgba(125,211,252,.48)',
+  },
+  'sunset-drive': {
+    art: 'cover', split: '46% 54%', artSize: 'min(54vh, 212px)', radius: '18px',
+    bg: 'linear-gradient(180deg, #1a0b38 0%, #3a1045 48%, #0b0414 100%)',
+    overlay: 'radial-gradient(ellipse 70% 46% at 68% 52%, rgba(244,114,182,.35), transparent 64%), radial-gradient(ellipse 60% 40% at 30% 70%, rgba(249,115,22,.20), transparent 62%)',
+    decor: 'repeating-linear-gradient(180deg, transparent 0 34px, rgba(244,114,182,.12) 34px 35px)',
+    decorOpacity: '.8', decorBlend: 'screen', coverBorder: '1px solid rgba(249,168,212,.5)',
+    coverShadow: '0 22px 54px rgba(0,0,0,.58), 0 0 40px rgba(244,114,182,.2)', hudBg: 'rgba(24,8,40,.82)', hudBorder: 'rgba(249,168,212,.48)',
+  },
+  'lunar-dial': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 198px)', radius: '50%',
+    bg: 'linear-gradient(150deg, #132042 0%, #0c1730 52%, #04060d 100%)',
+    overlay: 'radial-gradient(circle at 76% 26%, rgba(253,230,138,.30), transparent 48%)',
+    decor: 'repeating-radial-gradient(circle at 78% 42%, transparent 0 46px, rgba(253,230,138,.11) 46px 48px)',
+    decorOpacity: '.85', decorBlend: 'screen', font: 'Georgia, serif', coverBorder: '1px solid rgba(253,230,138,.48)',
+    coverShadow: '0 22px 54px rgba(0,0,0,.55), 0 0 42px rgba(253,230,138,.16)', hudBg: 'rgba(10,18,40,.82)', hudBorder: 'rgba(253,230,138,.46)',
+  },
+  'tide-clock': {
+    art: 'cover', split: '42% 58%', artSize: 'min(52vh, 204px)', radius: '28px',
+    bg: 'linear-gradient(160deg, #083640 0%, #062a33 46%, #020a0e 100%)',
+    overlay: 'radial-gradient(ellipse 72% 46% at 70% 24%, rgba(45,212,191,.28), transparent 62%), radial-gradient(ellipse 80% 38% at 40% 100%, rgba(14,116,144,.36), transparent 68%)',
+    decor: 'repeating-radial-gradient(ellipse 80% 40% at 50% 100%, transparent 0 42px, rgba(153,246,228,.12) 42px 44px)',
+    decorOpacity: '.8', decorBlend: 'screen', coverBorder: '1px solid rgba(153,246,228,.45)',
+    coverShadow: '0 22px 52px rgba(0,0,0,.5), 0 0 40px rgba(45,212,191,.18)', hudBg: 'rgba(4,28,36,.82)', hudBorder: 'rgba(153,246,228,.46)',
+  },
+  'ember-hourglass': {
+    art: 'cover', split: '42% 58%', artSize: 'min(50vh, 198px)', radius: '14px',
+    bg: 'linear-gradient(150deg, #341808 0%, #1e0d05 54%, #080301 100%)',
+    overlay: 'radial-gradient(circle at 70% 54%, rgba(245,158,11,.32), transparent 50%)',
+    decor: 'repeating-linear-gradient(135deg, transparent 0 40px, rgba(251,191,36,.08) 40px 41px)',
+    decorOpacity: '.75', coverBorder: '1px solid rgba(251,191,36,.48)', font: 'Georgia, serif',
+    coverShadow: '0 22px 52px rgba(0,0,0,.6), 0 0 40px rgba(245,158,11,.2)', hudBg: 'rgba(32,14,5,.82)', hudBorder: 'rgba(253,230,138,.46)',
+  },
+  'starlight-orbit': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 198px)', radius: '50%',
+    bg: 'linear-gradient(150deg, #1b1545 0%, #110c2e 52%, #04030c 100%)',
+    overlay: 'radial-gradient(circle at 74% 32%, rgba(251,191,36,.28), transparent 50%), radial-gradient(circle at 22% 74%, rgba(129,140,248,.22), transparent 48%)',
+    decor: 'repeating-conic-gradient(from 0deg, rgba(251,191,36,.08) 0 2deg, transparent 2deg 15deg)',
+    decorOpacity: '.8', decorBlend: 'screen', font: 'Georgia, serif', coverBorder: '1px solid rgba(253,230,138,.48)',
+    coverShadow: '0 22px 54px rgba(0,0,0,.58), 0 0 42px rgba(251,191,36,.18)', hudBg: 'rgba(14,10,36,.82)', hudBorder: 'rgba(253,230,138,.46)',
+  },
 };
 
 function skinHostThemeCss() {
@@ -586,175 +778,17 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.6.9：真实音频逐帧驱动（位移 / 旋转 / 缩放 / 透明度），取消与音乐无关的慢速 CSS 动画 ===== */
-/* 打开皮肤画廊时隐藏并冻结底层舞台 */
+/* ===== 舞台动效系统 v3.7.0：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
 html[data-folia-skin] .ls-root > .fs-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: layout paint style; }
 html[data-folia-skin] .ls-root > .fs-back { z-index: 1; }
 html[data-folia-skin] .ls-root > .fs-front { z-index: 40; }
-/* 通用极光底噪 */
-.fs-back .fx-aurora { position: absolute; inset: -8%; }
-.fx-aurora b { position: absolute; display: block; border-radius: 50%; background: radial-gradient(circle, rgba(var(--fs-glow-rgb), .58) 0%, rgba(var(--fs-glow-rgb), .18) 38%, transparent 68%); mix-blend-mode: screen; will-change: transform, opacity; }
-.fx-aurora .a1 { width: 74vmax; height: 74vmax; left: -16%; top: -30%;  }
-.fx-aurora .a2 { width: 56vmax; height: 56vmax; right: -16%; bottom: -28%; background: radial-gradient(circle, rgba(255,255,255,.20), rgba(var(--fs-glow-rgb),.26) 40%, transparent 68%);  }
-.fx-aurora .a3 { width: 40vmax; height: 40vmax; left: 36%; top: 12%; opacity: .5;   }
-/* 环形频谱刻度 */
-.fx-rings { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); margin: calc(var(--fx-size, 76vmin) * -.5) 0 0 calc(var(--fx-size, 76vmin) * -.5); border-radius: 50%; scale: calc(.90 + var(--fs-bass, 0) * .16 + var(--fs-pulse, 0) * .10); transition: scale .07s linear; will-change: scale; }
-.fx-rings i { position: absolute; display: block; border-radius: 50%; }
-.fx-rings .r3 { inset: 17%; border: 1px solid rgba(var(--fs-glow-rgb), .36); box-shadow: 0 0 18px rgba(var(--fs-glow-rgb), .18); opacity: calc(.32 + var(--fs-energy, 0) * .42 + var(--fs-pulse, 0) * .16); }
-/* 径向频谱画布 */
-.fx-canvas { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); transform: translate(-50%, -50%); opacity: calc(.28 + var(--fs-energy, 0) * .72); transition: opacity .1s linear; }
-html[data-folia-skin] .ls-root:not([data-folia-playing="1"]) .fx-canvas { opacity: .16; }
-.fs-front .fx-sparks { position: absolute; inset: 0; }
-.fx-shapes { position: absolute; inset: 0; opacity: calc(.86 + var(--fs-beat, 0) * .14); }
-.fx-shapes > i, .fx-shapes > b { position: absolute; display: block; }
-.fx-eq { position: absolute; }
-.fx-eq i { position: absolute; display: block; }
-/* 1) 棱镜舞台：漂浮棱镜碎片 + 旋转折光 */
-html[data-folia-skin="prism-stage"] .ls-root { --fx-x: 22%; --fx-y: 50%; --fx-size: min(78vh, 60vw); }
-html[data-folia-skin="prism-stage"] .fx-shapes .shard { width: 18vmin; height: 24vmin; background: linear-gradient(145deg, rgba(52,211,153,.58), rgba(125,211,252,.16)); clip-path: polygon(50% 0, 100% 100%, 12% 78%);  will-change: transform, opacity; }
-html[data-folia-skin="prism-stage"] .fx-shapes .s1 { left: 3%; top: 8%; }
-html[data-folia-skin="prism-stage"] .fx-shapes .s2 { left: 35%; top: 2%; width: 12vmin; height: 16vmin;  }
-html[data-folia-skin="prism-stage"] .fx-shapes .s3 { right: 8%; top: 14%; width: 15vmin; height: 20vmin;  background: linear-gradient(145deg, rgba(125,211,252,.48), rgba(52,211,153,.12)); }
-html[data-folia-skin="prism-stage"] .fx-shapes .s4 { right: 24%; bottom: 8%; width: 11vmin; height: 14vmin;  }
-html[data-folia-skin="prism-stage"] .fx-shapes .s5 { left: 10%; bottom: 6%; width: 14vmin; height: 18vmin;  background: linear-gradient(145deg, rgba(251,191,36,.40), rgba(52,211,153,.12)); }
-html[data-folia-skin="prism-stage"] .fx-shapes .s6 { left: 46%; bottom: 4%; width: 8vmin; height: 11vmin;  }
-html[data-folia-skin="prism-stage"] .fx-rays { opacity: calc(.16 + var(--fs-mid, 0) * .38 + var(--fs-pulse, 0) * .26); }
-/* 2) 绒光晨曦：暖阳呼吸 + 起伏晨丘 */
-html[data-folia-skin="velvet-dawn"] .ls-root { --fx-x: 20%; --fx-y: 50%; --fx-size: min(76vh, 58vw); }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .sun { right: 4%; top: 2%; width: 34vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(circle, #fff7ed 0 22%, #fdba74 38%, rgba(251,146,60,.55) 56%, transparent 72%); opacity: calc(.58 + var(--fs-energy, 0) * .34);  will-change: transform, opacity; }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .hill { left: -12%; bottom: -34%; width: 80vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 30%, rgba(124,45,18,.75), rgba(28,12,6,.9) 62%, transparent 74%);  }
-html[data-folia-skin="velvet-dawn"] .fx-shapes .h2 { left: 36%; bottom: -42%; width: 66vmin; background: radial-gradient(ellipse at 50% 30%, rgba(251,146,60,.24), rgba(28,12,6,.75) 60%, transparent 74%);  }
-/* 3) 暗房胶片：滚动齿孔胶片 + 放映机闪烁 */
-html[data-folia-skin="noir-frame"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="noir-frame"] .fx-aurora b { background: radial-gradient(circle, rgba(255,255,255,.16), transparent 64%); }
-html[data-folia-skin="noir-frame"] .fx-rays { background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.24) 0 4deg, transparent 4deg 28deg); opacity: calc(.05 + var(--fs-mid, 0) * .16 + var(--fs-pulse, 0) * .14); }
-html[data-folia-skin="noir-frame"] .fx-shapes .film { left: -10%; width: 120%; height: 4.4vmin; background: repeating-linear-gradient(90deg, rgba(255,255,255,.62) 0 2.2%, transparent 2.2% 5.4%), #050505; opacity: .82;  }
-html[data-folia-skin="noir-frame"] .fx-shapes .film.top { top: 0; }
-html[data-folia-skin="noir-frame"] .fx-shapes .film.bot { bottom: 0;  }
-html[data-folia-skin="noir-frame"] .fx-shapes .gate { left: 0; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.32);  }
-html[data-folia-skin="noir-frame"] .fx-sparks i { background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.5); }
-/* 4) 玻璃轨道：双轨道卫星 + 悬浮玻璃片 */
-html[data-folia-skin="glass-orbit"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 70vw); }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-color: rgba(129,140,248,.38);  }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit b { left: 50%; top: -1.1vmin; width: 2.2vmin; height: 2.2vmin; margin-left: -1.1vmin; border-radius: 50%; background: #7dd3fc; box-shadow: 0 0 16px #38bdf8; scale: calc(.8 + var(--fs-pulse, 0) * 1.2); transition: scale .06s linear; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 b { background: #a5b4fc; box-shadow: 0 0 16px #818cf8; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .gcard { width: 16vmin; height: 22vmin; border-radius: 2.2vmin; border: 1px solid rgba(255,255,255,.28); background: linear-gradient(140deg, rgba(255,255,255,.20), rgba(125,211,252,.06) 46%, rgba(255,255,255,.12)); opacity: calc(.26 + var(--fs-mid, 0) * .34);  }
-html[data-folia-skin="glass-orbit"] .fx-shapes .g1 { left: 6%; top: 14%; rotate: -12deg; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .g2 { right: 6%; bottom: 12%; rotate: 10deg;  }
-/* 5) 黑白社论：杂志大字 + 版面线移动 */
-html[data-folia-skin="mono-editorial"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 76vw); }
-html[data-folia-skin="mono-editorial"] .fx-aurora b { background: radial-gradient(circle, rgba(24,24,27,.16), transparent 68%); }
-html[data-folia-skin="mono-editorial"] .fx-rays { background: repeating-conic-gradient(from 0deg, rgba(24,24,27,.22) 0 4deg, transparent 4deg 28deg); opacity: calc(.05 + var(--fs-mid, 0) * .14 + var(--fs-pulse, 0) * .10); }
-html[data-folia-skin="mono-editorial"] .fx-shapes .bigtype { left: 1%; top: -18%; font: 700 54vmin/1 Georgia, serif; letter-spacing: -.06em; color: rgba(24,24,27,.06); -webkit-text-stroke: 1px rgba(24,24,27,.16);  }
-html[data-folia-skin="mono-editorial"] .fx-shapes .rule { height: 1px; background: rgba(24,24,27,.30);  }
-html[data-folia-skin="mono-editorial"] .fx-shapes .r1 { left: 8%; top: 22%; width: 60vw; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .r2 { left: 28%; top: 76%; width: 64vw;  }
-html[data-folia-skin="mono-editorial"] .fx-shapes .r3 { left: 2%; top: 90%; width: 36vw;  }
-html[data-folia-skin="mono-editorial"] .fx-shapes .col { width: 10vmin; height: 32vmin; border: 1px solid rgba(24,24,27,.16); background: rgba(24,24,27,.04);  }
-html[data-folia-skin="mono-editorial"] .fx-shapes .c1 { right: 6%; top: 12%; }
-html[data-folia-skin="mono-editorial"] .fx-shapes .c2 { right: 18%; top: 38%; height: 22vmin;  }
-html[data-folia-skin="mono-editorial"] .fx-sparks i { background: rgba(24,24,27,.75); box-shadow: none; }
-/* 6) 流光 K 歌：双色聚光灯 + 歌词光条 + 16 段均衡器 */
-html[data-folia-skin="karaoke-bloom"] .ls-root { --fx-x: 21%; --fx-y: 50%; --fx-size: min(80vh, 62vw); }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot.s2 { left: auto; right: -4%; background: conic-gradient(from 172deg at 50% 0, transparent 0 16%, rgba(125,211,252,.30) 22%, transparent 30% 100%);   }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .lyric { height: 4.2vmin; border-radius: 99px; background: linear-gradient(90deg, rgba(251,113,133,.9), rgba(255,255,255,.85)); opacity: calc(.30 + var(--fs-energy, 0) * .35 + var(--fs-pulse, 0) * .14);  }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .l1 { right: 4%; top: 28%; width: 26vmin; }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .l2 { right: 8%; top: 38%; width: 18vmin;  }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .l3 { right: 6%; top: 48%; width: 12vmin; height: 2.6vmin;  }
-html[data-folia-skin="karaoke-bloom"] .fx-eq { left: 46%; right: 4%; bottom: 7%; height: 15%; }
-html[data-folia-skin="karaoke-bloom"] .fx-eq .eq { bottom: 0; width: 4%; height: 100%; border-radius: 99px; background: linear-gradient(0deg, rgba(251,113,133,.92), rgba(255,255,255,.82)); transform-origin: bottom; scale: 1 calc(.12 + var(--v, 0) * 1.08); transition: scale .05s linear; left: calc(var(--i) * 6%); opacity: calc(.50 + var(--v, 0) * .50); }
-/* 7) 专注舱：单点聚能呼吸 */
-html[data-folia-skin="focus-pod"] .ls-root { --fx-x: 22%; --fx-y: 50%; --fx-size: min(82vh, 64vw); }
-html[data-folia-skin="focus-pod"] .fx-shapes .focus-core { left: var(--fx-x); top: var(--fx-y); width: 56vmin; height: 56vmin; margin: -28vmin 0 0 -28vmin; border-radius: 50%; background: radial-gradient(circle, rgba(249,115,22,.26) 0 28%, rgba(253,186,116,.12) 46%, transparent 68%);  will-change: transform, opacity; }
-html[data-folia-skin="focus-pod"] .fx-shapes .focus-dot { width: 1.6vmin; height: 1.6vmin; border-radius: 50%; background: #fdba74; box-shadow: 0 0 18px #f97316;  }
-html[data-folia-skin="focus-pod"] .fx-shapes .d1 { left: 9%; top: 22%; }
-html[data-folia-skin="focus-pod"] .fx-shapes .d2 { right: 10%; bottom: 20%;  }
-/* 8) 蓝调午夜：爵士烟雾 + 漂浮音符 + 暖光圆环 */
-html[data-folia-skin="midnight-jazz"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .smoke { width: 60vmax; height: 60vmax; border-radius: 50%; background: radial-gradient(circle, rgba(245,158,11,.34), rgba(59,130,246,.12) 42%, transparent 68%); mix-blend-mode: screen;  will-change: transform, opacity; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .m1 { left: -14%; bottom: -32%; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .m2 { right: -16%; top: -34%; background: radial-gradient(circle, rgba(59,130,246,.30), transparent 64%);  }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .note { font-family: Georgia, serif; font-size: 7vmin; color: rgba(245,158,11,.72); text-shadow: 0 0 18px rgba(245,158,11,.5);  will-change: transform, opacity; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .n1 { left: 8%; top: 20%; }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .n2 { right: 8%; top: 16%; font-size: 9vmin;  }
-html[data-folia-skin="midnight-jazz"] .fx-shapes .n3 { right: 16%; bottom: 14%; font-size: 6vmin;  }
-/* 9) 像素街机：像素网格 + 扫描线 + 像素均衡器天空线 */
-html[data-folia-skin="pixel-arcade"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="pixel-arcade"] .fx-shapes .pixel-grid { inset: -10%; background-image: linear-gradient(rgba(192,132,252,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.10) 1px, transparent 1px); background-size: 6vmin 6vmin; opacity: calc(.24 + var(--fs-energy, 0) * .20);  }
-html[data-folia-skin="pixel-arcade"] .fx-shapes .scan { left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #22d3ee, #c084fc, transparent); opacity: calc(.18 + var(--fs-high, 0) * .50 + var(--fs-pulse, 0) * .20);  }
-html[data-folia-skin="pixel-arcade"] .fx-eq { left: 16%; right: 16%; bottom: 8%; height: 15%; }
-html[data-folia-skin="pixel-arcade"] .fx-eq .px { bottom: 0; width: 4.4%; height: 100%; border-radius: 0; background: linear-gradient(0deg, #22d3ee, #c084fc); transform-origin: bottom; scale: 1 calc(.10 + var(--v, 0) * 1.12); transition: scale .05s steps(4); left: calc(var(--i) * 6.1%); opacity: calc(.55 + var(--v, 0) * .45); }
-/* 10) 纸感花园：纸感暖阳 + 摇曳叶片 */
-html[data-folia-skin="paper-bloom"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="paper-bloom"] .fx-shapes .sunpaper { right: 6%; top: 0; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.55), rgba(187,247,208,.22) 46%, transparent 68%);  }
-html[data-folia-skin="paper-bloom"] .fx-shapes .petal { width: 10vmin; height: 16vmin; border-radius: 0 72% 0 72%; background: linear-gradient(135deg, rgba(16,185,129,.38), rgba(187,247,208,.72)); opacity: calc(.34 + var(--fs-energy, 0) * .26);  will-change: transform, opacity; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p1 { left: 4%; top: 8%; }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p2 { right: 8%; top: 12%; width: 8vmin; height: 13vmin;  }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p3 { left: 12%; bottom: 6%; width: 12vmin; height: 18vmin;  }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p4 { right: 12%; bottom: 4%;  }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p5 { left: 40%; top: 2%; width: 7vmin; height: 11vmin;  }
-html[data-folia-skin="paper-bloom"] .fx-shapes .p6 { right: 34%; bottom: 8%; width: 9vmin; height: 14vmin;  }
-html[data-folia-skin="paper-bloom"] .fx-sparks i { background: rgba(6,95,70,.65); box-shadow: 0 0 6px rgba(16,185,129,.5); }
-/* 11) 全息电台：雷达扫描 + 透视网格 + 全息均衡器 */
-html[data-folia-skin="hologram-radio"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(88vh, 74vw); }
-html[data-folia-skin="hologram-radio"] .fx-shapes .holo-grid { left: -20%; right: -20%; bottom: -10%; height: 46%; background: repeating-linear-gradient(180deg, rgba(103,232,249,.22) 0 1px, transparent 1px 5vmin), repeating-linear-gradient(90deg, rgba(103,232,249,.18) 0 1px, transparent 1px 6vmin); transform: perspective(42vmin) rotateX(62deg); transform-origin: 50% 100%; opacity: calc(.20 + var(--fs-energy, 0) * .24);  }
-html[data-folia-skin="hologram-radio"] .fx-shapes .holo-scan { left: 0; right: 0; height: 1.5px; background: linear-gradient(90deg, transparent, #67e8f9, transparent); opacity: calc(.20 + var(--fs-high, 0) * .45);  }
-html[data-folia-skin="hologram-radio"] .fx-eq { left: 18%; right: 18%; bottom: 9%; height: 13%; }
-html[data-folia-skin="hologram-radio"] .fx-eq .holo { bottom: 0; width: 4.2%; height: 100%; background: linear-gradient(0deg, rgba(34,211,238,.9), rgba(255,255,255,.85)); border-radius: 2px; transform-origin: bottom; scale: 1 calc(.10 + var(--v, 0) * 1.05); transition: scale .05s linear; left: calc(var(--i) * 6.1%); opacity: calc(.45 + var(--v, 0) * .50); }
-/* 12) 琥珀 Hi-Fi：电子管暖光 + 双 VU 表随低频/中频摆动 */
-html[data-folia-skin="amber-hifi"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="amber-hifi"] .fx-shapes .filament { left: 10%; top: 12%; width: 42vmin; height: 42vmin; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.52), rgba(217,119,6,.24) 40%, transparent 68%);  will-change: transform, opacity; }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu { width: 22vmin; height: 12vmin; border-radius: 10px 10px 4px 4px; border: 1px solid rgba(251,191,36,.38); background: linear-gradient(180deg, rgba(253,230,138,.10), rgba(20,12,4,.55)); overflow: hidden; box-shadow: inset 0 0 18px rgba(251,191,36,.12); opacity: calc(.50 + var(--fs-energy, 0) * .40); }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v1 { left: 6%; bottom: 10%; }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 { right: 6%; bottom: 10%; }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu b { left: 50%; bottom: -6%; width: 2px; height: 82%; margin-left: -1px; background: linear-gradient(0deg, #fbbf24, #fff); transform-origin: 50% 100%; rotate: calc(-48deg + var(--fs-bass, 0) * 96deg + var(--fs-pulse, 0) * 22deg); transition: rotate .06s linear; }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 b { rotate: calc(-48deg + var(--fs-mid, 0) * 96deg + var(--fs-pulse, 0) * 18deg); background: linear-gradient(0deg, #f59e0b, #fde68a); }
-html[data-folia-skin="amber-hifi"] .fx-shapes .amber-line { left: 15%; right: 15%; bottom: 24%; height: 1px; background: linear-gradient(90deg, transparent, rgba(251,191,36,.5), transparent); }
-/* 13) 磁带倒带：双卷盘旋转 + 磁带电平条 */
-html[data-folia-skin="cassette-rewind"] .ls-root { --fx-x: 50%; --fx-y: 50%; --fx-size: min(86vh, 72vw); }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .rl { left: 18%; margin-left: -11vmin; }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .rr { right: 18%;  }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .reel b { left: 50%; top: 50%; width: 5vmin; height: 5vmin; margin: -2.5vmin; border-radius: 50%; background: #111; box-shadow: 0 0 0 0.5vmin rgba(255,255,255,.28); }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .tape-line { left: 22%; right: 22%; top: 50%; height: 0.4vmin; background: rgba(255,255,255,.22); transform: translateY(11vmin); opacity: calc(.40 + var(--fs-energy, 0) * .30); }
-html[data-folia-skin="cassette-rewind"] .fx-eq { left: 32%; right: 32%; bottom: 6%; height: 6%; }
-html[data-folia-skin="cassette-rewind"] .fx-eq .tape { bottom: 0; width: 5.2%; height: 100%; background: linear-gradient(0deg, rgba(255,255,255,.35), rgba(255,255,255,.85)); border-radius: 2px; transform-origin: bottom; scale: 1 calc(.15 + var(--v, 0) * 1.0); transition: scale .05s linear; left: calc(var(--i) * 7.6%); opacity: calc(.40 + var(--v, 0) * .50); }
-/* 14) 极光放映厅：极光绸带 + 宽银幕遮幅 */
-html[data-folia-skin="aurora-screening"] .ls-root { --fx-x: 24%; --fx-y: 50%; --fx-size: min(82vh, 64vw); }
-html[data-folia-skin="aurora-screening"] .fx-shapes .ribbon { width: 86vmin; height: 34vmin; border-radius: 50%; background: radial-gradient(ellipse at 50% 50%, rgba(96,165,250,.34), rgba(167,139,250,.18) 44%, transparent 70%); mix-blend-mode: screen;  will-change: transform, opacity; }
-html[data-folia-skin="aurora-screening"] .fx-shapes .r1 { left: -18%; top: -6%; }
-html[data-folia-skin="aurora-screening"] .fx-shapes .r2 { right: -26%; top: 30%; background: radial-gradient(ellipse, rgba(244,114,182,.28), rgba(167,139,250,.14) 46%, transparent 70%);  }
-html[data-folia-skin="aurora-screening"] .fx-shapes .r3 { left: 8%; bottom: -22%; background: radial-gradient(ellipse, rgba(96,165,250,.24), rgba(52,211,153,.10) 48%, transparent 70%);  }
-html[data-folia-skin="aurora-screening"] .fx-shapes .letter { left: 0; right: 0; height: 5.2vmin; }
-html[data-folia-skin="aurora-screening"] .fx-shapes .letter.top { top: 0; background: linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35)); }
-html[data-folia-skin="aurora-screening"] .fx-shapes .letter.bot { bottom: 0; background: linear-gradient(0deg, rgba(0,0,0,.78), rgba(0,0,0,.35)); }
-
-/* v3.6.9：恢复被清理动画属性时移除的基础几何造型（射线 / 频谱环 / 轨道 / 聚光 / 雷达 / 卷盘） */
-.fx-rays { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: var(--fx-size, 76vmin); height: var(--fx-size, 76vmin); margin: calc(var(--fx-size, 76vmin) * -.5) 0 0 calc(var(--fx-size, 76vmin) * -.5); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .32) 0 5deg, transparent 5deg 22deg); -webkit-mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); mask: radial-gradient(circle, transparent 0 40%, #000 52%, transparent 82%); opacity: .16; scale: calc(.88 + var(--fs-bass, 0) * .22 + var(--fs-pulse, 0) * .10); transition: scale .08s linear; will-change: transform, scale, opacity; }
-.fx-rings .r1 { position: absolute; display: block; inset: 0; border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(var(--fs-glow-rgb), .92) 0 3deg, transparent 3deg 11deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); opacity: .24; will-change: transform, opacity; }
-.fx-rings .r2 { position: absolute; display: block; inset: 9%; border-radius: 50%; background: conic-gradient(from 90deg, transparent 0 38%, rgba(var(--fs-glow-rgb), .86) 50%, transparent 62% 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); opacity: .24; will-change: transform, opacity; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit { left: 50%; top: 50%; width: 66vmin; height: 66vmin; margin: -33vmin 0 0 -33vmin; border-radius: 50%; border: 1px solid rgba(125,211,252,.32); opacity: .5; will-change: transform, opacity; }
-html[data-folia-skin="glass-orbit"] .fx-shapes .orbit.o2 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-color: rgba(129,140,248,.38); }
-html[data-folia-skin="karaoke-bloom"] .fx-shapes .spot { width: 44vmin; height: 96vmin; top: -36%; left: 2%; transform-origin: 50% 0; background: conic-gradient(from 168deg at 50% 0, transparent 0 16%, rgba(251,113,133,.38) 22%, rgba(255,255,255,.18) 25%, transparent 30% 100%); opacity: .3; will-change: transform, opacity; }
-html[data-folia-skin="hologram-radio"] .fx-shapes .radar { left: 50%; top: 50%; width: 84vmin; height: 84vmin; margin: -42vmin 0 0 -42vmin; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 72%, rgba(34,211,238,.34) 86%, rgba(103,232,249,.62) 96%, transparent 100%); -webkit-mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); mask: radial-gradient(circle, transparent 0 38%, #000 40% 98%, transparent 100%); opacity: .32; will-change: transform, opacity; }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .reel { top: 50%; width: 22vmin; height: 22vmin; margin-top: -11vmin; border-radius: 50%; border: 0.5vmin solid rgba(255,255,255,.28); background: repeating-conic-gradient(rgba(255,255,255,.40) 0 8deg, transparent 8deg 60deg); box-shadow: 0 0 0 1.6vmin rgba(255,255,255,.06); opacity: .46; will-change: transform, opacity; }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .rl { left: 18%; margin-left: -11vmin; }
-html[data-folia-skin="cassette-rewind"] .fx-shapes .rr { right: 18%; }
-/* v3.6.9：所有动态图形由 updateFoliaMotion() 按真实频谱 + 鼓点逐帧驱动，CSS 只负责几何造型 */
-.fx-floor-eq { position: absolute; left: 1.6vmin; right: 1.6vmin; bottom: 0.6vmin; height: 9vmin; display: flex; align-items: flex-end; gap: 0.5vmin; opacity: .62; mix-blend-mode: screen; pointer-events: none; z-index: 2; }
-.fx-floor-eq i { flex: 1 1 0; height: 100%; display: block; border-radius: 2px 2px 0 0; transform-origin: 50% 100%; transform: scaleY(calc(.06 + var(--v, 0) * 1.02)); background: linear-gradient(to top, rgba(var(--fs-glow-rgb), .85), rgba(255,255,255,.72)); box-shadow: 0 0 10px rgba(var(--fs-glow-rgb), .35); }
-html[data-folia-skin="noir-frame"] .fx-floor-eq i, html[data-folia-skin="mono-editorial"] .fx-floor-eq i { background: linear-gradient(to top, rgba(255,255,255,.72), rgba(255,255,255,.25)); }
-html[data-folia-skin="paper-bloom"] .fx-floor-eq i { background: linear-gradient(to top, rgba(16,185,129,.75), rgba(6,95,70,.42)); }
-.fx-burst { position: absolute; left: var(--fx-x, 22%); top: var(--fx-y, 50%); width: calc(var(--fx-size, 76vmin) * .74); height: calc(var(--fx-size, 76vmin) * .74); margin: calc(var(--fx-size, 76vmin) * -.37) 0 0 calc(var(--fx-size, 76vmin) * -.37); border-radius: 50%; border: 2px solid rgba(var(--fs-glow-rgb), .85); box-shadow: 0 0 28px rgba(var(--fs-glow-rgb), .45), inset 0 0 24px rgba(var(--fs-glow-rgb), .28); opacity: 0; will-change: transform, opacity; }
-.fx-beatflash { position: absolute; inset: 0; background: radial-gradient(circle at var(--fx-x, 22%) var(--fx-y, 50%), rgba(var(--fs-glow-rgb), .32), transparent 52%); opacity: calc(var(--fs-pulse, 0) * .75); pointer-events: none; }
-.fx-aurora b, .fx-rays, .fx-rings .r1, .fx-rings .r2, .fx-shapes > i, .fx-shapes .petal, .fx-shapes .note, .fx-sparks i, .fx-beam, .fx-burst { will-change: transform, opacity; }
-/* 图形在无 JS 首帧时也保持合理的静态形态 */
-html[data-folia-skin] .fx-shapes .shard { opacity: .42; }
-html[data-folia-skin] .fx-shapes .vu b { rotate: calc(-48deg + var(--fs-bass, 0) * 96deg + var(--fs-pulse, 0) * 20deg); transition: rotate .05s linear; }
-html[data-folia-skin="amber-hifi"] .fx-shapes .vu.v2 b { rotate: calc(-48deg + var(--fs-mid, 0) * 96deg + var(--fs-pulse, 0) * 16deg); }
-
+.fs-back .fx-atmo { position: absolute; inset: 0; background: radial-gradient(ellipse 72% 60% at 26% 50%, rgba(var(--fs-glow-rgb), .22), transparent 66%), radial-gradient(ellipse 60% 50% at 82% 22%, rgba(255,255,255,.06), transparent 62%); opacity: .85; }
+.fs-front .fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: .9; mix-blend-mode: screen; }
+html[data-folia-skin="mono-editorial"] .fx-canvas { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .fs-front .fx-canvas { opacity: .45; } }
 `;
 }
 
@@ -861,6 +895,33 @@ function skinArtSvg(skin) {
     case 'cinema':
       motif = `<polygon points="0,0 96,0 72,360 0,360" fill="#000" opacity=".55"/><polygon points="640,0 544,0 568,360 640,360" fill="#000" opacity=".55"/><polygon points="320,26 112,336 528,336" fill="${a}" opacity=".14"/>`;
       break;
+    case 'nebula':
+      motif = `<circle cx="520" cy="88" r="150" fill="${a}" opacity=".14"/><circle cx="120" cy="280" r="120" fill="${c[2]}" opacity=".10"/>${Array.from({ length: 28 }, (_, i) => `<circle cx="${(i * 97) % 640}" cy="${(i * 53) % 360}" r="${1 + (i % 3) * 0.8}" fill="#fff" opacity="${0.25 + (i % 4) * 0.12}"/>`).join('')}`;
+      break;
+    case 'chrome':
+      motif = `<circle cx="520" cy="80" r="140" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="18"/><circle cx="520" cy="80" r="100" fill="none" stroke="${a}" stroke-opacity=".35" stroke-width="6"/><polygon points="0,0 160,0 0,340" fill="#fff" opacity=".07"/>`;
+      break;
+    case 'sakura':
+      motif = `<circle cx="560" cy="80" r="120" fill="${a}" opacity=".16"/>${Array.from({ length: 12 }, (_, i) => `<ellipse cx="${(i * 83 + 40) % 620}" cy="${(i * 61 + 30) % 340}" rx="12" ry="6" fill="${i % 2 ? a : c[0]}" opacity=".36" transform="rotate(${(i * 47) % 180} ${(i * 83 + 40) % 620} ${(i * 61 + 30) % 340})"/>`).join('')}`;
+      break;
+    case 'blueprint':
+      motif = `<g fill="none" stroke="${a}" stroke-opacity=".36" stroke-width="2"><polygon points="520,30 590,66 590,142 520,178 450,142 450,66"/><path d="M450 66l70 36 70-36M520 102v76"/><polygon points="120,190 164,214 164,266 120,290 76,266 76,214"/><path d="M76 214l44 24 44-24M120 238v52"/></g>`;
+      break;
+    case 'sunset':
+      motif = `<circle cx="520" cy="94" r="92" fill="${a}" opacity=".28"/>${[0, 1, 2, 3, 4].map((i) => `<rect x="410" y="${114 + i * 18}" width="220" height="${5 + i * 2}" fill="${meta.bg[1]}" opacity=".8"/>`).join('')}<path d="M320 330 L520 210 L640 330 Z" fill="none" stroke="${a}" stroke-opacity=".22" stroke-width="2"/>`;
+      break;
+    case 'lunar':
+      motif = `<circle cx="530" cy="80" r="76" fill="#fef3c7" opacity=".28"/><circle cx="556" cy="66" r="62" fill="${meta.bg[0]}" opacity=".82"/>${Array.from({ length: 5 }, (_, i) => `<circle cx="${110 + i * 46}" cy="${280 - (i % 2) * 28}" r="${12 + (i % 3) * 6}" fill="#fef3c7" opacity=".28"/>`).join('')}`;
+      break;
+    case 'tide':
+      motif = `<path d="M0 260 Q160 220 320 260 T640 260 V360 H0Z" fill="${a}" opacity=".16"/><path d="M0 300 Q180 260 360 300 T640 300 V360 H0Z" fill="${c[1]}" opacity=".22"/><circle cx="540" cy="74" r="54" fill="#e0f2fe" opacity=".24"/>`;
+      break;
+    case 'ember':
+      motif = `<polygon points="520,20 610,180 430,180" fill="none" stroke="${a}" stroke-opacity=".4" stroke-width="2"/><polygon points="520,340 610,180 430,180" fill="none" stroke="${a}" stroke-opacity=".4" stroke-width="2"/><circle cx="520" cy="180" r="90" fill="${a}" opacity=".10"/>${Array.from({ length: 14 }, (_, i) => `<circle cx="${460 + (i * 37) % 120}" cy="${110 + (i * 53) % 150}" r="${1.5 + (i % 3)}" fill="${a}" opacity=".55"/>`).join('')}`;
+      break;
+    case 'starlight':
+      motif = `<g fill="none" stroke="${a}" stroke-opacity=".30"><circle cx="520" cy="90" r="120" stroke-width="2"/><circle cx="520" cy="90" r="84" stroke-width="1"/><circle cx="520" cy="90" r="48" stroke-width="1"/></g>${Array.from({ length: 8 }, (_, i) => `<circle cx="${154 + Math.cos(i * Math.PI / 4) * 76}" cy="${260 + Math.sin(i * Math.PI / 4) * 54}" r="2.4" fill="#fde68a" opacity=".6"/>`).join('')}`;
+      break;
     default:
       motif = `<circle cx="560" cy="64" r="120" fill="#fff" opacity=".035"/><rect x="0" y="0" width="640" height="6" fill="#fff" opacity=".08"/>`;
   }
@@ -936,68 +997,774 @@ function hexRgbTriplet(hex) {
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 }
 
-// v3.6.8 全新动效层：每套舞台拥有独立的动态图形 + 通用极光/光束/频谱画布 + 逐频段均衡器。
+// v3.7.0：FX 层只保留一块全屏 Canvas，由每套舞台专属场景函数独立绘制（23 套 23 个场景，互不复用）。
 function foliaFxHtml(skin) {
-  const id = skin && skin.id ? skin.id : 'prism-stage';
-  const eqBars = (count, cls) => Array.from({ length: count }, (_, i) =>
-    `<i class="${cls}" style="--i:${i};--v:var(--fs-b${i % 16},0)"></i>`
-  ).join('');
-  const sparks = Array.from({ length: 12 }, (_, i) =>
-    `<i style="left:${(i * 37 + 9) % 94}%;top:${(i * 53 + 7) % 88}%;animation-delay:${-((i % 6) * 1.1)}s"></i>`
-  ).join('');
-  let shapes = '';
-  switch (id) {
-    case 'prism-stage':
-      shapes = Array.from({ length: 6 }, (_, i) => `<i class="shard s${i + 1}"></i>`).join('');
-      break;
-    case 'velvet-dawn':
-      shapes = `<i class="sun"></i><i class="hill h1"></i><i class="hill h2"></i>`;
-      break;
-    case 'noir-frame':
-      shapes = `<i class="film top"></i><i class="film bot"></i><i class="gate"></i>`;
-      break;
-    case 'glass-orbit':
-      shapes = `<i class="orbit o1"><b></b></i><i class="orbit o2"><b></b></i><i class="gcard g1"></i><i class="gcard g2"></i>`;
-      break;
-    case 'mono-editorial':
-      shapes = `<i class="bigtype">Aa</i><i class="rule r1"></i><i class="rule r2"></i><i class="rule r3"></i><i class="col c1"></i><i class="col c2"></i>`;
-      break;
-    case 'karaoke-bloom':
-      shapes = `<i class="spot s1"></i><i class="spot s2"></i><i class="lyric l1"></i><i class="lyric l2"></i><i class="lyric l3"></i><div class="fx-eq">${eqBars(16, 'eq')}</div>`;
-      break;
-    case 'focus-pod':
-      shapes = `<i class="focus-core"></i><i class="focus-dot d1"></i><i class="focus-dot d2"></i>`;
-      break;
-    case 'midnight-jazz':
-      shapes = `<i class="smoke m1"></i><i class="smoke m2"></i><i class="note n1">♪</i><i class="note n2">♫</i><i class="note n3">♪</i>`;
-      break;
-    case 'pixel-arcade':
-      shapes = `<i class="pixel-grid"></i><i class="scan"></i><div class="fx-eq">${eqBars(16, 'px')}</div>`;
-      break;
-    case 'paper-bloom':
-      shapes = `<i class="sunpaper"></i>${Array.from({ length: 6 }, (_, i) => `<i class="petal p${i + 1}"></i>`).join('')}`;
-      break;
-    case 'hologram-radio':
-      shapes = `<i class="radar"></i><i class="holo-grid"></i><i class="holo-scan"></i><div class="fx-eq">${eqBars(16, 'holo')}</div>`;
-      break;
-    case 'amber-hifi':
-      shapes = `<i class="filament"></i><i class="vu v1"><b></b></i><i class="vu v2"><b></b></i><i class="amber-line"></i>`;
-      break;
-    case 'cassette-rewind':
-      shapes = `<i class="reel rl"><b></b></i><i class="reel rr"><b></b></i><i class="tape-line"></i><div class="fx-eq">${eqBars(12, 'tape')}</div>`;
-      break;
-    case 'aurora-screening':
-      shapes = `<i class="ribbon r1"></i><i class="ribbon r2"></i><i class="ribbon r3"></i><i class="letter top"></i><i class="letter bot"></i>`;
-      break;
-    default:
-      shapes = '';
-  }
-  const floorEq = `<div class="fx-floor-eq">${Array.from({ length: 16 }, (_, i) => `<i style="--v:var(--fs-b${i},0)"></i>`).join('')}</div>`;
-  const back = `<div class="fx-aurora"><b class="a1"></b><b class="a2"></b><b class="a3"></b></div><div class="fx-rays"></div><div class="fx-rings"><i class="r1"></i><i class="r2"></i><i class="r3"></i></div><canvas class="fx-canvas" aria-hidden="true"></canvas><div class="fx-beatflash"></div><div class="fx-burst"></div><div class="fx-shapes">${shapes}</div>${floorEq}`;
-  const front = `<div class="fx-beam"></div><div class="fx-sparks">${sparks}</div>`;
-  return { back, front };
+  void skin;
+  return {
+    back: '<div class="fx-atmo"></div>',
+    front: '<canvas class="fx-canvas" aria-hidden="true"></canvas>',
+  };
 }
 
+function foliaRgb(hex) {
+  const h = String(hex || '#22c55e').replace('#', '');
+  const full = h.length === 3 ? h.split('').map((ch) => ch + ch).join('') : h;
+  const n = parseInt(full || '22c55e', 16);
+  if (!Number.isFinite(n)) return [34, 197, 94];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function foliaRgba(hex, a) {
+  const c = foliaRgb(hex);
+  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+}
+function foliaBezierCurve(ctx, w, h, fn) {
+  ctx.beginPath();
+  ctx.moveTo(0, fn(0));
+  for (let x = 12; x <= w; x += 12) ctx.lineTo(x, fn(x));
+}
+function foliaDrawStar(ctx, x, y, r, alpha, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = foliaRgba(color || '#ffffff', alpha);
+  ctx.fill();
+}
+
+// 每套皮肤一个独立场景函数：不同几何、不同运动规律、不同音频频段映射，确保动画互不重复。
+const FOLIA_SCENES = {
+  // 01 棱镜舞台：六片棱镜绕着封面左侧旋转，频谱决定棱镜长度，鼓点触发折光闪爆
+  'prism-stage': (ctx, A) => {
+    const cx = A.w * 0.24, cy = A.h * 0.5, R = Math.min(A.w, A.h) * (0.15 + A.bass * 0.06 + A.pulse * 0.035);
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 3; i += 1) {
+      const ang = -0.55 + i * 0.55 + Math.sin(A.t * 0.5 + i) * 0.08;
+      const g = ctx.createLinearGradient(cx, cy, cx + Math.cos(ang) * A.h * 1.4, cy + Math.sin(ang) * A.h * 1.4);
+      g.addColorStop(0, foliaRgba(A.a, 0.22 + A.mid * 0.25));
+      g.addColorStop(1, foliaRgba(A.a, 0));
+      ctx.strokeStyle = g; ctx.lineWidth = A.h * 0.06;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * A.h * 1.4, cy + Math.sin(ang) * A.h * 1.4); ctx.stroke();
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const band = A.bands[i % 16];
+      const ang = A.t * 0.28 + i * (Math.PI / 3) + A.pulse * 0.4;
+      const rr = R * (0.75 + band * 0.55);
+      const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr;
+      const sz = Math.min(A.w, A.h) * (0.05 + band * 0.05);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang + 0.6);
+      ctx.beginPath(); ctx.moveTo(0, -sz); ctx.lineTo(sz * 0.72, sz * 0.7); ctx.lineTo(-sz * 0.66, sz * 0.58); ctx.closePath();
+      ctx.fillStyle = foliaRgba(i % 2 ? A.c[1] : A.a, 0.14 + band * 0.4);
+      ctx.fill(); ctx.strokeStyle = foliaRgba('#ffffff', 0.22 + band * 0.3); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.restore();
+    }
+    for (let i = 0; i < 18; i += 1) {
+      const ang = A.t * 0.6 + i * 1.7, rad = R * (1.1 + (i % 5) * 0.22) + Math.sin(A.t + i) * 12;
+      foliaDrawStar(ctx, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 1.2 + A.high * 2.2, 0.25 + A.high * 0.55, i % 3 ? '#ffffff' : A.c[0]);
+    }
+  },
+  // 02 绒光晨曦：暖阳随贝斯升起，三层晨丘随中频起伏，云霞随高频流动
+  'velvet-dawn': (ctx, A) => {
+    const horizon = A.h * 0.64;
+    const sunX = A.w * 0.72, sunY = horizon - A.h * (0.08 + A.bass * 0.13);
+    const R = Math.min(A.w, A.h) * (0.16 + A.pulse * 0.025);
+    const sg = ctx.createRadialGradient(sunX, sunY, R * 0.1, sunX, sunY, R * 2.2);
+    sg.addColorStop(0, foliaRgba('#fff7ed', 0.95));
+    sg.addColorStop(0.35, foliaRgba('#fdba74', 0.7));
+    sg.addColorStop(0.7, foliaRgba(A.a, 0.24));
+    sg.addColorStop(1, foliaRgba(A.a, 0));
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, R * 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.translate(sunX, sunY); ctx.rotate(A.t * 0.08);
+    for (let i = 0; i < 12; i += 1) {
+      ctx.rotate(Math.PI / 6);
+      const len = R * (1.5 + A.mid * 0.9 + Math.sin(A.t + i) * 0.12);
+      const rg = ctx.createLinearGradient(R, 0, len, 0);
+      rg.addColorStop(0, foliaRgba('#fde68a', 0.34)); rg.addColorStop(1, foliaRgba('#fde68a', 0));
+      ctx.strokeStyle = rg; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(R * 1.08, 0); ctx.lineTo(len, 0); ctx.stroke();
+    }
+    ctx.restore();
+    for (let layer = 0; layer < 3; layer += 1) {
+      const base = horizon + layer * A.h * 0.075;
+      const amp = A.h * (0.024 + layer * 0.012) * (0.7 + A.mid * 0.7);
+      ctx.beginPath(); ctx.moveTo(0, A.h);
+      for (let x = 0; x <= A.w; x += 14) {
+        const y = base + Math.sin(x / A.w * (5.5 + layer * 1.6) + A.t * (0.6 + layer * 0.22) + layer * 1.8) * amp
+          + Math.sin(x / A.w * 11 - A.t * 0.5) * amp * 0.35;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(A.w, A.h); ctx.closePath();
+      ctx.fillStyle = layer === 0 ? 'rgba(90,32,12,.88)' : layer === 1 ? 'rgba(46,18,8,.9)' : 'rgba(16,7,3,.94)';
+      ctx.fill();
+      ctx.strokeStyle = foliaRgba('#fdba74', 0.14 - layer * 0.03); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    for (let i = 0; i < 22; i += 1) {
+      const x = ((i * 137 + A.t * (18 + i % 4 * 9)) % (A.w + 40)) - 20;
+      const y = A.h * (0.18 + ((i * 53) % 40) / 100) + Math.sin(A.t * 0.6 + i) * 8;
+      foliaDrawStar(ctx, x, y, 1.4 + A.high * 2.4, 0.16 + A.high * 0.45, '#ffe4c4');
+    }
+  },
+  // 03 流光 K 歌：双色聚光扫射 + 逐字歌词光条 + 四层观众荧光棒海
+  'karaoke-bloom': (ctx, A) => {
+    const topY = -A.h * 0.12;
+    for (let i = 0; i < 2; i += 1) {
+      const originX = A.w * (i ? 0.86 : 0.14);
+      const ang = (i ? -1 : 1) * (0.28 + Math.sin(A.t * 0.8 + i * 2.2) * 0.26 + A.pulse * 0.12);
+      ctx.save(); ctx.translate(originX, topY); ctx.rotate((i ? Math.PI : 0) + ang);
+      const g = ctx.createLinearGradient(0, 0, 0, A.h * 1.25);
+      g.addColorStop(0, foliaRgba(i ? '#7dd3fc' : '#fb7185', 0.32 + A.mid * 0.3));
+      g.addColorStop(1, foliaRgba(i ? '#7dd3fc' : '#fb7185', 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-A.w * 0.17, A.h * 1.25); ctx.lineTo(A.w * 0.17, A.h * 1.25); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    for (let i = 0; i < 12; i += 1) {
+      const band = A.bands[i % 16];
+      const x = A.w * (0.08 + ((i * 71) % 84) / 100), y = A.h * (0.12 + ((i * 37) % 62) / 100);
+      const r = 8 + band * 26 + Math.sin(A.t * 1.2 + i) * 4;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2, r), 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba(i % 2 ? '#fda4af' : '#bae6fd', 0.07 + band * 0.18); ctx.fill();
+    }
+    for (let line = 0; line < 5; line += 1) {
+      const band = A.bands[(line * 2 + 3) % 16];
+      const x = A.w * 0.54, y = A.h * (0.22 + line * 0.09);
+      const wLine = A.w * (0.12 + band * 0.26) * (1 + (line === 1 ? A.pulse * 0.1 : 0));
+      const lg = ctx.createLinearGradient(x, 0, x + wLine, 0);
+      lg.addColorStop(0, foliaRgba('#fb7185', 0.85)); lg.addColorStop(1, foliaRgba('#ffffff', 0.65));
+      ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + wLine, y - 4); ctx.lineTo(x + wLine, y + 4); ctx.lineTo(x, y + 10); ctx.closePath(); ctx.fill();
+    }
+    const baseY = A.h * 0.92;
+    for (let i = 0; i < 16; i += 1) {
+      const band = A.bands[i];
+      const x = A.w * (0.08 + i * 0.055), barH = A.h * (0.03 + band * 0.17 + A.pulse * 0.02);
+      ctx.fillStyle = foliaRgba(i % 2 ? '#fb7185' : '#7dd3fc', 0.4 + band * 0.4);
+      ctx.fillRect(x, baseY - barH, Math.max(3, A.w * 0.018), barH);
+    }
+  },
+  // 04 专注舱：单点聚能呼吸环 + 环形节拍脉冲 + 十二颗环绕微粒
+  'focus-pod': (ctx, A) => {
+    const cx = A.w * 0.24, cy = A.h * 0.5;
+    const base = Math.min(A.w, A.h) * 0.075;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, base * (4.2 + A.energy * 1.4));
+    glow.addColorStop(0, foliaRgba('#fdba74', 0.38 + A.energy * 0.25));
+    glow.addColorStop(0.5, foliaRgba(A.a, 0.16)); glow.addColorStop(1, foliaRgba(A.a, 0));
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, base * 5.6, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 5; i += 1) {
+      const r = base * (0.8 + i * 0.6) + A.bass * base * 0.35 + A.pulse * base * (0.25 + i * 0.14);
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, r), 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(i % 2 ? '#fdba74' : A.a, (0.34 - i * 0.045) + A.energy * 0.28 + A.pulse * 0.18);
+      ctx.lineWidth = 1.5 + A.pulse * 2.4; ctx.stroke();
+    }
+    for (let i = 0; i < 12; i += 1) {
+      const ang = A.t * 0.45 + i * (Math.PI / 6);
+      const rad = base * (2.6 + Math.sin(A.t * 0.9 + i) * 0.25 + A.bands[i % 16] * 0.9);
+      const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad;
+      foliaDrawStar(ctx, x, y, 1.6 + A.pulse * 2.4, 0.35 + A.high * 0.45, '#fdba74');
+    }
+  },
+  // 05 极光放映厅：三条极光绸带随高 / 中 / 低频分层飘动 + 胶片遮幅 + 星光
+  'aurora-screening': (ctx, A) => {
+    const layers = [
+      { y: A.h * 0.26, amp: A.h * 0.075, freq: 4.6, speed: 0.42, color: '#60a5fa', band: A.lowBand },
+      { y: A.h * 0.42, amp: A.h * 0.095, freq: 3.5, speed: -0.32, color: '#a78bfa', band: A.midBand },
+      { y: A.h * 0.58, amp: A.h * 0.065, freq: 5.2, speed: 0.55, color: '#f472b6', band: A.highBand },
+    ];
+    for (let li = 0; li < layers.length; li += 1) {
+      const L = layers[li], energy = (L.band || 0) * 0.9 + A.energy * 0.3;
+      const fn = (x) => L.y + Math.sin(x / A.w * L.freq + A.t * L.speed + li * 1.9) * L.amp * (0.6 + energy)
+        + Math.sin(x / A.w * L.freq * 2.3 - A.t * 0.6) * L.amp * 0.3;
+      const grad = ctx.createLinearGradient(0, L.y - L.amp * 2, 0, L.y + L.amp * 2.4);
+      grad.addColorStop(0, foliaRgba(L.color, 0)); grad.addColorStop(0.45, foliaRgba(L.color, 0.16 + energy * 0.24)); grad.addColorStop(1, foliaRgba(L.color, 0));
+      foliaBezierCurve(ctx, A.w, A.h, fn);
+      ctx.lineTo(A.w, fn(A.w) + L.amp * 3.4); ctx.lineTo(0, fn(0) + L.amp * 3.4); ctx.closePath();
+      ctx.fillStyle = grad; ctx.fill();
+      foliaBezierCurve(ctx, A.w, A.h, fn);
+      ctx.strokeStyle = foliaRgba(L.color, 0.22 + energy * 0.25); ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    for (let i = 0; i < 36; i += 1) {
+      const x = (i * 97) % A.w, y = (i * 53) % Math.round(A.h * 0.8);
+      foliaDrawStar(ctx, x, y, 1 + A.high * 1.8, 0.14 + A.high * 0.45, '#dbeafe');
+    }
+    ctx.fillStyle = 'rgba(0,0,0,.62)';
+    ctx.fillRect(0, 0, A.w, A.h * 0.055); ctx.fillRect(0, A.h * 0.945, A.w, A.h * 0.055);
+  },
+  // 06 暗房胶片：齿孔胶片上下反向滚动 + 放映机光束闪烁 + 高感光颗粒
+  'noir-frame': (ctx, A) => {
+    ctx.fillStyle = 'rgba(0,0,0,.78)';
+    ctx.fillRect(0, 0, A.w, A.h * 0.085); ctx.fillRect(0, A.h * 0.915, A.w, A.h * 0.085);
+    const holeW = A.w * 0.032, gap = A.w * 0.062, off = (A.t * 42) % gap;
+    for (let x = -gap + off; x < A.w + gap; x += gap) {
+      ctx.fillStyle = 'rgba(235,235,235,.78)';
+      ctx.fillRect(x, A.h * 0.022, holeW, A.h * 0.032);
+      ctx.fillRect(A.w - x - holeW, A.h * 0.946, holeW, A.h * 0.032);
+    }
+    const flicker = 0.05 + A.energy * 0.12 + A.pulse * 0.10 + Math.sin(A.t * 23) * 0.015;
+    const bg = ctx.createLinearGradient(0, 0, A.w, A.h);
+    bg.addColorStop(0, 'rgba(255,255,255,0)'); bg.addColorStop(0.45, 'rgba(255,255,255,' + (flicker * 0.6).toFixed(3) + ')'); bg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.moveTo(A.w * 0.05, 0); ctx.lineTo(A.w * 0.18, 0); ctx.lineTo(A.w * 0.62, A.h); ctx.lineTo(A.w * 0.42, A.h); ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 90; i += 1) {
+      const x = (i * 197 + A.t * (i % 3 ? 26 : -18)) % A.w;
+      const y = (i * 89 + Math.sin(A.t * 2 + i) * 8 + A.h) % A.h;
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.04 + ((i * 13) % 9) / 100 + A.high * 0.1).toFixed(3) + ')';
+      ctx.fillRect(x, Math.abs(y), 1.4, 1.4);
+    }
+    const v = ctx.createRadialGradient(A.w * 0.5, A.h * 0.5, Math.min(A.w, A.h) * 0.2, A.w * 0.5, A.h * 0.5, Math.max(A.w, A.h) * 0.7);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.62)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, A.w, A.h);
+  },
+  // 07 黑白社论：编辑网格 + 刊头大字缓移 + 版面分割线随频谱伸缩 + 油墨色块
+  'mono-editorial': (ctx, A) => {
+    const colW = A.w / 12;
+    for (let i = 0; i <= 12; i += 1) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (i % 4 === 0 ? 0.16 : 0.07) + ')';
+      ctx.fillRect(i * colW, 0, 1, A.h);
+    }
+    ctx.save();
+    ctx.translate(A.w * 0.02 + Math.sin(A.t * 0.22) * A.w * 0.02, A.h * 0.74);
+    ctx.rotate(-0.06 + Math.sin(A.t * 0.18) * 0.02);
+    ctx.font = 'italic 700 ' + Math.round(A.h * 0.82) + 'px Georgia, "Times New Roman", serif';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.16 + A.energy * 0.12) + ')';
+    ctx.fillStyle = 'rgba(255,255,255,.045)';
+    ctx.fillText('Aa', 0, 0); ctx.strokeText('Aa', 0, 0);
+    ctx.restore();
+    for (let i = 0; i < 5; i += 1) {
+      const band = A.bands[(i * 3 + 2) % 16];
+      const y = A.h * (0.16 + i * 0.16) + Math.sin(A.t * 0.4 + i) * 5;
+      const fullW = A.w * (0.62 + band * 0.3 + (i % 2 ? A.pulse * 0.08 : 0));
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.24 + band * 0.3) + ')';
+      ctx.fillRect(A.w * 0.34, y, fullW, i === 1 ? 3 : 1.4);
+      ctx.fillStyle = foliaRgba(A.a, 0.45 + band * 0.3);
+      ctx.fillRect(A.w * 0.34, y + 8, fullW * (0.2 + band * 0.5), 4);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const band = A.bands[(i * 5 + 7) % 16];
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.05 + band * 0.1) + ')';
+      ctx.fillRect(A.w * (0.7 + i * 0.08), A.h * (0.1 + (i % 2) * 0.5), A.w * 0.055, A.h * (0.18 + band * 0.28));
+    }
+  },
+  // 08 纸感花园：剪纸暖阳 + 六瓣花朵绕中心绽放 + 花粉光点随高频飘散
+  'paper-bloom': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5;
+    const sunX = A.w * 0.78, sunY = A.h * 0.22, sr = Math.min(A.w, A.h) * (0.16 + A.bass * 0.03);
+    const sg = ctx.createRadialGradient(sunX, sunY, sr * 0.15, sunX, sunY, sr);
+    sg.addColorStop(0, 'rgba(253,230,138,.62)'); sg.addColorStop(0.7, 'rgba(187,247,208,.24)'); sg.addColorStop(1, 'rgba(187,247,208,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, sr, 0, Math.PI * 2); ctx.fill();
+    for (let fl = 0; fl < 5; fl += 1) {
+      const band = A.bands[(fl * 3 + 1) % 16];
+      const fx = A.w * (0.14 + ((fl * 23) % 72) / 100), fy = A.h * (0.18 + ((fl * 41) % 64) / 100);
+      const petals = 6, pr = Math.min(A.w, A.h) * (0.022 + band * 0.022);
+      const angle = A.t * (fl % 2 ? 0.34 : -0.28) + fl * 1.2 + A.pulse * 0.3;
+      const petalLen = pr * (1.7 + band * 1.4 + A.pulse * 0.4);
+      ctx.save(); ctx.translate(fx, fy);
+      for (let k = 0; k < petals; k += 1) {
+        ctx.save(); ctx.rotate(angle + k * Math.PI / 3);
+        ctx.beginPath(); ctx.ellipse(0, -petalLen * 0.62, pr * 0.56, petalLen * 0.68, 0, 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba(k % 2 ? '#bbf7d0' : A.a, 0.19 + band * 0.24 + A.mid * 0.1); ctx.fill();
+        ctx.restore();
+      }
+      ctx.beginPath(); ctx.arc(0, 0, pr * 0.45, 0, Math.PI * 2); ctx.fillStyle = 'rgba(253,230,138,.65)'; ctx.fill();
+      ctx.restore();
+    }
+    for (let i = 0; i < 28; i += 1) {
+      const x = (i * 131 + Math.sin(A.t * 0.5 + i) * 30) % A.w;
+      const y = (i * 67 + A.t * (10 + i % 5 * 6)) % A.h;
+      foliaDrawStar(ctx, x, A.h - y, 1.2 + A.high * 2.1, 0.18 + A.high * 0.4, i % 3 ? '#bbf7d0' : '#fde68a');
+    }
+  },
+  // 09 琥珀 Hi-Fi：双 VU 表指针随低频 / 中频摆动 + 电子管灯丝呼吸 + 暖光声波
+  'amber-hifi': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(A.w, A.h) * 0.5);
+    glow.addColorStop(0, 'rgba(253,230,138,' + (0.20 + A.bass * 0.25 + A.pulse * 0.12).toFixed(3) + ')');
+    glow.addColorStop(0.45, 'rgba(217,119,6,.14)'); glow.addColorStop(1, 'rgba(217,119,6,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, A.w, A.h);
+    const meters = [{ x: A.w * 0.16, y: A.h * 0.82, val: A.bass, col: '#fbbf24' }, { x: A.w * 0.84, y: A.h * 0.82, val: A.mid, col: '#f59e0b' }];
+    for (let mi = 0; mi < meters.length; mi += 1) {
+      const m = meters[mi], R = Math.min(A.w, A.h) * 0.16;
+      ctx.beginPath(); ctx.arc(m.x, m.y, R, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.strokeStyle = 'rgba(251,191,36,.32)'; ctx.lineWidth = 3; ctx.stroke();
+      for (let i = 0; i <= 8; i += 1) {
+        const ang = Math.PI * (1.12 + i * 0.095); const r1 = R * 0.88, r2 = R * (i % 2 ? 0.94 : 1);
+        ctx.beginPath(); ctx.moveTo(m.x + Math.cos(ang) * r1, m.y + Math.sin(ang) * r1);
+        ctx.lineTo(m.x + Math.cos(ang) * r2, m.y + Math.sin(ang) * r2);
+        ctx.strokeStyle = 'rgba(253,230,138,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      const na = Math.PI * (1.12 + Math.max(0, Math.min(1, m.val * 1.15 + A.pulse * 0.12)) * 0.76);
+      ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x + Math.cos(na) * R * 0.8, m.y + Math.sin(na) * R * 0.8);
+      ctx.strokeStyle = m.col; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(m.x, m.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fde68a'; ctx.fill();
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const y = A.h * (0.28 + i * 0.08);
+      ctx.beginPath();
+      for (let x = A.w * 0.26; x <= A.w * 0.74; x += 10) {
+        const k = Math.floor((x - A.w * 0.26) / (A.w * 0.48) * 15);
+        const amp = A.h * (0.008 + A.bands[Math.min(15, k)] * 0.065);
+        const yy = y + Math.sin(x * 0.03 + A.t * (1 + i * 0.25) + i) * amp;
+        if (x === A.w * 0.26) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.strokeStyle = foliaRgba('#fbbf24', 0.12 + A.energy * 0.16); ctx.lineWidth = 1.4; ctx.stroke();
+    }
+  },
+  // 10 磁带倒带：双卷盘按能量变速旋转 + 磁带波浪连接 + 底部机械电平条
+  'cassette-rewind': (ctx, A) => {
+    const cy = A.h * 0.5, R = Math.min(A.w, A.h) * 0.145;
+    const cx1 = A.w * 0.26, cx2 = A.w * 0.74;
+    const spd = A.t * (0.8 + A.energy * 2.2) + A.pulse * 0.5;
+    for (let ri = 0; ri < 2; ri += 1) {
+      const x = ri ? cx2 : cx1;
+      ctx.beginPath(); ctx.arc(x, cy, R, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, cy, R * 0.86, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.save(); ctx.translate(x, cy); ctx.rotate(spd * (ri ? -1 : 1));
+      for (let s = 0; s < 6; s += 1) {
+        ctx.rotate(Math.PI / 3);
+        ctx.beginPath(); ctx.moveTo(R * 0.25, 0); ctx.lineTo(R * 0.82, 0);
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.32 + A.bass * 0.35) + ')'; ctx.lineWidth = 3.4; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(0, 0, R * 0.24, 0, Math.PI * 2); ctx.fillStyle = '#111'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    const baseY = cy + R * 1.35;
+    for (let x = cx1; x <= cx2; x += 8) {
+      const k = (x - cx1) / (cx2 - cx1);
+      const y = baseY + Math.sin(k * Math.PI) * R * 0.5 + Math.sin(k * 18 + A.t * 2.2) * (2 + A.mid * 10);
+      if (x === cx1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.22 + A.mid * 0.3) + ')'; ctx.lineWidth = 2.4; ctx.stroke();
+    for (let i = 0; i < 12; i += 1) {
+      const band = A.bands[i + 2];
+      const h = A.h * (0.01 + band * 0.075);
+      ctx.fillStyle = foliaRgba('#e4e4e7', 0.3 + band * 0.5);
+      ctx.fillRect(A.w * 0.32 + i * A.w * 0.03, A.h * 0.93 - h, A.w * 0.018, h);
+    }
+  },
+  // 11 星云拼贴：螺旋银河粒子 + 星座连线随鼓点点亮 + 超新星冲击环
+  'nebula-mosaic': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5;
+    const blob1 = ctx.createRadialGradient(A.w * 0.3, A.h * 0.4, 0, A.w * 0.3, A.h * 0.4, A.w * 0.4);
+    blob1.addColorStop(0, 'rgba(139,92,246,.26)'); blob1.addColorStop(1, 'rgba(139,92,246,0)');
+    ctx.fillStyle = blob1; ctx.fillRect(0, 0, A.w, A.h);
+    const blob2 = ctx.createRadialGradient(A.w * 0.72, A.h * 0.62, 0, A.w * 0.72, A.h * 0.62, A.w * 0.36);
+    blob2.addColorStop(0, 'rgba(56,189,248,.18)'); blob2.addColorStop(1, 'rgba(56,189,248,0)');
+    ctx.fillStyle = blob2; ctx.fillRect(0, 0, A.w, A.h);
+    ctx.globalCompositeOperation = 'screen';
+    const count = 150;
+    for (let i = 0; i < count; i += 1) {
+      const arm = i % 3, rad = Math.pow(i / count, 0.72) * Math.min(A.w, A.h) * 0.46;
+      const ang = arm * Math.PI * 2 / 3 + rad * 0.028 + A.t * (0.12 + A.energy * 0.15) + Math.sin(A.t * 0.5 + i) * 0.06;
+      const x = cx + Math.cos(ang) * rad * 1.35, y = cy + Math.sin(ang) * rad * 0.72;
+      const band = A.bands[i % 16];
+      ctx.beginPath(); ctx.arc(x, y, 0.8 + band * 2.4 + (i % 7 === 0 ? 1 : 0), 0, Math.PI * 2);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,' + (0.3 + band * 0.5) + ')' : foliaRgba(arm === 0 ? '#c4b5fd' : arm === 1 ? '#38bdf8' : '#f0abfc', 0.22 + band * 0.55);
+      ctx.fill();
+    }
+    const stars = [];
+    for (let i = 0; i < 8; i += 1) {
+      const ang = i * 0.86 + A.t * 0.06, rad = Math.min(A.w, A.h) * (0.30 + (i % 3) * 0.06);
+      stars.push([cx + Math.cos(ang) * rad * 1.3, cy + Math.sin(ang) * rad * 0.7]);
+    }
+    ctx.beginPath();
+    for (let i = 0; i < stars.length; i += 1) { if (i === 0) ctx.moveTo(stars[i][0], stars[i][1]); else ctx.lineTo(stars[i][0], stars[i][1]); }
+    ctx.strokeStyle = 'rgba(196,181,253,' + (0.16 + A.mid * 0.3) + ')'; ctx.lineWidth = 1; ctx.stroke();
+    for (let i = 0; i < stars.length; i += 1) {
+      foliaDrawStar(ctx, stars[i][0], stars[i][1], 2.4 + A.bands[i * 2] * 4 + A.pulse * 2, 0.6 + A.bands[i * 2] * 0.4, '#ffffff');
+    }
+    if (A.pulse > 0.05) {
+      ctx.beginPath(); ctx.arc(cx, cy, Math.min(A.w, A.h) * (0.1 + (1 - A.pulse) * 0.55), 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba('#c4b5fd', A.pulse * 0.55); ctx.lineWidth = 2 + A.pulse * 3; ctx.stroke();
+    }
+  },
+  // 12 玻璃轨道：三层倾斜椭圆轨道 + 玻璃球体拖尾 + 轨道上的折射光斑
+  'glass-orbit': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5, base = Math.min(A.w, A.h) * 0.38;
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 3; i += 1) {
+      const rx = base * (0.55 + i * 0.2), ry = rx * (0.32 + i * 0.035), tilt = -0.32 + i * 0.28;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilt);
+      ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(i % 2 ? '#818cf8' : '#7dd3fc', 0.2 + A.energy * 0.22); ctx.lineWidth = 1.4; ctx.stroke();
+      const band = A.bands[i * 4 + 2];
+      const ang = A.t * (0.5 + i * 0.22) * (i % 2 ? -1 : 1) + i * 2.1;
+      const ox = Math.cos(ang) * rx, oy = Math.sin(ang) * ry;
+      for (let k = 0; k < 8; k += 1) {
+        const ta = ang - k * 0.07 * (i % 2 ? -1 : 1);
+        ctx.beginPath(); ctx.arc(Math.cos(ta) * rx, Math.sin(ta) * ry, Math.max(0.8, 5 - k * 0.55), 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba(i % 2 ? '#a5b4fc' : '#7dd3fc', (1 - k / 8) * (0.35 + band * 0.4)); ctx.fill();
+      }
+      const orbR = 7 + band * 12 + A.pulse * 5;
+      const og = ctx.createRadialGradient(ox - orbR * 0.3, oy - orbR * 0.3, 0, ox, oy, orbR);
+      og.addColorStop(0, 'rgba(255,255,255,.92)'); og.addColorStop(0.55, foliaRgba('#7dd3fc', 0.6)); og.addColorStop(1, foliaRgba('#38bdf8', 0.08));
+      ctx.fillStyle = og; ctx.beginPath(); ctx.arc(ox, oy, Math.max(3, orbR), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    const sh = ctx.createLinearGradient(A.w * 0.2, 0, A.w * 0.3, A.h);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(186,230,253,' + (0.05 + A.high * 0.15) + ')'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sh; ctx.beginPath(); ctx.moveTo(A.w * 0.18, 0); ctx.lineTo(A.w * 0.26, 0); ctx.lineTo(A.w * 0.5, A.h); ctx.lineTo(A.w * 0.34, A.h); ctx.closePath(); ctx.fill();
+  },
+  // 13 像素街机：8-bit 天际线均衡器 + 像素外星人随鼓点跳跃 + CRT 扫描线
+  'pixel-arcade': (ctx, A) => {
+    const grid = 8, cols = Math.floor(A.w / 34);
+    ctx.fillStyle = 'rgba(192,132,252,.08)';
+    for (let x = 0; x < A.w; x += 68) ctx.fillRect(x, 0, 1, A.h);
+    for (let y = 0; y < A.h; y += 68) ctx.fillRect(0, y, A.w, 1);
+    const baseY = A.h * 0.92;
+    for (let i = 0; i < cols; i += 1) {
+      const band = A.bands[Math.floor(i / cols * 16)];
+      const blocks = Math.max(1, Math.round((0.4 + band * 6 + A.pulse * 1.2) * (1 - i / cols * 0.35)));
+      for (let b = 0; b < blocks; b += 1) {
+        ctx.fillStyle = foliaRgba(b % 2 ? '#22d3ee' : '#c084fc', 0.24 + band * 0.4);
+        ctx.fillRect(i * 34 + 4, baseY - b * grid - grid, 26, grid - 1);
+      }
+    }
+    // 像素小外星人：由方块拼成，随脉冲上下跳动
+    const px = A.w * 0.5, py = A.h * 0.34 + Math.sin(A.t * 2.2) * 10 - A.pulse * 16, s = 7;
+    const sprite = [
+      '00111100','01111110','11011011','11111111','00100100','01011010','10100101',
+    ];
+    for (let r = 0; r < sprite.length; r += 1) {
+      for (let c = 0; c < sprite[r].length; c += 1) {
+        if (sprite[r][c] !== '1') continue;
+        ctx.fillStyle = foliaRgba(r < 3 ? '#22d3ee' : '#c084fc', 0.45 + A.high * 0.35);
+        ctx.fillRect(px + (c - 4) * s * 2, py + (r - 3.5) * s * 2, s * 2 - 2, s * 2 - 2);
+      }
+    }
+    const scanY = (A.t * 70) % A.h;
+    ctx.fillStyle = 'rgba(34,211,238,' + (0.12 + A.high * 0.28) + ')';
+    ctx.fillRect(0, scanY, A.w, 2);
+    ctx.fillStyle = 'rgba(0,0,0,.16)';
+    for (let y = 0; y < A.h; y += 4) ctx.fillRect(0, y, A.w, 1);
+  },
+  // 14 铬光唱片架：液态金属同心环 + 高光扫掠 + 冷色星芒
+  'chrome-deck': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5, base = Math.min(A.w, A.h) * 0.34;
+    ctx.globalCompositeOperation = 'screen';
+    for (let ring = 0; ring < 5; ring += 1) {
+      const R = base * (0.42 + ring * 0.16) + A.bass * base * 0.08 + A.pulse * 10;
+      const rot = A.t * (ring % 2 ? -0.35 : 0.28) + ring * 0.8;
+      const seg = 48;
+      for (let i = 0; i < seg; i += 1) {
+        const a0 = rot + i / seg * Math.PI * 2;
+        const shimmer = 0.5 + 0.5 * Math.sin(a0 * 3 + A.t * 1.4 + ring);
+        const g = ctx.createLinearGradient(cx + Math.cos(a0) * R, cy + Math.sin(a0) * R, cx + Math.cos(a0 + 0.1) * R, cy + Math.sin(a0 + 0.1) * R);
+        g.addColorStop(0, foliaRgba('#f8fafc', 0.16 + shimmer * 0.34 + A.high * 0.22));
+        g.addColorStop(1, foliaRgba('#38bdf8', 0.08 + shimmer * 0.22));
+        ctx.strokeStyle = g; ctx.lineWidth = 2 + ring * 0.9 + A.pulse * 3;
+        ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + Math.PI * 2 / seg + 0.02); ctx.stroke();
+      }
+    }
+    const sweep = ((A.t * 90) % (A.w + 260)) - 130;
+    const sg = ctx.createLinearGradient(sweep - 90, 0, sweep + 90, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,' + (0.10 + A.energy * 0.15) + ')'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.5); ctx.translate(-cx, -cy);
+    ctx.fillStyle = sg; ctx.fillRect(sweep - 90, -A.h * 0.2, 180, A.h * 1.4);
+    ctx.restore();
+    for (let i = 0; i < 20; i += 1) {
+      const ang = i * 2.399 + A.t * 0.2, rad = base * (0.6 + (i % 4) * 0.3);
+      foliaDrawStar(ctx, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad * 0.8, 1 + A.high * 3, 0.2 + A.high * 0.5, '#f8fafc');
+    }
+  },
+  // 15 樱花回廊：朱红鸟居回廊纵深穿梭 + 旋舞花瓣 + 鼓点花瓣爆散
+  'sakura-marquee': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5;
+    const speed = 0.20 + A.energy * 0.22;
+    for (let k = 0; k < 6; k += 1) {
+      const depth = ((k + (A.t * speed) % 1) / 6);
+      const scale = 0.32 + depth * 1.35;
+      const wArch = A.w * 0.28 * scale, hArch = A.h * 0.46 * scale;
+      const x = cx, y = cy - A.h * 0.04 * scale;
+      const alpha = 0.1 + depth * 0.34;
+      ctx.strokeStyle = foliaRgba('#fb7185', alpha * (0.8 + A.mid * 0.5));
+      ctx.lineWidth = Math.max(2, 10 * scale);
+      ctx.beginPath();
+      ctx.moveTo(x - wArch, y + hArch); ctx.lineTo(x - wArch, y - hArch * 0.35);
+      ctx.quadraticCurveTo(x, y - hArch * 0.72, x + wArch, y - hArch * 0.35);
+      ctx.lineTo(x + wArch, y + hArch); ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, 6 * scale);
+      ctx.beginPath(); ctx.moveTo(x - wArch * 0.7, y - hArch * 0.18); ctx.lineTo(x + wArch * 0.7, y - hArch * 0.18); ctx.stroke();
+    }
+    for (let i = 0; i < 32; i += 1) {
+      const band = A.bands[i % 16];
+      const ang = A.t * (0.35 + (i % 5) * 0.07) + i * 1.13;
+      const rad = Math.min(A.w, A.h) * (0.12 + (i % 9) * 0.055) + Math.sin(A.t + i) * 12 + A.pulse * 24;
+      const x = cx + Math.cos(ang) * rad * 1.4, y = cy + Math.sin(ang) * rad * 0.75;
+      const size = 4 + band * 7 + A.pulse * 3;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang * 1.6 + i);
+      for (let p = 0; p < 2; p += 1) {
+        ctx.beginPath(); ctx.ellipse((p ? 1 : -1) * size * 0.45, 0, size * 0.7, size * 0.38, (p ? 1 : -1) * 0.6, 0, Math.PI * 2);
+        ctx.fillStyle = foliaRgba(i % 3 ? '#fecdd3' : '#fb7185', 0.26 + band * 0.38); ctx.fill();
+      }
+      ctx.restore();
+    }
+  },
+  // 16 蓝图立方：等距线框立方逐层展开 + 蓝图网格 + 测量标尺扫描
+  'blueprint-3d': (ctx, A) => {
+    const grid = 46;
+    ctx.strokeStyle = 'rgba(125,211,252,.12)'; ctx.lineWidth = 1;
+    for (let x = (A.t * 8) % grid; x < A.w; x += grid) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, A.h); ctx.stroke(); }
+    for (let y = (A.t * 8) % grid; y < A.h; y += grid) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(A.w, y); ctx.stroke(); }
+    const cube = (cx, cy, s, rot, alpha, color) => {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.strokeStyle = foliaRgba(color, alpha); ctx.lineWidth = 1.6;
+      const dx = s * 0.87, dy = s * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -s); ctx.lineTo(dx, -dy); ctx.lineTo(dx, dy); ctx.lineTo(0, s); ctx.lineTo(-dx, dy); ctx.lineTo(-dx, -dy); ctx.closePath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, -s); ctx.moveTo(0, 0); ctx.lineTo(dx, -dy); ctx.moveTo(0, 0); ctx.lineTo(-dx, -dy);
+      ctx.moveTo(0, s); ctx.lineTo(0, 0);
+      ctx.stroke(); ctx.restore();
+    };
+    for (let i = 0; i < 4; i += 1) {
+      const band = A.bands[(i * 4 + 1) % 16];
+      const x = A.w * (0.22 + (i % 2) * 0.42), y = A.h * (0.28 + Math.floor(i / 2) * 0.34);
+      const s = Math.min(A.w, A.h) * (0.06 + band * 0.085 + A.pulse * 0.02);
+      const rot = A.t * 0.3 * (i % 2 ? -1 : 1) + i * 0.2;
+      cube(x, y, s, rot, 0.25 + band * 0.5, i % 2 ? '#7dd3fc' : '#38bdf8');
+      cube(x, y, s * (0.55 + A.energy * 0.5), -rot * 0.7, 0.14 + band * 0.3, '#e0f2fe');
+    }
+    const scanX = (A.t * 120) % A.w;
+    ctx.fillStyle = 'rgba(125,211,252,.24)'; ctx.fillRect(scanX, 0, 2, A.h);
+    for (let i = 0; i < 16; i += 1) {
+      const band = A.bands[i];
+      const x = A.w * 0.08 + i * A.w * 0.055;
+      ctx.fillStyle = foliaRgba('#38bdf8', 0.2 + band * 0.5);
+      ctx.fillRect(x, A.h * 0.94 - band * A.h * 0.08, A.w * 0.032, 2 + band * 8);
+    }
+  },
+  // 17 落日公路：条纹霓虹落日 + 向地平线飞驰的透视公路 + 复古星空
+  'sunset-drive': (ctx, A) => {
+    const horizon = A.h * 0.58, vpX = A.w * 0.5;
+    const sunX = A.w * 0.72, sunY = horizon - A.h * 0.05, R = A.h * (0.16 + A.bass * 0.025);
+    const sg = ctx.createLinearGradient(0, sunY - R, 0, sunY + R);
+    sg.addColorStop(0, '#fde68a'); sg.addColorStop(0.5, '#fb923c'); sg.addColorStop(1, '#f472b6');
+    ctx.save(); ctx.beginPath(); ctx.arc(sunX, sunY, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = sg; ctx.fillRect(sunX - R, sunY - R, R * 2, R * 2);
+    for (let i = 0; i < 7; i += 1) {
+      const yy = sunY + i * R * 0.16 - R * 0.1;
+      ctx.fillStyle = 'rgba(8,3,15,.9)'; ctx.fillRect(sunX - R, yy, R * 2, 2 + i * 1.8);
+    }
+    ctx.restore();
+    const glow = ctx.createRadialGradient(sunX, sunY, R * 0.8, sunX, sunY, R * 2.2);
+    glow.addColorStop(0, 'rgba(244,114,182,.26)'); glow.addColorStop(1, 'rgba(244,114,182,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sunX, sunY, R * 2.2, 0, Math.PI * 2); ctx.fill();
+    // 山脊
+    ctx.beginPath(); ctx.moveTo(0, horizon);
+    for (let x = 0; x <= A.w; x += 30) {
+      const y = horizon - Math.abs(Math.sin(x * 0.008 + 1.2)) * A.h * 0.07 - Math.abs(Math.sin(x * 0.02)) * A.h * 0.025;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(A.w, horizon); ctx.closePath(); ctx.fillStyle = 'rgba(16,6,32,.9)'; ctx.fill();
+    // 透视路面
+    ctx.fillStyle = 'rgba(10,4,24,.72)'; ctx.fillRect(0, horizon, A.w, A.h - horizon);
+    ctx.strokeStyle = 'rgba(244,114,182,' + (0.34 + A.energy * 0.25) + ')'; ctx.lineWidth = 1.6;
+    for (let i = -8; i <= 8; i += 1) {
+      ctx.beginPath(); ctx.moveTo(vpX + i * 10, horizon); ctx.lineTo(vpX + i * A.w * 0.14, A.h); ctx.stroke();
+    }
+    const move = (A.t * (0.35 + A.bass * 0.9)) % 1;
+    for (let i = 0; i < 10; i += 1) {
+      const p = ((i + move) / 10);
+      const y = horizon + Math.pow(p, 2.1) * (A.h - horizon);
+      ctx.fillStyle = 'rgba(253,230,138,' + (0.16 + p * 0.55) + ')';
+      ctx.fillRect(vpX - p * A.w * 0.22, y, p * A.w * 0.44, 1.5 + p * 3);
+    }
+    for (let i = 0; i < 26; i += 1) {
+      foliaDrawStar(ctx, (i * 113) % A.w, (i * 47) % Math.round(horizon * 0.72), 1 + A.high * 1.6, 0.2 + A.high * 0.4, '#fbcfe8');
+    }
+  },
+  // 18 蓝调午夜：爵士烟雾团 + 漂浮音符 + 琥珀聚光灯
+  'midnight-jazz': (ctx, A) => {
+    ctx.globalCompositeOperation = 'screen';
+    const cone = ctx.createLinearGradient(A.w * 0.7, 0, A.w * 0.45, A.h);
+    cone.addColorStop(0, foliaRgba('#f59e0b', 0.18 + A.mid * 0.16)); cone.addColorStop(1, foliaRgba('#f59e0b', 0));
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(A.w * 0.76, 0); ctx.lineTo(A.w * 0.9, 0); ctx.lineTo(A.w * 0.7, A.h); ctx.lineTo(A.w * 0.25, A.h); ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 10; i += 1) {
+      const band = A.bands[i % 16];
+      const x = A.w * (0.18 + i * 0.075) + Math.sin(A.t * 0.32 + i * 1.7) * 60;
+      const y = A.h * (0.78 - i * 0.055) + Math.cos(A.t * 0.4 + i) * 26;
+      const r = Math.min(A.w, A.h) * (0.12 + band * 0.1 + (i % 3) * 0.04);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, foliaRgba(i % 2 ? '#f59e0b' : '#3b82f6', 0.10 + band * 0.15 + A.energy * 0.06)); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = '600 ' + Math.round(A.h * 0.12) + 'px Georgia, serif';
+    const notes = ['♪', '♫', '♪', '♬', '♩', '♪'];
+    for (let i = 0; i < notes.length; i += 1) {
+      const band = A.bands[(i * 3 + 1) % 16];
+      const x = A.w * (0.14 + i * 0.14) + Math.sin(A.t * 0.7 + i * 2) * 22;
+      const y = A.h * (0.3 + (i % 3) * 0.2) + Math.cos(A.t * 0.55 + i) * 18 - A.pulse * 12;
+      ctx.fillStyle = foliaRgba(i % 2 ? '#fbbf24' : '#fcd34d', 0.32 + band * 0.5 + A.mid * 0.18);
+      ctx.fillText(notes[i], x, y);
+    }
+  },
+  // 19 全息电台：旋转雷达扫描 + 透视全息网格 + 故障扫描带 + 波形环
+  'hologram-radio': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.48, base = Math.min(A.w, A.h) * 0.36;
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.beginPath(); ctx.arc(cx, cy, base * (0.35 + i * 0.25), 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba('#22d3ee', 0.10 + i * 0.04 + A.energy * 0.12); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    const sweep = A.t * 1.4;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(sweep);
+    const wedge = ctx.createLinearGradient(0, 0, base, 0);
+    wedge.addColorStop(0, foliaRgba('#22d3ee', 0.35 + A.mid * 0.2)); wedge.addColorStop(1, foliaRgba('#22d3ee', 0));
+    ctx.fillStyle = wedge; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, base, -0.38, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // 透视网格地面
+    const gy = A.h * 0.72;
+    ctx.strokeStyle = foliaRgba('#67e8f9', 0.20 + A.energy * 0.16); ctx.lineWidth = 1;
+    for (let i = -8; i <= 8; i += 1) {
+      ctx.beginPath(); ctx.moveTo(cx + i * 14, gy); ctx.lineTo(cx + i * A.w * 0.13, A.h); ctx.stroke();
+    }
+    const offset = (A.t * 0.6) % 1;
+    for (let i = 0; i < 8; i += 1) {
+      const p = ((i + offset) / 8); const y = gy + Math.pow(p, 2) * (A.h - gy);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(A.w, y); ctx.stroke();
+    }
+    // 故障扫描带
+    const gl = (A.t * 170) % A.h;
+    ctx.fillStyle = 'rgba(103,232,249,' + (0.08 + A.high * 0.24) + ')'; ctx.fillRect(0, gl, A.w, 2);
+    ctx.fillStyle = 'rgba(34,211,238,' + (0.04 + A.pulse * 0.10) + ')'; ctx.fillRect(0, gl - 8, A.w, 6);
+    // 波形环
+    ctx.beginPath();
+    for (let j = 0; j <= 60; j += 1) {
+      const ang = j / 60 * Math.PI * 2; const r = base * 0.72 + A.bands[j % 16] * base * 0.16;
+      const x = cx + Math.cos(ang) * r, y = cy + Math.sin(ang) * r * 0.62;
+      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = foliaRgba('#67e8f9', 0.28 + A.mid * 0.35); ctx.lineWidth = 1.6; ctx.stroke();
+  },
+  // 20 月相表盘：八相月轮椭圆公转 + 中央月面环形山 + 月晕随低频增强
+  'lunar-dial': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.45;
+    const R = Math.min(A.w, A.h) * (0.13 + A.bass * 0.015), orbRx = A.w * 0.36, orbRy = A.h * 0.22;
+    const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.8);
+    halo.addColorStop(0, foliaRgba('#fde68a', 0.25 + A.energy * 0.2)); halo.addColorStop(1, foliaRgba('#fde68a', 0));
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R * 2.8, 0, Math.PI * 2); ctx.fill();
+    const mg = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R);
+    mg.addColorStop(0, '#fffbe8'); mg.addColorStop(0.7, '#f5d78e'); mg.addColorStop(1, '#c79b4a');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 5; i += 1) {
+      const ang = i * 1.7, rr = R * (0.18 + (i % 3) * 0.16);
+      ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, R * (0.08 + (i % 2) * 0.07), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(120,82,28,.22)'; ctx.fill();
+    }
+    ctx.beginPath(); ctx.ellipse(cx, cy, orbRx, orbRy, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(253,230,138,.18)'; ctx.lineWidth = 1; ctx.stroke();
+    for (let i = 0; i < 8; i += 1) {
+      const phase = i / 8, ang = phase * Math.PI * 2 + A.t * 0.16;
+      const x = cx + Math.cos(ang) * orbRx, y = cy + Math.sin(ang) * orbRy;
+      const r = Math.max(4, (R * 0.28) * (0.82 + Math.sin(ang) * 0.16) + A.bands[i * 2] * 5);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(16,22,40,.85)'; ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+      const lit = Math.cos(phase * Math.PI * 2 + A.t * 0.4) * 0.5 + 0.5;
+      const lg = ctx.createLinearGradient(x - r, 0, x + r, 0);
+      lg.addColorStop(0, 'rgba(254,243,199,' + (0.45 + lit * 0.5) + ')');
+      lg.addColorStop(Math.max(0.05, Math.min(0.95, lit)), 'rgba(254,243,199,.9)');
+      lg.addColorStop(Math.min(1, lit + 0.05), 'rgba(254,243,199,0)');
+      ctx.fillStyle = lg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(253,230,138,.35)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    for (let i = 0; i < 24; i += 1) foliaDrawStar(ctx, (i * 173) % A.w, (i * 67) % A.h, 1 + A.high * 1.4, 0.16 + A.high * 0.35, '#ffffff');
+  },
+  // 21 潮汐时钟：四层海浪涨落 + 月光水面倒影 + 鼓点涟漪扩散
+  'tide-clock': (ctx, A) => {
+    const moonX = A.w * 0.74, moonY = A.h * 0.25, mr = Math.min(A.w, A.h) * 0.09;
+    const mg = ctx.createRadialGradient(moonX, moonY, mr * 0.2, moonX, moonY, mr);
+    mg.addColorStop(0, 'rgba(240,253,250,.9)'); mg.addColorStop(1, 'rgba(153,246,228,.15)');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(moonX, moonY, mr, 0, Math.PI * 2); ctx.fill();
+    const seaTop = A.h * 0.62;
+    for (let layer = 0; layer < 4; layer += 1) {
+      const base = seaTop + layer * A.h * 0.09;
+      const amp = A.h * (0.025 + layer * 0.008) * (0.6 + A.mid * 0.7 + (layer === 3 ? A.bass * 0.5 : 0));
+      ctx.beginPath(); ctx.moveTo(0, A.h);
+      for (let x = 0; x <= A.w; x += 12) {
+        const y = base + Math.sin(x / A.w * (7 + layer * 2.1) + A.t * (0.7 + layer * 0.3) + layer * 1.6) * amp
+          + Math.sin(x / 52 + A.t * 1.1 + layer) * amp * 0.22;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(A.w, A.h); ctx.closePath();
+      const c = ['rgba(13,148,136,.38)', 'rgba(15,118,110,.44)', 'rgba(14,116,144,.52)', 'rgba(8,47,73,.68)'][layer];
+      ctx.fillStyle = c; ctx.fill();
+      ctx.strokeStyle = foliaRgba('#99f6e4', 0.18 + layer * 0.04 + A.mid * 0.12); ctx.lineWidth = 1.4; ctx.stroke();
+    }
+    // 月光倒影
+    const ref = ctx.createLinearGradient(0, seaTop, 0, A.h);
+    ref.addColorStop(0, 'rgba(240,253,250,' + (0.22 + A.mid * 0.16) + ')'); ref.addColorStop(1, 'rgba(240,253,250,0)');
+    ctx.fillStyle = ref;
+    for (let i = 0; i < 12; i += 1) {
+      const ww = mr * (0.4 + Math.sin(A.t * 2 + i) * 0.2 + (i % 3) * 0.1);
+      ctx.fillRect(moonX - ww + Math.sin(A.t * 1.4 + i) * 8, seaTop + i * A.h * 0.03, ww * 2, 3);
+    }
+    if (A.pulse > 0.04) {
+      ctx.beginPath(); ctx.ellipse(A.w * 0.5, seaTop, A.w * (0.1 + (1 - A.pulse) * 0.35), A.h * (0.02 + (1 - A.pulse) * 0.08), 0, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba('#99f6e4', A.pulse * 0.45); ctx.lineWidth = 2; ctx.stroke();
+    }
+  },
+  // 22 余烬沙漏：黑金沙漏倾泻余烬 + 炉火随低频骤亮 + 向上火星
+  'ember-hourglass': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5, H = Math.min(A.w, A.h) * 0.36, W = H * 0.56;
+    const glow = ctx.createRadialGradient(cx, cy + H * 0.25, 0, cx, cy + H * 0.25, H * 1.2);
+    glow.addColorStop(0, 'rgba(253,230,138,' + (0.14 + A.bass * 0.24 + A.pulse * 0.12).toFixed(3) + ')');
+    glow.addColorStop(0.5, 'rgba(217,119,6,.12)'); glow.addColorStop(1, 'rgba(217,119,6,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, A.w, A.h);
+    ctx.strokeStyle = foliaRgba('#fbbf24', 0.32 + A.energy * 0.25); ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - W, cy - H); ctx.lineTo(cx + W, cy - H);
+    ctx.quadraticCurveTo(cx + W * 0.86, cy - H * 0.2, cx, cy);
+    ctx.quadraticCurveTo(cx - W * 0.86, cy - H * 0.2, cx - W, cy - H);
+    ctx.moveTo(cx - W, cy + H); ctx.lineTo(cx + W, cy + H);
+    ctx.quadraticCurveTo(cx + W * 0.86, cy + H * 0.2, cx, cy);
+    ctx.quadraticCurveTo(cx - W * 0.86, cy + H * 0.2, cx - W, cy + H);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(251,191,36,.28)';
+    ctx.beginPath(); ctx.moveTo(cx - W * 0.6, cy + H * 0.82); ctx.lineTo(cx + W * 0.6, cy + H * 0.82); ctx.lineTo(cx + W * 0.2, cy + H * 0.42); ctx.lineTo(cx - W * 0.2, cy + H * 0.42); ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 40; i += 1) {
+      const speed = 0.4 + (i % 7) * 0.12 + A.energy * 0.6;
+      const p = ((i / 40) + A.t * speed * 0.25) % 1;
+      const yy = cy - H * 0.55 + p * H * 1.35;
+      const xx = cx + Math.sin(i * 2.4 + A.t * 2) * W * (0.12 + p * 0.34) * (1 - Math.abs(p - 0.55));
+      const r = 1.2 + (i % 4) * 0.7 + A.high * 1.4;
+      ctx.beginPath(); ctx.arc(xx, yy, r, 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba(i % 2 ? '#fde68a' : '#f97316', 0.28 + (1 - p) * 0.4 + A.pulse * 0.15); ctx.fill();
+    }
+    for (let i = 0; i < 18; i += 1) {
+      const p = ((i / 18) + A.t * (0.12 + (i % 3) * 0.05)) % 1;
+      const x = cx + Math.sin(i * 3.1 + A.t * 0.8) * W * 1.4;
+      const y = cy + H * 0.9 - p * H * 2.0;
+      foliaDrawStar(ctx, x, y, 1.2 + A.high * 2, (1 - p) * 0.45 + A.pulse * 0.25, '#fb923c');
+    }
+  },
+  // 23 星轨天文钟：四层星盘刻度反向旋转 + 长曝光星轨 + 节拍流星
+  'starlight-orbit': (ctx, A) => {
+    const cx = A.w * 0.5, cy = A.h * 0.5, base = Math.min(A.w, A.h) * 0.38;
+    ctx.globalCompositeOperation = 'screen';
+    for (let ring = 0; ring < 4; ring += 1) {
+      const R = base * (0.34 + ring * 0.21) + A.bass * base * 0.03;
+      const rot = A.t * (ring % 2 ? -0.24 : 0.18) * (1 + ring * 0.22) + ring * 0.9;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(ring % 2 ? '#818cf8' : '#fbbf24', 0.16 + A.energy * 0.12 + A.bands[ring * 4] * 0.2); ctx.lineWidth = 1.2; ctx.stroke();
+      for (let i = 0; i < 24; i += 1) {
+        const aa = rot + i / 24 * Math.PI * 2;
+        const len = R * (i % 6 === 0 ? 0.09 : 0.04) * (1 + A.bands[(i + ring * 3) % 16] * 0.9);
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(aa) * R, cy + Math.sin(aa) * R);
+        ctx.lineTo(cx + Math.cos(aa) * (R + len), cy + Math.sin(aa) * (R + len));
+        ctx.strokeStyle = foliaRgba(i % 6 === 0 ? '#fde68a' : '#ffffff', 0.18 + A.bands[i % 16] * 0.35); ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    ctx.save(); ctx.translate(cx, cy);
+    for (let i = 0; i < 40; i += 1) {
+      const ang = i * 0.42 + A.t * 0.03, rad = base * (0.5 + (i % 6) * 0.09);
+      ctx.beginPath(); ctx.arc(Math.cos(ang) * rad, Math.sin(ang) * rad, 1 + A.high * 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = foliaRgba(i % 4 ? '#fde68a' : '#c7d2fe', 0.2 + A.high * 0.4); ctx.fill();
+    }
+    ctx.restore();
+    if (A.pulse > 0.05) {
+      const sx = cx - base * 1.3 + (1 - A.pulse) * base * 1.2, sy = cy - base * 0.7 + (1 - A.pulse) * base * 0.6;
+      const lg = ctx.createLinearGradient(sx, sy, sx + base * 0.6, sy + base * 0.3);
+      lg.addColorStop(0, 'rgba(255,255,255,' + (A.pulse * 0.7) + ')'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = lg; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + base * 0.6, sy + base * 0.3); ctx.stroke();
+    }
+  },
+};
 const ENGINE_LABELS = {
   'landscape-studio': '沉浸工作台',
   'folia-canvas-mosaic': '封面矩阵',
@@ -1278,7 +2045,6 @@ module.exports = defineMelunePlugin({
     let beatSkin = '';
     let cachedPlayerStore = null;
     let fxCanvasState = null;
-    let fxMotifsCache = null;
     let fxMusicPhase = 0;
     const fxBands = new Array(16).fill(0);
 
@@ -1296,7 +2062,6 @@ module.exports = defineMelunePlugin({
         }
       } catch {}
       fxCanvasState = null;
-      fxMotifsCache = null;
       fxMusicPhase = 0;
       fxBands.fill(0);
     }
@@ -1334,7 +2099,6 @@ module.exports = defineMelunePlugin({
         root.appendChild(back);
         root.appendChild(front);
         fxCanvasState = null;
-        fxMotifsCache = null;
         fxMusicPhase = 0;
         return back;
       } catch {
@@ -1352,395 +2116,68 @@ module.exports = defineMelunePlugin({
           target = Math.max(0, Math.min(1, ((Number(raw) || 0) - 0.08) / 0.86));
           hasBandData = true;
         } else {
-          // 无真实频谱时只做低幅度柔和呼吸，不伪造节拍
           target = Math.max(0, Math.min(1, frame.energyRaw * (0.62 - i * 0.03)));
         }
         const cur = fxBands[i];
         const k = target > cur ? 18 : 6;
         fxBands[i] = cur + (target - cur) * (1 - Math.exp(-frame.dt * k));
-        try {
-          root.style.setProperty(`--fs-b${i}`, fxBands[i].toFixed(2));
-        } catch {}
+        try { root.style.setProperty('--fs-b' + i, fxBands[i].toFixed(2)); } catch {}
+      }
+      if (!hasBandData) {
+        // 无频谱时给场景一个轻微底噪，避免画面完全静止
+        // 仍然保持低幅度，不伪造鼓点
       }
       const canvas = root.querySelector ? root.querySelector('.fx-canvas') : null;
       if (!canvas || typeof canvas.getContext !== 'function') return;
       try {
+        const winW = (typeof window !== 'undefined' && window && window.innerWidth) || 960;
+        const winH = (typeof window !== 'undefined' && window && window.innerHeight) || 540;
+        const cw = Math.max(240, Math.round(canvas.clientWidth || winW));
+        const ch = Math.max(140, Math.round(canvas.clientHeight || winH));
         let st = fxCanvasState;
-        const cssSize = Math.max(120, Math.round(canvas.clientWidth || 300));
         if (!st || st.canvas !== canvas) {
           const ctx = canvas.getContext('2d');
           if (!ctx) return;
-          const back = root.querySelector('.fs-back');
           const dpr = Math.min(2, (typeof window !== 'undefined' && window && window.devicePixelRatio) || 1);
-          st = {
-            canvas,
-            ctx,
-            cssSize,
-            dpr,
-            accent: (back && back.getAttribute && back.getAttribute('data-fx-accent')) || '52,211,153',
-            light: Boolean(back && back.getAttribute && back.getAttribute('data-fx-light') === '1'),
-          };
-          canvas.width = Math.max(1, Math.round(cssSize * dpr));
-          canvas.height = Math.max(1, Math.round(cssSize * dpr));
+          st = { canvas, ctx, w: cw, h: ch, dpr };
+          canvas.width = Math.max(1, Math.round(cw * dpr));
+          canvas.height = Math.max(1, Math.round(ch * dpr));
           fxCanvasState = st;
-        } else if (Math.abs(st.cssSize - cssSize) > 2) {
-          st.cssSize = cssSize;
-          canvas.width = Math.max(1, Math.round(cssSize * st.dpr));
-          canvas.height = Math.max(1, Math.round(cssSize * st.dpr));
+        } else if (Math.abs(st.w - cw) > 2 || Math.abs(st.h - ch) > 2) {
+          st.w = cw; st.h = ch;
+          canvas.width = Math.max(1, Math.round(cw * st.dpr));
+          canvas.height = Math.max(1, Math.round(ch * st.dpr));
         }
         const ctx = st.ctx;
-        const size = st.cssSize;
-        const dpr = st.dpr;
-        const rgb = st.accent;
-        const white = st.light ? '18,24,34' : '255,255,255';
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const cx = size / 2;
-        const cy = size / 2;
-        const t = Number(frame.phase) || 0;
-        const pulse = Math.max(0, Math.min(1, frame.pulse || 0));
-        const energy = Math.max(0, Math.min(1, frame.energyVar || 0));
-        const bass = Math.max(0, Math.min(1, frame.bass || 0));
-        const baseR = size * (0.255 + bass * 0.03 + pulse * 0.02);
-
-        // 1) 波形环：沿圆周随 16 段频谱起伏
-        ctx.beginPath();
-        const pts = 72;
-        for (let j = 0; j < pts; j += 1) {
-          const ang = (j / pts) * Math.PI * 2;
-          const val = fxBands[j % 16];
-          const wobble = Math.sin(t * 1.6 + j * 0.42) * size * 0.005 * (0.35 + energy);
-          const rr = baseR * 0.95 + val * size * 0.018 + wobble;
-          const x = cx + Math.cos(ang) * rr;
-          const y = cy + Math.sin(ang) * rr;
-          if (j === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-        ctx.strokeStyle = `rgba(${rgb},${(0.24 + energy * 0.3).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1, size * 0.004);
-        ctx.stroke();
-
-        // 2) 64 条径向频谱柱（镜像 16 段）
-        const count = 64;
-        ctx.lineCap = 'round';
-        for (let i = 0; i < count; i += 1) {
-          const mirror = i < count / 2 ? Math.floor(i / 2) : Math.floor((count - 1 - i) / 2);
-          const val = fxBands[mirror % 16];
-          const ang = -Math.PI / 2 + (i / count) * Math.PI * 2;
-          const inner = baseR + size * 0.016;
-          const len = size * (0.016 + val * 0.145 + pulse * 0.02 * (i % 2 ? 0.7 : 1));
-          const cos = Math.cos(ang);
-          const sin = Math.sin(ang);
-          ctx.beginPath();
-          ctx.moveTo(cx + cos * inner, cy + sin * inner);
-          ctx.lineTo(cx + cos * (inner + len), cy + sin * (inner + len));
-          ctx.strokeStyle = i % 2
-            ? `rgba(${white},${(0.16 + val * 0.46).toFixed(3)})`
-            : `rgba(${rgb},${(0.34 + val * 0.62).toFixed(3)})`;
-          ctx.lineWidth = Math.max(1.4, size * 0.012);
-          ctx.stroke();
-        }
-
-        // 3) 鼓点冲击波
-        if (pulse > 0.05 && frame.realSignal) {
-          for (let k = 0; k < 2; k += 1) {
-            const p = pulse - k * 0.25;
-            if (p <= 0.02) continue;
-            const r = baseR * 1.12 + (1 - p) * size * 0.17;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(${rgb},${(p * 0.34).toFixed(3)})`;
-            ctx.lineWidth = Math.max(1, size * 0.006 * p);
-            ctx.stroke();
-          }
-        }
-
-        // 4) 环绕粒子：随能量与频段游走
-        for (let i = 0; i < 14; i += 1) {
-          const ang = t * (0.5 + (i % 3) * 0.12) + i * 2.399;
-          const rad = baseR * 1.25 + Math.sin(t * 0.8 + i) * size * 0.022 + fxBands[i % 16] * size * 0.055;
-          const px = cx + Math.cos(ang) * rad;
-          const py = cy + Math.sin(ang) * rad;
-          const pr = size * (0.0035 + energy * 0.0055) * (i % 3 === 0 ? 1.5 : 1);
-          ctx.beginPath();
-          ctx.arc(px, py, pr, 0, Math.PI * 2);
-          ctx.fillStyle = i % 2
-            ? `rgba(${white},${(0.22 + energy * 0.34).toFixed(3)})`
-            : `rgba(${rgb},${(0.40 + bass * 0.45).toFixed(3)})`;
-          ctx.fill();
-        }
-        if (!hasBandData) {
-          // 保持无频谱场景柔和
-          ctx.globalAlpha = 1;
-        }
-      } catch {}
-    }
-
-
-    // v3.6.9：取消与音乐脱节的慢速 CSS 动画，改为逐帧读取真实频谱 / 响度 / 鼓点，
-    // 用正弦相位 + 频段能量直接驱动每个舞台专属图形的位移、旋转、缩放与透明度。
-    function collectFoliaMotion(root) {
-      try {
-        const fxBack = root.querySelector ? root.querySelector('.fs-fx.fs-back') : null;
-        if (!fxBack) return null;
-        const fxFront = root.querySelector ? root.querySelector('.fs-fx.fs-front') : null;
-        const list = [];
-        let idx = 0;
-        const add = (el, kind, ph) => {
-          if (!el) return;
-          list.push({ el, kind, ph: typeof ph === 'number' ? ph : idx * 1.37, idx });
-          idx += 1;
+        const skinId = frame.skinId || prefs.selectedSkin;
+        const meta = skinMeta(skinId);
+        ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        let low = 0, midB = 0, highB = 0;
+        for (let i = 0; i < 4; i += 1) low += fxBands[i];
+        for (let i = 4; i < 11; i += 1) midB += fxBands[i];
+        for (let i = 11; i < 16; i += 1) highB += fxBands[i];
+        const audio = {
+          w: cw, h: ch,
+          t: Number(frame.phase) || 0,
+          pulse: Math.max(0, Math.min(1, Number(frame.pulse) || 0)),
+          energy: Math.max(0, Math.min(1, Number(frame.energyVar) || 0)),
+          bass: Math.max(0, Math.min(1, Number(frame.bass) || 0)),
+          mid: Math.max(0, Math.min(1, Number(frame.mid) || 0)),
+          high: Math.max(0, Math.min(1, Number(frame.high) || 0)),
+          bands: fxBands,
+          lowBand: low / 4, midBand: midB / 7, highBand: highB / 5,
+          a: meta.accent || '#34d399',
+          c: meta.covers || ['#ffffff', '#94a3b8', '#334155', '#0f172a'],
+          bg: meta.bg || ['#0b0d12', '#030407'],
+          real: Boolean(frame.realSignal),
         };
-        if (typeof fxBack.querySelectorAll === 'function') {
-          const aur = fxBack.querySelectorAll('.fx-aurora b');
-          for (let i = 0; i < aur.length; i += 1) add(aur[i], 'aurora', i * 2.1);
-        }
-        add(fxBack.querySelector ? fxBack.querySelector('.fx-rays') : null, 'rays', 0);
-        add(fxBack.querySelector ? fxBack.querySelector('.fx-rings .r1') : null, 'ring1', 0);
-        add(fxBack.querySelector ? fxBack.querySelector('.fx-rings .r2') : null, 'ring2', 0);
-        add(fxBack.querySelector ? fxBack.querySelector('.fx-burst') : null, 'burst', 0);
-        if (fxFront) {
-          add(fxFront.querySelector ? fxFront.querySelector('.fx-beam') : null, 'beam', 0);
-          if (typeof fxFront.querySelectorAll === 'function') {
-            const sp = fxFront.querySelectorAll('.fx-sparks i');
-            for (let i = 0; i < sp.length; i += 1) add(sp[i], 'spark', i * 1.71);
-          }
-        }
-        const shapes = fxBack.querySelector ? fxBack.querySelector('.fx-shapes') : null;
-        if (shapes && shapes.children) {
-          for (let i = 0; i < shapes.children.length; i += 1) {
-            const el = shapes.children[i];
-            const cn = typeof el.className === 'string' ? el.className : '';
-            if (cn.indexOf('fx-eq') >= 0) continue;
-            let kind = '';
-            if (cn.indexOf('shard') >= 0) kind = 'shard';
-            else if (cn.indexOf('sunpaper') >= 0) kind = 'papersun';
-            else if (cn.indexOf('sun') >= 0) kind = 'sun';
-            else if (cn.indexOf('hill') >= 0) kind = 'hill';
-            else if (cn.indexOf('film') >= 0) kind = 'film';
-            else if (cn.indexOf('gate') >= 0) kind = 'gate';
-            else if (cn.indexOf('orbit') >= 0) kind = 'orbit';
-            else if (cn.indexOf('gcard') >= 0) kind = 'gcard';
-            else if (cn.indexOf('bigtype') >= 0) kind = 'bigtype';
-            else if (cn.indexOf('rule') >= 0) kind = 'rule';
-            else if (cn.indexOf('col') >= 0) kind = 'col';
-            else if (cn.indexOf('spot') >= 0) kind = 'spot';
-            else if (cn.indexOf('lyric') >= 0) kind = 'lyric';
-            else if (cn.indexOf('focus-core') >= 0) kind = 'focus';
-            else if (cn.indexOf('focus-dot') >= 0) kind = 'dot';
-            else if (cn.indexOf('smoke') >= 0) kind = 'smoke';
-            else if (cn.indexOf('note') >= 0) kind = 'note';
-            else if (cn.indexOf('pixel-grid') >= 0) kind = 'grid';
-            else if (cn.indexOf('holo-grid') >= 0) kind = 'hologrid';
-            else if (cn.indexOf('scan') >= 0) kind = 'scan';
-            else if (cn.indexOf('petal') >= 0) kind = 'petal';
-            else if (cn.indexOf('radar') >= 0) kind = 'radar';
-            else if (cn.indexOf('filament') >= 0) kind = 'filament';
-            else if (cn.indexOf('amber-line') >= 0) kind = 'amberline';
-            else if (cn.indexOf('reel') >= 0) kind = 'reel';
-            else if (cn.indexOf('tape-line') >= 0) kind = 'tapeline';
-            else if (cn.indexOf('ribbon') >= 0) kind = 'ribbon';
-            else if (cn.indexOf('letter') >= 0) kind = 'letter';
-            else if (cn.indexOf('vu') >= 0) kind = 'vu';
-            if (kind) add(el, kind, i * 1.31);
-          }
-        }
-        return { back: fxBack, front: fxFront, list };
-      } catch {
-        return null;
-      }
-    }
-
-    function resetFoliaMotion(root) {
-      try {
-        if (fxMotifsCache && fxMotifsCache.list) {
-          for (let i = 0; i < fxMotifsCache.list.length; i += 1) {
-            const el = fxMotifsCache.list[i].el;
-            if (el && el.style) {
-              el.style.removeProperty('transform');
-              el.style.removeProperty('opacity');
-            }
-          }
-        }
-      } catch {}
-      fxMotifsCache = null;
-      fxMusicPhase = 0;
-    }
-
-    function updateFoliaMotion(root, frame) {
-      try {
-        if (!root || !root.querySelector) return;
-        const fxBack = root.querySelector('.fs-fx.fs-back');
-        if (!fxBack) return;
-        if (!fxMotifsCache || fxMotifsCache.back !== fxBack) fxMotifsCache = collectFoliaMotion(root);
-        if (!fxMotifsCache) return;
-        const ph = Number(frame.phase) || 0;
-        const energy = Math.max(0, Math.min(1, Number(frame.energyVar) || 0));
-        const bass = Math.max(0, Math.min(1, Number(frame.bass) || 0));
-        const mid = Math.max(0, Math.min(1, Number(frame.mid) || 0));
-        const high = Math.max(0, Math.min(1, Number(frame.high) || 0));
-        const pulse = Math.max(0, Math.min(1, Number(frame.pulse) || 0));
-        const n = (v, d) => Number(v).toFixed(typeof d === 'number' ? d : 2);
-        for (let i = 0; i < fxMotifsCache.list.length; i += 1) {
-          const item = fxMotifsCache.list[i];
-          const el = item.el;
-          const p = item.ph;
-          const cn = typeof el.className === 'string' ? el.className : '';
-          let tf = '';
-          let op = null;
-          switch (item.kind) {
-            case 'aurora':
-              tf = `translate3d(${n(Math.sin(ph * 0.42 + p) * 3.2)}%, ${n(Math.cos(ph * 0.36 + p) * 2.6)}%, 0) scale(${n(0.88 + energy * 0.14 + pulse * 0.10, 3)})`;
-              op = 0.22 + energy * 0.30 + pulse * 0.14;
-              break;
-            case 'rays':
-              tf = `rotate(${n(ph * 9, 1)}deg)`;
-              op = 0.08 + mid * 0.30 + pulse * 0.22;
-              break;
-            case 'ring1':
-              tf = `rotate(${n(ph * 16, 1)}deg)`;
-              op = 0.14 + energy * 0.38 + pulse * 0.32;
-              break;
-            case 'ring2':
-              tf = `rotate(${n(-ph * 24, 1)}deg)`;
-              op = 0.10 + mid * 0.42 + pulse * 0.28;
-              break;
-            case 'burst':
-              tf = `scale(${n(0.62 + pulse * 1.25 + energy * 0.08, 3)})`;
-              op = pulse * 0.72;
-              break;
-            case 'beam':
-              tf = `translate3d(${n(Math.sin(ph * 0.55) * 9)}%, ${n(Math.cos(ph * 0.45) * 5)}%, 0) rotate(8deg)`;
-              op = 0.05 + energy * 0.16 + pulse * 0.12;
-              break;
-            case 'spark':
-              tf = `translate3d(${n(Math.sin(ph * 0.9 + p) * 9, 1)}px, ${n(Math.cos(ph * 0.8 + p) * 11, 1)}px, 0) scale(${n(0.55 + high * 1.5 + pulse * 0.5, 2)})`;
-              op = 0.08 + high * 0.62 + pulse * 0.2;
-              break;
-            case 'shard':
-              tf = `translate3d(${n(Math.sin(ph * 0.6 + p) * 2.4)}vmin, ${n(Math.cos(ph * 0.5 + p) * 1.8)}vmin, 0) rotate(${n(p * 38 + Math.sin(ph * 0.5 + p) * 12 + pulse * 10, 1)}deg) scale(${n(0.82 + bass * 0.28 + pulse * 0.12, 3)})`;
-              op = 0.22 + mid * 0.35 + pulse * 0.2;
-              break;
-            case 'sun':
-              tf = `translate3d(${n(Math.sin(ph * 0.4) * 1.6)}%, ${n(Math.cos(ph * 0.34) * 1.2)}%, 0) scale(${n(0.92 + bass * 0.18 + pulse * 0.08, 3)})`;
-              op = 0.56 + energy * 0.28 + pulse * 0.12;
-              break;
-            case 'hill':
-              tf = `translate3d(${n(Math.sin(ph * 0.35 + p) * 2.2)}%, 0, 0) scaleY(${n(0.94 + bass * 0.10 + pulse * 0.04, 3)})`;
-              break;
-            case 'film': {
-              const dir = cn.indexOf('bot') >= 0 ? 1 : -1;
-              tf = `translate3d(${n(dir * ((ph * 22) % 10))}%, 0, 0)`;
-              op = 0.78 + high * 0.12 + pulse * 0.1;
-              break;
-            }
-            case 'gate':
-              op = 0.18 + high * 0.5 + pulse * 0.25;
-              break;
-            case 'orbit':
-              tf = `rotate(${n((cn.indexOf('o2') >= 0 ? -ph * 22 : ph * 15), 1)}deg) scale(${n(0.92 + bass * 0.10 + pulse * 0.06, 3)})`;
-              op = 0.34 + energy * 0.36 + pulse * 0.2;
-              break;
-            case 'gcard':
-              tf = `translate3d(${n(Math.sin(ph * 0.75 + p) * 3)}vmin, ${n(Math.cos(ph * 0.65 + p) * 3.5 - pulse * 1.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.5 + p) * 8, 1)}deg) scale(${n(0.94 + bass * 0.10 + pulse * 0.06, 3)})`;
-              op = 0.24 + mid * 0.34 + pulse * 0.12;
-              break;
-            case 'bigtype':
-              tf = `translate3d(${n(Math.sin(ph * 0.32) * 3.5)}%, ${n(Math.cos(ph * 0.28) * 1.2)}%, 0) scale(${n(1 + bass * 0.03, 3)})`;
-              op = 0.55 + energy * 0.25;
-              break;
-            case 'rule':
-              tf = `translate3d(${n(Math.sin(ph * 0.45 + p) * 2)}%, 0, 0) scaleX(${n(0.72 + mid * 0.28 + pulse * 0.14, 3)})`;
-              op = 0.30 + mid * 0.35 + pulse * 0.2;
-              break;
-            case 'col':
-              tf = `translate3d(0, ${n(Math.sin(ph * 0.5 + p) * 1.5)}%, 0) scaleY(${n(0.82 + bass * 0.26 + pulse * 0.08, 3)})`;
-              op = 0.5 + energy * 0.25;
-              break;
-            case 'spot':
-              tf = `rotate(${n(-12 + Math.sin(ph * 0.75 + p) * 22 + pulse * 10, 1)}deg) scale(${n(0.94 + bass * 0.12 + pulse * 0.10, 3)})`;
-              op = 0.20 + mid * 0.34 + pulse * 0.24;
-              break;
-            case 'lyric':
-              tf = `translate3d(${n(Math.sin(ph * 0.9 + p) * 1.4)}%, 0, 0) scaleX(${n(0.62 + mid * 0.34 + pulse * 0.2, 3)})`;
-              op = 0.28 + energy * 0.32 + pulse * 0.18;
-              break;
-            case 'focus':
-              tf = `scale(${n(0.84 + bass * 0.22 + pulse * 0.22, 3)})`;
-              op = 0.24 + energy * 0.30 + pulse * 0.22;
-              break;
-            case 'dot':
-              tf = `translate3d(0, ${n(Math.sin(ph * 1.2 + p) * 2.2)}vmin, 0) scale(${n(0.7 + pulse * 1.5 + high * 0.4, 3)})`;
-              op = 0.2 + high * 0.55 + pulse * 0.3;
-              break;
-            case 'smoke':
-              tf = `translate3d(${n(Math.sin(ph * 0.32 + p) * 4.5)}%, ${n(Math.cos(ph * 0.27 + p) * 3.5)}%, 0) scale(${n(0.94 + bass * 0.14 + pulse * 0.08, 3)})`;
-              op = 0.22 + energy * 0.28 + pulse * 0.14;
-              break;
-            case 'note':
-              tf = `translate3d(${n(Math.sin(ph * 0.7 + p) * 2.8)}vmin, ${n(Math.cos(ph * 0.55 + p) * 3.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.6 + p) * 10, 1)}deg) scale(${n(0.88 + mid * 0.18 + pulse * 0.2, 3)})`;
-              op = 0.26 + mid * 0.42 + pulse * 0.16;
-              break;
-            case 'grid':
-              tf = `translate3d(0, ${n(-((ph * 6) % 6))}vmin, 0)`;
-              op = 0.20 + energy * 0.24 + pulse * 0.08;
-              break;
-            case 'scan':
-              tf = `translate3d(0, ${n((ph * 13) % 110)}vh, 0)`;
-              op = 0.16 + high * 0.55 + pulse * 0.25;
-              break;
-            case 'petal':
-              tf = `translate3d(${n(Math.sin(ph * 0.55 + p) * 3.8)}vmin, ${n(Math.cos(ph * 0.45 + p) * 3.2)}vmin, 0) rotate(${n(Math.sin(ph * 0.5 + p) * 24 + p * 30, 1)}deg) scale(${n(0.86 + mid * 0.22 + pulse * 0.14, 3)})`;
-              op = 0.30 + mid * 0.34 + pulse * 0.14;
-              break;
-            case 'papersun':
-              tf = `translate3d(${n(Math.sin(ph * 0.3) * 1.4)}%, 0, 0) scale(${n(0.94 + bass * 0.12 + pulse * 0.06, 3)})`;
-              op = 0.52 + energy * 0.25;
-              break;
-            case 'radar':
-              tf = `rotate(${n(ph * 22 + p * 20, 1)}deg) scale(${n(0.9 + bass * 0.10 + pulse * 0.10, 3)})`;
-              op = 0.16 + mid * 0.38 + pulse * 0.24;
-              break;
-            case 'hologrid':
-              tf = `perspective(42vmin) rotateX(62deg) translate3d(0, ${n((ph * 2.2) % 5)}vmin, 0)`;
-              op = 0.18 + energy * 0.26 + pulse * 0.08;
-              break;
-            case 'filament':
-              tf = `scale(${n(0.88 + bass * 0.16 + pulse * 0.16, 3)})`;
-              op = 0.36 + energy * 0.30 + pulse * 0.22;
-              break;
-            case 'amberline':
-              tf = `scaleX(${n(0.7 + bass * 0.5 + pulse * 0.2, 3)})`;
-              op = 0.35 + energy * 0.4;
-              break;
-            case 'reel':
-              tf = `rotate(${n(ph * 50 + p * 20, 1)}deg) scale(${n(0.9 + bass * 0.08 + pulse * 0.12, 3)})`;
-              op = 0.38 + energy * 0.30 + pulse * 0.14;
-              break;
-            case 'tapeline':
-              tf = `translate3d(${n(Math.sin(ph * 0.8) * 2)}%, 0, 0)`;
-              op = 0.35 + energy * 0.35 + pulse * 0.2;
-              break;
-            case 'ribbon':
-              tf = `translate3d(${n(Math.sin(ph * 0.42 + p) * 5)}%, ${n(Math.cos(ph * 0.34 + p) * 2.5)}%, 0) rotate(${n(Math.sin(ph * 0.32 + p) * 7, 1)}deg) scale(${n(0.94 + energy * 0.12 + pulse * 0.08, 3)})`;
-              op = 0.28 + energy * 0.28 + pulse * 0.14;
-              break;
-            case 'letter':
-              tf = `translate3d(0, ${n((cn.indexOf('top') >= 0 ? -1 : 1) * (energy * 1.4))}vmin, 0)`;
-              break;
-            case 'vu':
-              op = 0.5 + energy * 0.4 + pulse * 0.1;
-              break;
-            default:
-              break;
-          }
-          if (el.style) {
-            if (tf) el.style.transform = tf;
-            if (op !== null) el.style.opacity = n(op, 3);
-          }
-        }
+        const scene = FOLIA_SCENES[skinId] || FOLIA_SCENES['prism-stage'];
+        ctx.save();
+        scene(ctx, audio);
+        ctx.restore();
       } catch {}
     }
 
@@ -1986,9 +2423,9 @@ module.exports = defineMelunePlugin({
               now: nowSafe,
               phase: fxMusicPhase,
               flux,
+              skinId,
             };
             drawFoliaFx(rootNow, frame);
-            updateFoliaMotion(rootNow, frame);
           }
           beatRaf = requestAnimationFrame(step);
         } catch {
@@ -2048,7 +2485,6 @@ module.exports = defineMelunePlugin({
       const skin = getSkin(prefs.selectedSkin);
       if (isPlainStage(skin)) {
         stopBeatLoop();
-        resetFoliaMotion(root);
         removeFxLayer(root);
         clearReactiveVars(root);
         try {
@@ -2071,7 +2507,6 @@ module.exports = defineMelunePlugin({
       } catch {}
       if (!isReactive) {
         stopBeatLoop();
-        resetFoliaMotion(root);
         clearReactiveVars(root);
         return;
       }
@@ -2079,7 +2514,6 @@ module.exports = defineMelunePlugin({
         startBeatLoop(root, skin.id);
       } else {
         stopBeatLoop();
-        resetFoliaMotion(root);
         zeroReactiveVars(root);
       }
     }
@@ -2834,7 +3268,7 @@ module.exports = defineMelunePlugin({
           type: 'hero-banner',
           compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `15 个特效舞台 + 3 个宿主原生效果 · 当前：${curSkin.label} · ${platformLabel}`,
+          subtitle: `23 个特效舞台（四类引擎各 6 种）+ 3 个宿主原生效果 · 当前：${curSkin.label} · ${platformLabel}`,
           tone: 'emerald',
           stats: [
             { label: '当前皮肤舞台', value: curSkin.label },
@@ -2856,8 +3290,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'notice',
           tone: 'info',
-          title: `横屏舞台：${ALL_STAGES.length} 个舞台样式（15 特效 + 3 宿主原生）`,
-          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧首位「默认」分类包含宿主原生的默认舞台、矩阵引擎、3D 引擎与时钟屏保（不加任何皮肤主题与 FX 动效），其后是「经典 / 律动 / 趣玩 / 怀旧」；右侧每张卡片都是完整横屏舞台卡面（封面或矩阵/3D 墙/黑胶时钟微缩界面 + 标题歌词 + 进度条 + HUD），14 套特效舞台支持随真实音乐驱动的动态图形、径向频谱画布与逐频段均衡器，当前舞台带主题色描边与对勾。',
+          title: `横屏舞台：${ALL_STAGES.length} 个舞台样式（23 特效 · 四类各 6 种 + 3 宿主原生）`,
+          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧首位「默认」分类包含宿主原生的默认舞台、矩阵引擎、3D 引擎与时钟屏保（不加任何皮肤主题与 FX 动效），其后是「经典 / 律动 / 趣玩 / 怀旧」；右侧每张卡片都是完整横屏舞台卡面（封面或矩阵/3D 墙/黑胶时钟微缩界面 + 标题歌词 + 进度条 + HUD），23 套特效舞台（沉浸 / 矩阵 / 3D / 时钟各 6 种）均拥有独一无二的 Canvas 视觉场景与真实音频映射，动画互不重复，当前舞台带主题色描边与对勾。',
         },
         ...(hasLandscapeStage
           ? []
@@ -3220,7 +3654,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重写',
-          text: '14 套特效舞台 + 1 个默认舞台 + 3 个宿主原生效果（矩阵引擎 / 3D 引擎 / 时钟屏保）全部注册为独立横屏舞台（registerLandscapeStage），宿主当前只开放 4 类渲染引擎，本插件在每类引擎之上为舞台分别做了独立主题层、专属动态图形与完整舞台参数；默认分类中的默认舞台与三个宿主原生效果都不加载任何皮肤主题、FX 层与律动变量，完全恢复宿主原生界面。右上角「皮肤」按钮打开全屏皮肤画廊（左侧首位「默认」含默认舞台 / 矩阵引擎 / 3D 引擎 / 时钟屏保，其后经典 / 律动 / 趣玩 / 怀旧，右侧完整舞台卡面预览 + 主题色选中对勾）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
+          text: '23 套特效舞台（四类引擎各 6 种）+ 1 个默认舞台 + 3 个宿主原生效果（矩阵引擎 / 3D 引擎 / 时钟屏保）全部注册为独立横屏舞台（registerLandscapeStage），每套特效舞台都有独立主题层、独立 Canvas 场景动画、完整舞台参数与卡面；默认分类中的默认舞台与三个宿主原生效果都不加载任何皮肤主题、FX 层与律动变量，完全恢复宿主原生界面。右上角「皮肤」按钮打开全屏皮肤画廊（左侧首位「默认」含默认舞台 / 矩阵引擎 / 3D 引擎 / 时钟屏保，其后经典 / 律动 / 趣玩 / 怀旧，右侧完整舞台卡面预览 + 主题色选中对勾）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
         },
         {
           type: 'kv-grid',
@@ -3259,7 +3693,7 @@ module.exports = defineMelunePlugin({
         else bodyBlocks = renderLookTab(curSkinId, enabledSkinCount, skinCustomized);
 
         return {
-          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · 15 特效 + 3 原生舞台 · 五类设置分区`,
+          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · 23 特效（四类各 6 种）+ 3 原生舞台 · 五类设置分区`,
           sections: [
             {
               blocks: [
