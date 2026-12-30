@@ -1,10 +1,15 @@
 /**
- * melune-folia (镜面画廊) — v3.5.4
+ * melune-folia (镜面画廊) — v3.5.5
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 横屏四大舞台: 沉浸工作台 (studio) + 封面矩阵 (mosaic)
  *    + 3D 封面墙 (coverflow) + 黑胶时钟屏保 (clock)
+ * v3.5.5: default landscape entry stage always starts from Studio; register every
+ *        stage with shortLabel "皮肤" so host top-right mode-switch button becomes a
+ *        Skin button cycling Studio / Mosaic / CoverFlow / Clock; rebuild Look tab to
+ *        avoid hero-banner overlap (badge/buttons removed, previews moved to button-row);
+ *        storage v7 migrates all old prefs and resets defaultStage to Studio once.
  * v3.5.4: declare player.control permission so host grants player bridge instead of
  *        throwing "未获得权限：player.control" during setup; guard player hook with
  *        try/catch so the whole plugin still loads on permission-restricted hosts.
@@ -16,8 +21,9 @@
  *        5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
  */
 
-const PLUGIN_VERSION = '3.5.4';
-const STORAGE_KEY = 'folia.prefs.v6';
+const PLUGIN_VERSION = '3.5.5';
+const STORAGE_KEY = 'folia.prefs.v7';
+const LEGACY_KEY_V6 = 'folia.prefs.v6';
 const LEGACY_KEY_V5 = 'folia.prefs.v5';
 const LEGACY_KEY_V4 = 'folia.prefs.v4';
 const LEGACY_KEY_V3 = 'folia.prefs.v3';
@@ -405,8 +411,8 @@ const STYLE_PRESETS = [
 ];
 
 const DEFAULT_PREFS = {
-  activeUiTab: 'portrait', // 'portrait' | 'landscape' (setup upgrades mobile default to landscape)
-  defaultStage: 'studio', // studio | mosaic | coverflow | clock (persisted plugin-side)
+  activeUiTab: 'landscape', // 'portrait' | 'landscape' (setup falls back to portrait when host lacks stage API)
+  defaultStage: 'studio', // default landscape entry is always Studio; other stages switch via top-right Skin button
   activePanelTab: 'look', // look | audio | lyrics | system | about
   selectedPreset: 'coda-gallery', // preset id | custom
   portraitDefaultTab: 'albums',
@@ -538,33 +544,32 @@ module.exports = defineMelunePlugin({
     const isDesktop = Boolean(ctx.env && ctx.env.isDesktop);
     const platformLabel = isDesktop ? '电脑端' : '手机端';
     const hasLandscapeStage = typeof ctx.registerLandscapeStage === 'function';
-    const savedV6 = await ctx.storage.get(STORAGE_KEY, null);
-    const legacyV5 = savedV6 || (await ctx.storage.get(LEGACY_KEY_V5, null));
+    const savedV7 = await ctx.storage.get(STORAGE_KEY, null);
+    const legacyV6 = savedV7 || (await ctx.storage.get(LEGACY_KEY_V6, null));
+    const legacyV5 = legacyV6 || (await ctx.storage.get(LEGACY_KEY_V5, null));
     const legacyV4 = legacyV5 || (await ctx.storage.get(LEGACY_KEY_V4, null));
     const legacyV3 = legacyV4 || (await ctx.storage.get(LEGACY_KEY_V3, null));
     const legacyV2 = legacyV3 || (await ctx.storage.get(LEGACY_KEY_V2, null));
     const legacyV1 = legacyV2 || (await ctx.storage.get(LEGACY_KEY_V1, null));
-    const hostStage = ctx.ui && typeof ctx.ui.getLandscapeStage === 'function' ? ctx.ui.getLandscapeStage() : 'studio';
-    const safeHostStage = ['studio', 'mosaic', 'coverflow', 'clock'].includes(hostStage) ? hostStage : 'studio';
     const initialDefault = {
       ...DEFAULT_PREFS,
       activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-      defaultStage: safeHostStage,
+      defaultStage: 'studio',
     };
     let prefs = sanitizePrefs(legacyV1 || initialDefault);
-    // v5 and older had no defaultStage and stored portrait as the mobile default. Upgrade once:
-    // default to the landscape entry stage on both platforms when the host supports it.
-    if (!savedV6) {
+    // v7 migration: default landscape entry is always Studio; other stages are switched
+    // at runtime from the host top-right Skin button (shortLabel "皮肤").
+    if (!savedV7) {
       prefs = {
         ...prefs,
         activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-        defaultStage: legacyV5 && legacyV5.defaultStage ? prefs.defaultStage : safeHostStage,
+        defaultStage: 'studio',
       };
     }
     if (!hasLandscapeStage) {
       prefs = { ...prefs, activeUiTab: 'portrait' };
     }
-    if (!savedV6) {
+    if (!savedV7) {
       await ctx.storage.set(STORAGE_KEY, prefs);
     }
     let pendingClockOpen = false;
@@ -594,7 +599,7 @@ module.exports = defineMelunePlugin({
         ctx.registerLandscapeStage({
           id: 'studio',
           label: '沉浸工作台',
-          shortLabel: '沉浸台',
+          shortLabel: '皮肤',
           engine: 'landscape-studio',
           opaque: false,
           supportsPortraitWall: true,
@@ -608,7 +613,7 @@ module.exports = defineMelunePlugin({
         ctx.registerLandscapeStage({
           id: 'mosaic',
           label: '镜面画廊 · 封面矩阵',
-          shortLabel: '封面矩阵',
+          shortLabel: '皮肤',
           engine: 'folia-canvas-mosaic',
           opaque: true,
           supportsPortraitWall: true,
@@ -634,7 +639,7 @@ module.exports = defineMelunePlugin({
         ctx.registerLandscapeStage({
           id: 'coverflow',
           label: '3D 封面墙',
-          shortLabel: '3D 封面',
+          shortLabel: '皮肤',
           engine: 'coverflow-3d',
           opaque: false,
           supportsPortraitWall: true,
@@ -656,7 +661,7 @@ module.exports = defineMelunePlugin({
         ctx.registerLandscapeStage({
           id: 'clock',
           label: '黑胶时钟屏保',
-          shortLabel: '黑胶时钟',
+          shortLabel: '皮肤',
           engine: 'folia-vinyl-clock',
           opaque: true,
           supportsPortraitWall: false,
@@ -686,7 +691,7 @@ module.exports = defineMelunePlugin({
     try {
       if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
         ctx.player.onTrackChange((track) => {
-          if (!track || !pendingClockOpen || !hasLandscapeStage || prefs.defaultStage !== 'clock') return;
+          if (!track || !pendingClockOpen || !hasLandscapeStage) return;
           pendingClockOpen = false;
           openClockNow();
         });
@@ -707,30 +712,51 @@ module.exports = defineMelunePlugin({
       const curPreset = getPreset(curPresetId);
       const blocks = [
         {
+          // Clean hero: no badge / action buttons inside, avoiding narrow-screen text overlap.
           type: 'hero-banner',
-          compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `${STYLE_PRESETS.length} 套预设播放样式 · 已适配${platformLabel} · 预设与默认舞台永久记住`,
-          badge: curPresetId === 'custom' ? '自定义' : curPreset.label,
+          subtitle: `${STYLE_PRESETS.length} 套皮肤预设 · 默认横屏入口：沉浸台 · ${platformLabel}`,
           tone: 'emerald',
           stats: [
-            { label: '当前舞台', value: stageLabel(curStage) },
-            { label: '启用数量', value: `${enabledStageCount}/4` },
+            { label: '当前皮肤', value: curPresetId === 'custom' ? '自定义' : curPreset.label },
+            { label: '启用舞台', value: `${enabledStageCount}/4` },
           ],
-          primaryAction: {
-            label: '预览封面矩阵',
-            action: 'previewLandscapeMosaic',
-            disabled: !prefs.enableMosaic || !hasLandscapeStage,
-          },
-          secondaryAction: {
-            label: '预览 3D 封面',
-            action: 'previewLandscapeCoverFlow',
-            disabled: !prefs.enableCoverFlow || !hasLandscapeStage,
-          },
+        },
+        {
+          type: 'button-row',
+          buttons: [
+            {
+              id: 'quick-studio',
+              label: '进入沉浸台',
+              action: 'previewLandscapeStudio',
+              variant: 'primary',
+              disabled: !prefs.enableStudio || !hasLandscapeStage,
+            },
+            {
+              id: 'quick-mosaic',
+              label: '封面矩阵',
+              action: 'previewLandscapeMosaic',
+              variant: 'secondary',
+              disabled: !prefs.enableMosaic || !hasLandscapeStage,
+            },
+            {
+              id: 'quick-coverflow',
+              label: '3D 封面',
+              action: 'previewLandscapeCoverFlow',
+              variant: 'secondary',
+              disabled: !prefs.enableCoverFlow || !hasLandscapeStage,
+            },
+          ],
+        },
+        {
+          type: 'notice',
+          tone: 'info',
+          title: '默认横屏入口：沉浸台',
+          text: '进入横屏默认从沉浸台开始；右上角「皮肤」按钮点一下即可在 沉浸台 / 封面矩阵 / 3D 封面 / 黑胶时钟 间循环切换。',
         },
         {
           type: 'filter-chips',
-          title: '预设播放样式（点击套用并永久记住）',
+          title: '皮肤预设（点击套用并永久记住）',
           items: STYLE_PRESETS.map((p) =>
             chip(`preset-${p.id}`, p.label, curPresetId === p.id, 'applyPreset', { id: p.id }),
           ),
@@ -742,7 +768,7 @@ module.exports = defineMelunePlugin({
                 type: 'notice',
                 tone: 'warning',
                 title: `当前${platformLabel}未开放横屏舞台`,
-                text: '仍可使用竖版视界、预设样式与全部参数设置；横屏舞台按钮已自动收起，不影响已保存的预设记录。',
+                text: '仍可使用竖版视界、皮肤预设与全部参数设置；横屏舞台按钮已自动收起，不影响已保存的预设记录。',
               },
             ]),
         {
@@ -750,33 +776,14 @@ module.exports = defineMelunePlugin({
           tone: 'info',
           title:
             curPresetId === 'custom'
-              ? '自定义样式'
+              ? '自定义皮肤'
               : presetCustomized
-                ? `已选预设：${curPreset.title}（已微调）`
-                : `当前预设：${curPreset.title}`,
+                ? `已选皮肤：${curPreset.title}（已微调）`
+                : `当前皮肤：${curPreset.title}`,
           text:
             curPresetId === 'custom'
-              ? '当前参数为自定义组合；可在「音频 / 歌词」页微调，或点选上方预设一键恢复。'
+              ? '当前参数为自定义组合；可在「音频 / 歌词」页微调，或点选上方皮肤预设一键恢复。'
               : `${curPreset.desc} ${curPreset.source}。${presetCustomized ? ' 最近选择的预设仍已记住。' : ' 已记住该预设，下次打开仍保持。'}`,
-        },
-        {
-          type: 'filter-chips',
-          title: '默认横屏入口舞台（点击记住并生效）',
-          items: [
-            chip('def-studio', '沉浸台', curStage === 'studio', 'setDefaultStage', { stage: 'studio' }),
-            chip('def-mosaic', '封面矩阵', curStage === 'mosaic', 'setDefaultStage', { stage: 'mosaic' }),
-            chip('def-coverflow', '3D 封面', curStage === 'coverflow', 'setDefaultStage', { stage: 'coverflow' }),
-            chip('def-clock', '黑胶时钟', curStage === 'clock', 'setDefaultStage', { stage: 'clock' }),
-          ],
-        },
-        {
-          type: 'notice',
-          tone: 'info',
-          title: `默认横屏入口：${stageLabel(curStage)}`,
-          text:
-            curStage === 'clock'
-              ? '已记住黑胶时钟；点击上方或下方「黑胶时钟」会直接进入时钟屏保，当前无歌曲时会在开始播放后自动进入。'
-              : '已记住该默认舞台，下次横屏入口与面板均保持此选择；黑胶时钟同样会持久记录并直接进入。',
         },
         {
           type: 'toggle',
@@ -1283,16 +1290,30 @@ module.exports = defineMelunePlugin({
           ctx.ui.toast(`已记住默认横屏舞台：${stageLabel(stage)}`);
           return;
         }
+        if (action === 'previewLandscapeStudio') {
+          if (!hasLandscapeStage) {
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
+            return;
+          }
+          await savePrefs({ enableStudio: true, activeUiTab: 'landscape' });
+          if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('studio');
+          else {
+            ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('studio');
+            ctx.ui.toast('旋转至横屏即可进入沉浸台');
+          }
+          return;
+        }
         if (action === 'previewLandscapeMosaic') {
           if (!hasLandscapeStage) {
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          await savePrefs({ enableMosaic: true, defaultStage: 'mosaic', activeUiTab: 'landscape' });
+          // Preview only: default entry stays Studio; the host top-right Skin button switches stages at runtime.
+          await savePrefs({ enableMosaic: true, activeUiTab: 'landscape' });
           if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('mosaic');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('mosaic');
-            ctx.ui.toast('已记住封面矩阵为默认舞台，旋转至横屏即可体验');
+            ctx.ui.toast('旋转至横屏即可体验封面矩阵');
           }
           return;
         }
@@ -1301,11 +1322,12 @@ module.exports = defineMelunePlugin({
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          await savePrefs({ enableCoverFlow: true, defaultStage: 'coverflow', activeUiTab: 'landscape' });
+          // Preview only: do not overwrite defaultStage (default entry remains Studio).
+          await savePrefs({ enableCoverFlow: true, activeUiTab: 'landscape' });
           if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('coverflow');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('coverflow');
-            ctx.ui.toast('已记住 3D 封面墙为默认舞台，旋转至横屏即可体验');
+            ctx.ui.toast('旋转至横屏即可体验 3D 封面墙');
           }
           return;
         }
@@ -1314,13 +1336,14 @@ module.exports = defineMelunePlugin({
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          await savePrefs({ enableClock: true, defaultStage: 'clock', activeUiTab: 'landscape' });
+          // Preview only: default entry stays Studio; clock opens via previewLandscapeStage immediately or on next play.
+          await savePrefs({ enableClock: true, activeUiTab: 'landscape' });
           if (hasCurrentTrack() && openClockNow()) {
             pendingClockOpen = false;
-            ctx.ui.toast('已记住黑胶时钟为默认舞台，正在进入时钟屏保');
+            ctx.ui.toast('正在进入黑胶时钟屏保');
           } else {
             pendingClockOpen = true;
-            ctx.ui.toast('已记住黑胶时钟为默认舞台，播放歌曲后自动进入');
+            ctx.ui.toast('开始播放后自动进入黑胶时钟屏保');
           }
           return;
         }
