@@ -1,10 +1,13 @@
 /**
- * melune-folia (镜面画廊) — v3.5.3
+ * melune-folia (镜面画廊) — v3.5.4
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 横屏四大舞台: 沉浸工作台 (studio) + 封面矩阵 (mosaic)
  *    + 3D 封面墙 (coverflow) + 黑胶时钟屏保 (clock)
+ * v3.5.4: declare player.control permission so host grants player bridge instead of
+ *        throwing "未获得权限：player.control" during setup; guard player hook with
+ *        try/catch so the whole plugin still loads on permission-restricted hosts.
  * v3.5.3: mobile defaults to the landscape entry stage; defaultStage is persisted
  *        (including vinyl clock, which the host setLandscapeStage ignores) and clock
  *        opens immediately when a track is ready; 14 stored presets.
@@ -13,7 +16,7 @@
  *        5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
  */
 
-const PLUGIN_VERSION = '3.5.3';
+const PLUGIN_VERSION = '3.5.4';
 const STORAGE_KEY = 'folia.prefs.v6';
 const LEGACY_KEY_V5 = 'folia.prefs.v5';
 const LEGACY_KEY_V4 = 'folia.prefs.v4';
@@ -680,12 +683,20 @@ module.exports = defineMelunePlugin({
         ctx.ui.setLandscapeStage(prefs.defaultStage);
       } catch {}
     }
-    if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
-      ctx.player.onTrackChange((track) => {
-        if (!track || !pendingClockOpen || !hasLandscapeStage || prefs.defaultStage !== 'clock') return;
-        pendingClockOpen = false;
-        openClockNow();
-      });
+    try {
+      if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
+        ctx.player.onTrackChange((track) => {
+          if (!track || !pendingClockOpen || !hasLandscapeStage || prefs.defaultStage !== 'clock') return;
+          pendingClockOpen = false;
+          openClockNow();
+        });
+      }
+    } catch (err) {
+      // Host sandbox throws when player.control is not granted (e.g. old host or revoked permission).
+      // Never let optional clock auto-open hook abort the whole plugin setup.
+      try {
+        ctx.log('warn', `player.control 不可用，已跳过开播自动进入黑胶时钟：${err && err.message ? err.message : err}`);
+      } catch {}
     }
     ctx.log(
       'info',

@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.5.3",
+      "version": "3.5.4",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.5.3 小版本更新：手机端默认横屏入口舞台，点击「黑胶时钟」会写入独立 defaultStage 持久字段并直接进入时钟屏保（宿主 setLandscapeStage 不接受 clock，改由 previewLandscapeStage 立即打开，无歌曲时待开始播放自动进入）；存储升级 folia.prefs.v6，自动迁移 v5/v4/v3/v2/v1 旧偏好，且旧版手机端 portrait 默认只迁移一次。新增 YesPlay 琥珀、MusicFree 磁带、Folia 夜幕、IMAX 银幕、KTV 大字、爵士吧台、赛博街机、日光口袋 8 套预设，共 14 套预设播放样式；保留外观 / 音频 / 歌词 / 系统 / 关于五类分区。",
-      "tagline": "手机端默认横屏入口 · 14 套预设样式 · 黑胶时钟持久记住并直接进入",
+      "description": "v3.5.4 小版本更新：修复开启插件时宿主报「插件「melune-folia」未获得权限：player.control」并被卸载的问题——清单正式声明 player.control 权限，宿主更新后即授予播放桥接；同时给 onTrackChange 回调加 try/catch 兜底，旧宿主或未授权时只跳过「开播自动进入黑胶时钟」，不再阻塞插件启动。保留手机端默认横屏入口舞台、黑胶时钟 defaultStage 持久记录并直接进入、14 套预设播放样式与外观 / 音频 / 歌词 / 系统 / 关于五类分区。",
+      "tagline": "修复 player.control 权限报错 · 手机端默认横屏入口 · 14 套预设样式 · 黑胶时钟持久可用",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,12 +56,16 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "96fbb27c905e16331ec000d448e34b8d7e25290e59a63e4ebd4a3750ff7972a1",
+      "sha256": "0222ba0eca11ae7df8c36858e5506b37fe65515beb215ccca2a1eafec0793c24",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",
         "ui.panel",
-        "landscape.stage"
+        "landscape.stage",
+        "player.control"
+      ],
+      "hostPermissions": [
+        "player.control"
       ],
       "homepage": "https://github.com/forget-worried/mielune-thirdparty-plugins/tree/main/mielune-thirdparty-plugins/plugins/melune-folia",
       "downloadUrl": "https://raw.githubusercontent.com/forget-worried/mielune-thirdparty-plugins/main/mielune-thirdparty-plugins/plugins/melune-folia/index.js"

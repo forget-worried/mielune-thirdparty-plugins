@@ -416,29 +416,31 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      assert.strictEqual(manifest.name, '镜面画廊', 'Folia 3.5.3：改名「镜面画廊」');
-      assert.strictEqual(manifest.version, '3.5.3', 'Folia 3.5.3：版本号正确');
-      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], 'Folia 3.5.3：声明手机端与电脑端全平台');
+      assert.strictEqual(manifest.name, '镜面画廊', 'Folia 3.5.4：改名「镜面画廊」');
+      assert.strictEqual(manifest.version, '3.5.4', 'Folia 3.5.4：版本号正确');
+      assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], 'Folia 3.5.4：声明手机端与电脑端全平台');
+      assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), 'Folia 3.5.4：permissions 正式声明 player.control，宿主运行时才会授予播放桥接');
+      assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), 'Folia 3.5.4：hostPermissions 同步声明 player.control');
       const seg = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented');
-      assert.deepStrictEqual(seg.options.map((o) => o.label), ['外观', '音频', '歌词', '系统', '关于'], 'Folia 3.5.3：五类分段页签齐全');
+      assert.deepStrictEqual(seg.options.map((o) => o.label), ['外观', '音频', '歌词', '系统', '关于'], 'Folia 3.5.4：五类分段页签齐全');
       for (const tab of ['look', 'audio', 'lyrics', 'system', 'about']) {
         await panel.onAction('switchPanelTab', { id: 'foliaPanelTab', value: tab });
         const v = panel.render();
         validateView(v, manifest.id);
-        assert.ok(v.sections[1].blocks.length > 0, `Folia 3.5.3：${tab} 页签有内容`);
+        assert.ok(v.sections[1].blocks.length > 0, `Folia 3.5.4：${tab} 页签有内容`);
       }
       await panel.onAction('switchPanelTab', { id: 'foliaPanelTab', value: 'look' });
       const lookChips = panel.render().sections[1].blocks.find((b) => b.type === 'filter-chips');
-      assert.strictEqual(lookChips.items.length, 14, 'Folia 3.5.3：提供 14 套预设播放样式');
+      assert.strictEqual(lookChips.items.length, 14, 'Folia 3.5.4：提供 14 套预设播放样式');
       await panel.onAction('applyPreset', { id: 'neon-pulse' });
       const cf = stages.find((x) => x.id === 'coverflow');
       const mosaic = stages.find((x) => x.id === 'mosaic');
-      assert.ok(cf && cf.options.coverFlowStyle === 'aurora' && cf.options.coverFlowScale === 'compact' && cf.options.showVinyl === true, 'Folia 3.5.3：预设套用写入 3D 封面参数');
-      assert.ok(mosaic && mosaic.options.gap === 0 && mosaic.options.contrast === 'high' && mosaic.options.highlightGlow === true, 'Folia 3.5.3：预设套用写入矩阵/对比度/高光参数');
-      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).selectedPreset, 'neon-pulse', 'Folia 3.5.3：预设选择独立持久记录到 folia.prefs.v6');
+      assert.ok(cf && cf.options.coverFlowStyle === 'aurora' && cf.options.coverFlowScale === 'compact' && cf.options.showVinyl === true, 'Folia 3.5.4：预设套用写入 3D 封面参数');
+      assert.ok(mosaic && mosaic.options.gap === 0 && mosaic.options.contrast === 'high' && mosaic.options.highlightGlow === true, 'Folia 3.5.4：预设套用写入矩阵/对比度/高光参数');
+      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).selectedPreset, 'neon-pulse', 'Folia 3.5.4：预设选择独立持久记录到 folia.prefs.v6');
 
       await panel.onAction('applyPreset', { id: 'cyber-arcade' });
-      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).selectedPreset, 'cyber-arcade', 'Folia 3.5.3：新增赛博街机预设可直接套用');
+      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).selectedPreset, 'cyber-arcade', 'Folia 3.5.4：新增赛博街机预设可直接套用');
       await panel.onAction('applyPreset', { id: 'neon-pulse' });
 
       const restart = makeCtx();
@@ -447,19 +449,19 @@ async function main() {
       await restartPlugin.setup(restart.ctx);
       const restartChips = restart.getPanel().render().sections[1].blocks.find((b) => b.type === 'filter-chips');
       const restartNeon = restartChips.items.find((i) => i.id === 'preset-neon-pulse');
-      assert.ok(restartNeon && restartNeon.active === true, 'Folia 3.5.3：重启插件后仍高亮上次选中的预设');
-      assert.strictEqual(restart.stages.find((x) => x.id === 'coverflow').options.coverFlowScale, 'compact', 'Folia 3.5.3：重启插件后预设参数仍生效');
+      assert.ok(restartNeon && restartNeon.active === true, 'Folia 3.5.4：重启插件后仍高亮上次选中的预设');
+      assert.strictEqual(restart.stages.find((x) => x.id === 'coverflow').options.coverFlowScale, 'compact', 'Folia 3.5.4：重启插件后预设参数仍生效');
 
       const mobile = makeCtx();
       mobile.ctx.env = { platform: 'android', os: 'android', isDesktop: false };
       const mobilePlugin = loadPlugin(code, mobile.ctx);
       await mobilePlugin.setup(mobile.ctx);
-      assert.strictEqual(mobile.stages.length, 4, 'Folia 3.5.3：手机端正常注册四个舞台');
+      assert.strictEqual(mobile.stages.length, 4, 'Folia 3.5.4：手机端正常注册四个舞台');
       const mobilePrefs = JSON.parse(mobile.store.get('folia.prefs.v6'));
-      assert.strictEqual(mobilePrefs.activeUiTab, 'landscape', 'Folia 3.5.3：手机端默认横屏入口舞台');
-      assert.strictEqual(mobilePrefs.defaultStage, 'studio', 'Folia 3.5.3：默认舞台有独立持久字段');
+      assert.strictEqual(mobilePrefs.activeUiTab, 'landscape', 'Folia 3.5.4：手机端默认横屏入口舞台');
+      assert.strictEqual(mobilePrefs.defaultStage, 'studio', 'Folia 3.5.4：默认舞台有独立持久字段');
       await mobile.getPanel().onAction('applyPreset', { id: 'daylight-paper' });
-      assert.strictEqual(JSON.parse(mobile.store.get('folia.prefs.v6')).selectedPreset, 'daylight-paper', 'Folia 3.5.3：手机端预设同样持久记录');
+      assert.strictEqual(JSON.parse(mobile.store.get('folia.prefs.v6')).selectedPreset, 'daylight-paper', 'Folia 3.5.4：手机端预设同样持久记录');
       const crossDesk = makeCtx();
       for (const [k, v] of mobile.store.entries()) crossDesk.store.set(k, v);
       crossDesk.ctx.env = { platform: 'desktop', os: 'windows', isDesktop: true };
@@ -468,9 +470,9 @@ async function main() {
       await crossDesk.getPanel().onAction('switchPanelTab', { id: 'foliaPanelTab', value: 'system' });
       const deskSystem = crossDesk.getPanel().render().sections[1].blocks;
       const deskSeg = deskSystem.find((b) => b.type === 'segmented' && b.id === 'foliaUiTab');
-      assert.strictEqual(deskSeg.value, 'landscape', 'Folia 3.5.3：电脑端继承已保存的横屏选择');
+      assert.strictEqual(deskSeg.value, 'landscape', 'Folia 3.5.4：电脑端继承已保存的横屏选择');
       await crossDesk.getPanel().onAction('switchUiTab', { value: 'portrait' });
-      assert.strictEqual(JSON.parse(crossDesk.store.get('folia.prefs.v6')).activeUiTab, 'portrait', 'Folia 3.5.3：手动切回竖版后持久保存');
+      assert.strictEqual(JSON.parse(crossDesk.store.get('folia.prefs.v6')).activeUiTab, 'portrait', 'Folia 3.5.4：手动切回竖版后持久保存');
 
       const noStage = makeCtx();
       delete noStage.ctx.registerLandscapeStage;
@@ -479,41 +481,53 @@ async function main() {
       await noStage.getPanel().onAction('switchUiTab', { value: 'landscape' });
       await noStage.getPanel().onAction('switchPanelTab', { id: 'foliaPanelTab', value: 'system' });
       const noStageSeg = noStage.getPanel().render().sections[1].blocks.find((b) => b.type === 'segmented' && b.id === 'foliaUiTab');
-      assert.strictEqual(noStageSeg.value, 'portrait', 'Folia 3.5.3：宿主未开放横屏舞台时自动回退竖版视界');
+      assert.strictEqual(noStageSeg.value, 'portrait', 'Folia 3.5.4：宿主未开放横屏舞台时自动回退竖版视界');
 
       // 黑胶时钟：宿主 setLandscapeStage 不接受 clock，插件侧必须持久记录并可直接进入
       playerState.current = null;
       uiStageCalls.preview.length = 0;
       await panel.onAction('setDefaultStage', { stage: 'clock' });
-      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).defaultStage, 'clock', 'Folia 3.5.3：黑胶时钟默认舞台写入持久记录');
-      assert.strictEqual(uiStageCalls.preview.length, 0, 'Folia 3.5.3：无歌曲时不强行打开时钟屏保');
-      assert.ok(toasts.some((t) => String(t).includes('黑胶时钟')), 'Folia 3.5.3：无歌曲时提示已记住黑胶时钟');
+      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).defaultStage, 'clock', 'Folia 3.5.4：黑胶时钟默认舞台写入持久记录');
+      assert.strictEqual(uiStageCalls.preview.length, 0, 'Folia 3.5.4：无歌曲时不强行打开时钟屏保');
+      assert.ok(toasts.some((t) => String(t).includes('黑胶时钟')), 'Folia 3.5.4：无歌曲时提示已记住黑胶时钟');
       playerState.current = { id: 'clock-test', title: '黑胶时钟测试', artist: '测试歌手' };
       const onTrack = trackHandler();
       if (typeof onTrack === 'function') onTrack(playerState.current);
-      assert.ok(uiStageCalls.preview.includes('clock'), 'Folia 3.5.3：开始播放后自动进入黑胶时钟舞台');
+      assert.ok(uiStageCalls.preview.includes('clock'), 'Folia 3.5.4：开始播放后自动进入黑胶时钟舞台');
       await panel.onAction('previewLandscapeClock', {});
-      assert.ok(uiStageCalls.preview.filter((s) => s === 'clock').length >= 2, 'Folia 3.5.3：点击黑胶时钟立即预览并记住');
-      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).defaultStage, 'clock', 'Folia 3.5.3：点击预览后仍保持黑胶时钟持久记录');
+      assert.ok(uiStageCalls.preview.filter((s) => s === 'clock').length >= 2, 'Folia 3.5.4：点击黑胶时钟立即预览并记住');
+      assert.strictEqual(JSON.parse(store.get('folia.prefs.v6')).defaultStage, 'clock', 'Folia 3.5.4：点击预览后仍保持黑胶时钟持久记录');
 
       await panel.onAction('setCoverFlowSpread', { value: 'balanced' });
-      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.coverFlowSpread, 'compact', 'Folia 3.5.3：旧 balanced 取值归一为宿主可识别的 compact');
+      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.coverFlowSpread, 'compact', 'Folia 3.5.4：旧 balanced 取值归一为宿主可识别的 compact');
       await panel.onAction('setCoverFlowScale', { value: 'standard' });
-      assert.ok(stages.find((x) => x.id === 'coverflow').options.coverFlowScale === 'standard', 'Folia 3.5.3：补齐标准主卡尺寸');
+      assert.ok(stages.find((x) => x.id === 'coverflow').options.coverFlowScale === 'standard', 'Folia 3.5.4：补齐标准主卡尺寸');
       const tweaked = panel.render().sections[1].blocks.find((b) => b.type === 'notice' && String(b.title || '').includes('已微调'));
-      assert.ok(tweaked, 'Folia 3.5.3：微调参数后仍保留并标注上次所选预设');
+      assert.ok(tweaked, 'Folia 3.5.4：微调参数后仍保留并标注上次所选预设');
       await panel.onAction('setHoneycombScale', { value: 'large' });
-      assert.strictEqual(stages.find((x) => x.id === 'mosaic').options.honeycombScale, 'large', 'Folia 3.5.3：歌手蜂窝尺寸接入宿主参数');
+      assert.strictEqual(stages.find((x) => x.id === 'mosaic').options.honeycombScale, 'large', 'Folia 3.5.4：歌手蜂窝尺寸接入宿主参数');
       await panel.onAction('toggleGravityScroll', {});
-      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.gravityScroll, false, 'Folia 3.5.3：重力倾斜开关即时更新舞台参数');
+      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.gravityScroll, false, 'Folia 3.5.4：重力倾斜开关即时更新舞台参数');
       await panel.onAction('togglePlayerShortcut', {});
       await panel.onAction('resetPrefs', {});
       const vReset = panel.render();
-      assert.strictEqual(vReset.sections[0].blocks[0].value, 'look', 'Folia 3.5.3：恢复默认设置回到外观页');
+      assert.strictEqual(vReset.sections[0].blocks[0].value, 'look', 'Folia 3.5.4：恢复默认设置回到外观页');
       const resetPrefs = JSON.parse(store.get('folia.prefs.v6'));
-      assert.strictEqual(resetPrefs.activeUiTab, 'landscape', 'Folia 3.5.3：恢复默认后仍默认横屏入口');
-      assert.strictEqual(resetPrefs.defaultStage, 'studio', 'Folia 3.5.3：恢复默认后默认舞台为沉浸台');
-      ok('镜面画廊 v3.5.3：手机端默认横屏入口 · 黑胶时钟持久记住并可进入 · 14 套预设样式 · 五类页签与宿主参数保持');
+
+      // 权限兜底：旧宿主/未授权时访问 ctx.player.onTrackChange 会抛错，setup 不得因此整体失败
+      const denied = makeCtx();
+      denied.ctx.player = {
+        getCurrentTrack: () => { throw new Error('插件「melune-folia」未获得权限：player.control'); },
+        onTrackChange: () => { throw new Error('插件「melune-folia」未获得权限：player.control'); },
+      };
+      const deniedPlugin = loadPlugin(code, denied.ctx);
+      await deniedPlugin.setup(denied.ctx);
+      assert.strictEqual(denied.stages.length, 4, 'Folia 3.5.4：player.control 被拒时仍正常注册四个舞台，插件不被卸载');
+      assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), 'Folia 3.5.4：跳过播放钩子时写入 warn 日志而非抛出未捕获异常');
+      assert.ok(denied.getPanel().render().sections.length > 0, 'Folia 3.5.4：播放桥接被拒时设置面板仍可打开');
+      assert.strictEqual(resetPrefs.activeUiTab, 'landscape', 'Folia 3.5.4：恢复默认后仍默认横屏入口');
+      assert.strictEqual(resetPrefs.defaultStage, 'studio', 'Folia 3.5.4：恢复默认后默认舞台为沉浸台');
+      ok('镜面画廊 v3.5.4：手机端默认横屏入口 · 黑胶时钟持久记住并可进入 · 14 套预设样式 · 五类页签与宿主参数保持');
       continue;
     }
 
