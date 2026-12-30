@@ -76,7 +76,7 @@ const registry = {
   id: config.registryId || 'my-melune-plugins',
   name: config.registryName || '我的弥音扩展源',
   maintainer: config.maintainer || '忘忧',
-  description: '面向 MELUNE v2.6.2+（melune-ext/v1）的整合扩展包：畅听签到 / 多平台歌单迁移 / 曲风电台 / 听歌识曲 / 插件更新，全部插件附带完整性校验。',
+  description: '面向 MELUNE v2.6.2+（melune-ext/v1）的整合扩展包：畅听签到 / 多平台歌单迁移 / 曲风电台 / 听歌识曲 / 镜面画廊 / 解灰引擎 / 车队管家 / 插件更新，全部插件附带完整性校验。',
   homepage: TREE_BASE,
   updatedAt: new Date().toISOString().slice(0, 10),
   plugins,

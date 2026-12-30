@@ -31,6 +31,8 @@ function makeCtx() {
   const playerState = { current: null, playing: false, failNext: false };
   const registryByUrl = {};
   const installedCalls = { install: [], all: 0 };
+  const stages = [];
+  let audioResolver = null;
   const kugouState = { account: null, accounts: [], routeHandler: null, routeCalls: [] };
   const launchHooks = [];
   const authLoginHooks = [];
@@ -123,14 +125,26 @@ function makeCtx() {
       },
       aes128EcbHex: () => '00112233445566778899aabbccddeeff',
     },
-    registerAudioResolver: () => {},
+    audio: {
+      listOtherSourceIds: () => [],
+      resolveFromInstalledSources: async () => null,
+    },
+    registerAudioResolver: (r) => { audioResolver = r; },
     registerSearchProvider: () => {},
+    registerLandscapeStage: (s) => stages.push(s),
+    clearLandscapeStages: () => { stages.length = 0; },
     ui: {
       toast: (m) => toasts.push(m),
       haptic: () => {},
       copy: async () => {},
       refreshPanel: () => {},
       openPlaylist: () => {},
+      getLandscapeStage: () => 'studio',
+      setLandscapeStage: () => {},
+      previewLandscapeStage: () => {},
+      getPlayerShortcutVisible: () => true,
+      setPlayerShortcutVisible: () => {},
+      openPortraitCoverWall: () => {},
     },
     player: {
       getCurrentTrack: () => playerState.current,
@@ -179,7 +193,7 @@ function makeCtx() {
     onAuthLogin: (h) => { authLoginHooks.push(h); },
     store,
   };
-  return { ctx, getPanel: () => panel, played, toasts, store, logs, queries, trackHandler: () => trackHandler, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks };
+  return { ctx, getPanel: () => panel, played, toasts, store, logs, queries, trackHandler: () => trackHandler, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks, stages, getAudioResolver: () => audioResolver };
 }
 
 function loadPlugin(code, ctx) {
@@ -213,7 +227,7 @@ async function runPlugin(dir) {
   assert.ok(manifest.description, `${dir}: description present`);
   ok(`${dir} 清单字段合法（v${manifest.version}）`);
 
-  const { ctx, getPanel, played, toasts, trackHandler, queries, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks } = makeCtx();
+  const { ctx, getPanel, played, toasts, trackHandler, queries, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks, stages, getAudioResolver } = makeCtx();
   const plugin = loadPlugin(code, ctx);
   assert.ok(plugin && typeof plugin.setup === 'function', `${dir}: setup() required`);
   await plugin.setup(ctx);
@@ -228,7 +242,7 @@ async function runPlugin(dir) {
   }
   ok(`${dir} 面板渲染通过（${view.sections.length} 个区块）`);
 
-  return { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks };
+  return { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, store, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks, stages, getAudioResolver };
 }
 
 async function main() {
@@ -239,7 +253,7 @@ async function main() {
 
   for (const dir of dirs) {
     console.log(`\n● ${dir}`);
-    const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks } = await runPlugin(dir);
+    const { manifest, panel, plugin, played, toasts, ctx, trackHandler, queries, code, registryByUrl, installedCalls, playerState, kugouState, launchHooks, authLoginHooks, stages, getAudioResolver } = await runPlugin(dir);
 
     if (manifest.id === 'melune-daily-checkin') {
       assert.strictEqual(manifest.name, '畅听签到', '畅听签到 1.3.3：显示名保持四字「畅听签到」');
@@ -397,6 +411,163 @@ async function main() {
       assert.ok(legacyToggle && legacyToggle.value === false, '畅听签到 1.3.3：迁移后开关显示关闭');
       if (typeof legacyPlugin.teardown === 'function') await legacyPlugin.teardown();
       ok('畅听签到 v1.3.3：修复超级 VIP 权益识别（s_vip_end_time / union 合并） · 权益卡片完整换行不截断 · 自动签到开关默认关闭 · 删除提示卡片 · 旧配置迁移关闭');
+      continue;
+    }
+
+    if (manifest.id === 'melune-folia') {
+      assert.strictEqual(manifest.name, '镜面画廊', 'Folia 3.5.1：改名「镜面画廊」');
+      assert.strictEqual(manifest.version, '3.5.1', 'Folia 3.5.1：版本号正确');
+      const seg = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented');
+      assert.deepStrictEqual(seg.options.map((o) => o.label), ['外观', '音频', '歌词', '系统', '关于'], 'Folia 3.5.1：五类分段页签齐全');
+      for (const tab of ['look', 'audio', 'lyrics', 'system', 'about']) {
+        await panel.onAction('switchPanelTab', { id: 'foliaPanelTab', value: tab });
+        const v = panel.render();
+        validateView(v, manifest.id);
+        assert.ok(v.sections[1].blocks.length > 0, `Folia 3.5.1：${tab} 页签有内容`);
+      }
+      await panel.onAction('switchPanelTab', { id: 'foliaPanelTab', value: 'look' });
+      const lookChips = panel.render().sections[1].blocks.find((b) => b.type === 'filter-chips');
+      assert.strictEqual(lookChips.items.length, 6, 'Folia 3.5.1：提供 6 套预设播放样式');
+      await panel.onAction('applyPreset', { id: 'neon-pulse' });
+      const cf = stages.find((x) => x.id === 'coverflow');
+      const mosaic = stages.find((x) => x.id === 'mosaic');
+      assert.ok(cf && cf.options.coverFlowStyle === 'aurora' && cf.options.coverFlowScale === 'compact' && cf.options.showVinyl === true, 'Folia 3.5.1：预设套用写入 3D 封面参数');
+      assert.ok(mosaic && mosaic.options.gap === 0 && mosaic.options.contrast === 'high' && mosaic.options.highlightGlow === true, 'Folia 3.5.1：预设套用写入矩阵/对比度/高光参数');
+      await panel.onAction('setCoverFlowSpread', { value: 'balanced' });
+      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.coverFlowSpread, 'compact', 'Folia 3.5.1：旧 balanced 取值归一为宿主可识别的 compact');
+      await panel.onAction('setCoverFlowScale', { value: 'standard' });
+      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.coverFlowScale, 'standard', 'Folia 3.5.1：补齐标准主卡尺寸');
+      await panel.onAction('setHoneycombScale', { value: 'large' });
+      assert.strictEqual(stages.find((x) => x.id === 'mosaic').options.honeycombScale, 'large', 'Folia 3.5.1：歌手蜂窝尺寸接入宿主参数');
+      await panel.onAction('toggleGravityScroll', {});
+      assert.strictEqual(stages.find((x) => x.id === 'coverflow').options.gravityScroll, false, 'Folia 3.5.1：重力倾斜开关即时更新舞台参数');
+      await panel.onAction('togglePlayerShortcut', {});
+      await panel.onAction('resetPrefs', {});
+      const vReset = panel.render();
+      assert.strictEqual(vReset.sections[0].blocks[0].value, 'look', 'Folia 3.5.1：恢复默认设置回到外观页');
+      ok('镜面画廊 v3.5.1：五类页签 · 6 套预设样式 · 宿主参数全量接入 · compact/standard/contrast/highlightGlow 修正');
+      continue;
+    }
+
+    if (manifest.id === 'melune-smart-unblock') {
+      assert.strictEqual(manifest.name, '解灰引擎', '解灰 v2.1.2：改名「解灰引擎」');
+      assert.strictEqual(manifest.version, '2.1.2', '解灰 v2.1.2：版本号正确');
+      const seg = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented');
+      assert.deepStrictEqual(seg.options.map((o) => o.label), ['引擎', '通道', '记录', '系统', '关于'], '解灰 v2.1.2：五类分段页签齐全');
+      for (const tab of ['engine', 'channels', 'history', 'system', 'about']) {
+        await panel.onAction('switch_tab', { id: 'unblockPanelTab', value: tab });
+        validateView(panel.render(), manifest.id);
+      }
+      await panel.onAction('switch_tab', { id: 'unblockPanelTab', value: 'channels' });
+      await panel.onAction('toggle_channel', { key: 'kuwo' });
+      assert.strictEqual(JSON.parse(ctx.store.get('config.v4')).channels.kuwo, false, '解灰 v2.1.2：通道开关写入 config.v4');
+      await panel.onAction('toggle_channel', { key: 'kuwo' });
+      await panel.onAction('save_blocklist', { value: '铃声, 广播剧' });
+      assert.strictEqual(JSON.parse(ctx.store.get('config.v4')).blockedWords, '铃声, 广播剧', '解灰 v2.1.2：自定义屏蔽词写入配置');
+      await panel.onAction('save_custom_api', { value: 'https://api.example.com/match' });
+      assert.strictEqual(JSON.parse(ctx.store.get('config.v4')).customApiBase, 'https://api.example.com/match', '解灰 v2.1.2：自建接口写入配置');
+      await panel.onAction('save_custom_api', { value: '' });
+      await panel.onAction('save_blocklist', { value: '' });
+      await panel.onAction('toggle_auto', {});
+      assert.strictEqual(JSON.parse(ctx.store.get('config.v4')).autoFallback, false, '解灰 v2.1.2：自动解灰开关持久化');
+      await panel.onAction('toggle_auto', {});
+      const resolver = getAudioResolver();
+      assert.ok(resolver && String(resolver.label).includes('2.1.2'), '解灰 v2.1.2：注册解析器且标注新版本');
+      // 候选匹配回归：伪原唱/错歌手必须被过滤，真原唱保留
+      const savedGetText = ctx.http.getText;
+      const savedGetJson = ctx.http.getJson;
+      const savedSearch = ctx.kugou.searchSongs;
+      ctx.kugou.searchSongs = async () => ({ songs: [], total: 0 });
+      ctx.http.getJson = async () => ({});
+      ctx.http.getText = async () => ({
+        status: 200,
+        body: JSON.stringify({
+          abslist: [
+            { MUSICRID: 'MUSIC_1', SONGNAME: '晴天 (原唱 周杰伦)', ARTIST: 'RyaVocal', ALBUM: '测试', DURATION: 270 },
+            { MUSICRID: 'MUSIC_2', SONGNAME: '晴天', ARTIST: '周杰伦', ALBUM: '叶惠美', DURATION: 269 },
+          ],
+        }),
+      });
+      const testSong = { id: 't1', hash: 'h1', title: '晴天', artist: '周杰伦', album: '叶惠美', duration: 269 };
+      const cands = await resolver.searchCandidates(testSong, '320');
+      assert.strictEqual(cands.length, 1, '解灰 v2.1.2：伪原唱候选被过滤');
+      assert.strictEqual(cands[0].artist, '周杰伦', '解灰 v2.1.2：真实原唱候选保留');
+      // 历史记录与面板展示
+      const oldPeer = ctx.audio.resolveFromInstalledSources;
+      ctx.audio.resolveFromInstalledSources = async () => ({ url: 'https://mock.local/audio.mp3', quality: '320', sourceTag: '测试音源', headers: {} });
+      const fb = await resolver.resolveFallback(testSong, '320');
+      assert.ok(fb && fb.url === 'https://mock.local/audio.mp3', '解灰 v2.1.2：已装音源联动可用');
+      await panel.onAction('switch_tab', { id: 'unblockPanelTab', value: 'history' });
+      const histView = panel.render();
+      assert.ok(JSON.stringify(histView).includes('测试音源') && JSON.stringify(histView).includes('晴天'), '解灰 v2.1.2：解灰记录写入最近结果');
+      await panel.onAction('clear_history', {});
+      assert.strictEqual(JSON.parse(ctx.store.get('history.v1')).length, 0, '解灰 v2.1.2：清空记录生效');
+      ctx.http.getText = savedGetText;
+      ctx.http.getJson = savedGetJson;
+      ctx.kugou.searchSongs = savedSearch;
+      ctx.audio.resolveFromInstalledSources = oldPeer;
+      await panel.onAction('reset_config', {});
+      ok('解灰引擎 v2.1.2：五类页签 · 修复 B站/咪咕/网易云与伪原唱 · 搜索缓存 · 解灰记录 · 自定义屏蔽词 · 重置配置');
+      continue;
+    }
+
+    if (manifest.id === 'melune-team-vip') {
+      assert.strictEqual(manifest.name, '车队管家', '车队管家 v1.2.3：改名成功');
+      assert.strictEqual(manifest.version, '1.2.3', '车队管家 v1.2.3：版本号正确');
+      assert.ok(code.includes('https://echoteam.oneday.vip'), '车队管家 v1.2.3：切换到新版社区码池');
+      const account = { userid: '20001', nickname: '车队测试', isVip: true };
+      kugouState.account = account;
+      kugouState.accounts = [account];
+      kugouState.routeHandler = (route) => {
+        if (route === '/team/period/info') {
+          return {
+            status: 200,
+            body: {
+              status: 1,
+              error_code: 0,
+              data: { current_period_info: { id: 288, name: '第288期', start_time: '2026-12-30', end_time: '2027-01-05', status: 0, team_member_count: 3 } },
+            },
+          };
+        }
+        if (route === '/team/my/info') {
+          return {
+            status: 200,
+            body: {
+              status: 1,
+              error_code: 0,
+              data: {
+                my_create_team_list: [{ team_code: 'ABCD12', member_count: 1, captain: '20001', member_list: [{ userid: '20001', nick_name: '车队测试', role: 1 }] }],
+                my_join_team_list: [],
+              },
+            },
+          };
+        }
+        return { status: 200, body: { status: 1, error_code: 0, data: {} } };
+      };
+      ctx.http.postJson = async (url) => {
+        if (String(url).includes('/v2/snapshot')) return { status: 200, json: { ok: true, token: 'mock-token' }, body: '{"ok":true}' };
+        if (String(url).includes('/v2/join')) return { status: 200, json: { reason: 'pool_empty' }, body: '{"reason":"pool_empty"}' };
+        return { status: 200, json: {}, body: '{}' };
+      };
+      const seg = panel.render().sections.flatMap((s) => s.blocks).find((b) => b.type === 'segmented');
+      assert.deepStrictEqual(seg.options.map((o) => o.label), ['状态', '队伍', '设置', '记录', '关于'], '车队管家 v1.2.3：五类分段页签齐全');
+      await panel.onAction('run_now', {});
+      const statusView = panel.render();
+      validateView(statusView, manifest.id);
+      assert.ok(JSON.stringify(statusView).includes('第288期') && JSON.stringify(statusView).includes('1/3'), '车队管家 v1.2.3：自动刷新同步期次与队伍人数');
+      await panel.onAction('switch_tab', { id: 'teamPanelTab', value: 'teams' });
+      const teamsView = panel.render();
+      assert.ok(JSON.stringify(teamsView).includes('ABCD12'), '车队管家 v1.2.3：队伍页展示队伍码');
+      await panel.onAction('share_team', {});
+      assert.ok(toasts.some((t) => t.includes('已复制邀请文案')), '车队管家 v1.2.3：邀请文案复制可用');
+      for (const tab of ['settings', 'logs', 'about']) {
+        await panel.onAction('switch_tab', { id: 'teamPanelTab', value: tab });
+        validateView(panel.render(), manifest.id);
+      }
+      await panel.onAction('switch_tab', { id: 'teamPanelTab', value: 'settings' });
+      await panel.onAction('reset_pool_identity', {});
+      assert.ok(toasts.some((t) => t.includes('重置') || t.includes('码池')), '车队管家 v1.2.3：重置码池身份入口可用');
+      ok('车队管家 v1.2.3：五类页签 · 新码池地址 · 自动建队/快照 · 邀请文案复制 · 码池身份重置');
       continue;
     }
 
