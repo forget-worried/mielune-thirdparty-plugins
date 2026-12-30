@@ -1,29 +1,25 @@
 /**
- * melune-folia (镜面画廊) — v3.6.1
+ * melune-folia (镜面画廊) — v3.6.2
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
- * 2) 14 个独立横屏皮肤舞台: 每套皮肤都通过 registerLandscapeStage 注册为真正的舞台
- *    （沉浸工作台 / 封面矩阵 / 3D 封面墙 / 黑胶时钟四类引擎），不再只是设置里的预设参数。
- * v3.6.1: skin button opens full-screen stage gallery overlay (hot / lyric / creative / collab
- *        sidebar + two-column preview cards with green selected check like QQ Music skin center),
- *        intercepting host [data-landscape-mode-switch] via DOM capture; panel look tab now uses
- *        2-column media-grid preview cards; 14 skin stages reference Folia Major / YesPlayMusic /
- *        MoeKoeMusic layouts and keep unique skin-* stage ids.
- * v3.6.0: dynamic rewrite — presets promoted to 14 registered landscape stages with unique
- *        stage ids, host stage picker labels and options; selected skin persisted as the
- *        active stage (v8 storage), re-registration puts selected skin first for legacy
- *        hosts, and the look tab becomes a skin-stage selector instead of preset chips.
- * v3.5.5: default landscape entry stage always starts from Studio; shortLabel "皮肤" so
- *        host top-right mode-switch button becomes a Skin button; Look hero overlap fix.
- * v3.5.4: declare player.control permission and guard player hook with try/catch.
- * v3.5.3: mobile defaults to the landscape entry stage; persistence and clock auto-open.
- * v3.5.1: 14 visual styles inspired by Folia Major / YesPlayMusic / MusicFree,
- *       5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
+ * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
+ *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
+ *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.6.2: full redesign — gallery overlay uses short left nav (精选 / 动效 / 脑洞 / 联名)
+ *        distinct from content headings (热门舞台 / 歌词动效 / 创意空间 / IP 联名), compact
+ *        left rail keeps icons + labels fully visible on phones; 14 brand-new skin-* stages with
+ *        unique SVG art previews; panel look tab removes media-grid/button-row (which left older
+ *        hosts with a blank panel) and uses only stable filter-chips/notice/toggle blocks; prefs v9
+ *        migrates old v8 skin ids to the new stages.
+ * v3.6.1: skin button opens full-screen stage gallery overlay; host click intercepted via capture.
+ * v3.6.0: prefs promoted to 14 registered landscape stages with unique stage ids.
+ * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.1';
-const STORAGE_KEY = 'folia.prefs.v8';
+const PLUGIN_VERSION = '3.6.2';
+const STORAGE_KEY = 'folia.prefs.v9';
+const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
 const LEGACY_KEY_V6 = 'folia.prefs.v6';
 const LEGACY_KEY_V5 = 'folia.prefs.v5';
@@ -61,459 +57,322 @@ const SKIN_FIELDS = [
 
 const SKIN_STAGES = [
   {
-    id: 'coda-gallery',
-    label: 'Coda 画廊',
-    title: 'Coda 镜面画廊',
-    source: '参考 Folia Major「Midnight / Daylight」双主题',
-    desc: '日白夜黑随主题切换，宽幅镜面倒影与饱满主卡。',
+    id: 'prism-stage',
+    label: '棱镜舞台',
+    title: '棱镜舞台',
+    source: '参考 Folia Major 镜面光路与 YesPlayMusic 宽幅封面',
+    desc: '棱镜折光主视觉、宽幅大卡、高对比高光，随主题在日白与夜黑之间翻转。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'large',
-      coverFlowSpread: 'wide',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'normal',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'normal',
-      mosaicDensity: 'auto',
-      tileGap: 2,
-      showTileCaptions: false,
-      clockStyle: 'vinyl-desk',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'vinyl-desk', clockShowSeconds: false,
     },
   },
   {
-    id: 'aurora-cinema',
-    label: '极光影院',
-    title: '极光影院',
-    source: '参考 YesPlayMusic 沉浸播放页',
-    desc: '暗底极光与黑胶唱片，强视差广角扇面影院感。',
+    id: 'velvet-dawn',
+    label: '绒光晨曦',
+    title: '绒光晨曦',
+    source: '参考 MoeKoeMusic 暖阳渐变与 Folia Major Daylight',
+    desc: '暖橙晨雾、标准宽幅、柔和对比与轻量倾斜，适合清晨第一首歌。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'large',
-      coverFlowSpread: 'wide',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'vivid',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'brisk',
-      mosaicDensity: 'spacious',
-      tileGap: 6,
-      showTileCaptions: false,
-      clockStyle: 'minimal',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'standard', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: false, highlightGlow: true, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'subtle', gravityScroll: true, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious', tileGap: 2, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: false,
     },
   },
   {
-    id: 'midnight-vinyl',
-    label: '午夜黑胶',
-    title: '午夜黑胶',
-    source: '参考 YesPlayMusic 黑胶唱片页',
-    desc: '标准卡片紧凑堆叠，暗夜低光只留唱片与时钟。',
+    id: 'noir-frame',
+    label: '暗房胶片',
+    title: '暗房胶片',
+    source: '参考 Folia Major Noir 黑白胶片与 YesPlayMusic 暗色网格',
+    desc: '暗房黑白胶片、零缝紧凑矩阵、高对比无底栏，画面像一整张底片。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'standard',
-      coverFlowSpread: 'compact',
-      showVinyl: true,
-      rimGlow: false,
-      highlightGlow: false,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'subtle',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'compact',
-      tileGap: 2,
-      showTileCaptions: false,
-      clockStyle: 'vinyl-desk',
-      clockShowSeconds: true,
+      coverFlowStyle: 'coda', coverFlowScale: 'compact', coverFlowSpread: 'compact',
+      showVinyl: false, rimGlow: true, highlightGlow: false, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'subtle', gravityScroll: false, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'compact', tileGap: 0, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: false,
     },
   },
   {
-    id: 'daylight-paper',
-    label: '日光留白',
-    title: '日光留白',
-    source: '参考 Folia Major「Daylight Default」',
-    desc: '柔和对比与宽留白，关闭动态倾斜更安静。',
+    id: 'glass-orbit',
+    label: '玻璃轨道',
+    title: '玻璃轨道',
+    source: '参考 MusicFree 沉浸高光与 YesPlayMusic 3D 卡片',
+    desc: '玻璃质感轨道卡片、紧凑主卡与敏捷视差，切歌像卫星入轨。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'standard',
-      coverFlowSpread: 'wide',
-      showVinyl: false,
-      rimGlow: false,
-      highlightGlow: false,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'subtle',
-      gravityScroll: false,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'spacious',
-      tileGap: 6,
-      showTileCaptions: true,
-      clockStyle: 'standby',
-      clockShowSeconds: false,
+      coverFlowStyle: 'aurora', coverFlowScale: 'compact', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'auto', tileGap: 2, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: true,
     },
   },
   {
-    id: 'neon-pulse',
-    label: '霓虹脉冲',
-    title: '霓虹脉冲',
-    source: '参考 MusicFree 沉浸暗底高光',
-    desc: '紧凑主卡 + 无缝矩阵，高亮光环与敏捷倾斜。',
+    id: 'mono-editorial',
+    label: '黑白社论',
+    title: '黑白社论',
+    source: '参考 MoeKoeMusic 杂志排版与 Folia Major 留白网格',
+    desc: '杂志式黑白留白、宽松矩阵与歌名底栏，安静耐看。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'compact',
-      coverFlowSpread: 'wide',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'vivid',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'brisk',
-      mosaicDensity: 'compact',
-      tileGap: 0,
-      showTileCaptions: false,
-      clockStyle: 'minimal',
-      clockShowSeconds: true,
+      coverFlowStyle: 'coda', coverFlowScale: 'standard', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: false, highlightGlow: false, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'subtle', gravityScroll: false, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: false,
     },
   },
   {
-    id: 'studio-focus',
-    label: '录音棚',
-    title: '录音棚焦点',
-    source: '参考 YesPlayMusic 专辑封面聚焦',
-    desc: '紧凑堆叠与纯净无黑胶，留给封面与歌词。',
+    id: 'karaoke-bloom',
+    label: '流光 K 歌',
+    title: '流光 K 歌',
+    source: '参考 MusicFree 投屏大字与 MoeKoeMusic 歌词高亮',
+    desc: '投屏大字歌词、流光高亮扫过，关闭重力更稳更清晰。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'compact',
-      coverFlowSpread: 'compact',
-      showVinyl: false,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'subtle',
-      gravityScroll: false,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'spacious',
-      tileGap: 6,
-      showTileCaptions: false,
-      clockStyle: 'standby',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: false, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: true,
     },
   },
   {
-    id: 'yesplay-amber',
-    label: 'YesPlay 琥珀',
-    title: 'YesPlay 琥珀',
-    source: '参考 YesPlayMusic 暖色黑胶页',
-    desc: '暖调紧凑堆叠，低光柔对比，留出黑胶与床头时钟。',
+    id: 'focus-pod',
+    label: '专注舱',
+    title: '专注舱',
+    source: '参考 YesPlayMusic 专辑聚焦与 MoeKoeMusic 极简播放页',
+    desc: '紧凑卡片、纯净无黑胶、弱倾斜，只留下封面与歌词。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'large',
-      coverFlowSpread: 'compact',
-      showVinyl: true,
-      rimGlow: false,
-      highlightGlow: false,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'subtle',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'spacious',
-      tileGap: 2,
-      showTileCaptions: true,
-      clockStyle: 'standby',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'compact', coverFlowSpread: 'compact',
+      showVinyl: false, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'subtle', gravityScroll: false, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
     },
   },
   {
-    id: 'musicfree-tape',
-    label: 'MusicFree 磁带',
-    title: 'MusicFree 磁带',
-    source: '参考 MusicFree 极简磁带皮肤',
-    desc: '无缝暗底与无黑胶，柔和对比、简洁歌名底栏。',
+    id: 'midnight-jazz',
+    label: '蓝调午夜',
+    title: '蓝调午夜',
+    source: '参考 YesPlayMusic 黑胶唱片页与爵士吧台暖光',
+    desc: '黑胶唱片与蓝调时钟同屏，标准卡片、柔对比、显示秒钟。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'standard',
-      coverFlowSpread: 'wide',
-      showVinyl: false,
-      rimGlow: true,
-      highlightGlow: false,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'normal',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'normal',
-      mosaicDensity: 'auto',
-      tileGap: 0,
-      showTileCaptions: true,
-      clockStyle: 'minimal',
-      clockShowSeconds: false,
+      coverFlowStyle: 'aurora', coverFlowScale: 'standard', coverFlowSpread: 'compact',
+      showVinyl: true, rimGlow: false, highlightGlow: false, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'subtle', gravityScroll: true, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'compact', tileGap: 2, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: true,
     },
   },
   {
-    id: 'folia-noir',
-    label: 'Folia 夜幕',
-    title: 'Folia 夜幕',
-    source: '参考 Folia Major Noir 夜色主题',
-    desc: '高对比大卡紧凑堆叠，强视差与无缝暗夜矩阵。',
+    id: 'pixel-arcade',
+    label: '像素街机',
+    title: '像素街机',
+    source: '参考 MusicFree 霓虹街机与 Folia Major 暗夜高光',
+    desc: '像素霓虹卡片、极致紧凑扇面、敏捷视差与秒级街机时钟。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'large',
-      coverFlowSpread: 'compact',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'vivid',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'brisk',
-      mosaicDensity: 'compact',
-      tileGap: 0,
-      showTileCaptions: false,
-      clockStyle: 'vinyl-desk',
-      clockShowSeconds: true,
+      coverFlowStyle: 'aurora', coverFlowScale: 'compact', coverFlowSpread: 'compact',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'compact', tileGap: 0, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: true,
     },
   },
   {
-    id: 'imax-silver',
-    label: 'IMAX 银幕',
-    title: 'IMAX 银幕',
-    source: '参考 YesPlayMusic 宽银幕沉浸布局',
-    desc: '极光宽幅大卡与宽松矩阵，银幕柔对比、关闭重力滚动。',
+    id: 'paper-bloom',
+    label: '纸感花园',
+    title: '纸感花园',
+    source: '参考 Folia Major Daylight 纸感与 MoeKoeMusic 柔和卡片',
+    desc: '纸感花园配色、宽松留白矩阵与歌名底栏，轻盈不刺眼。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'large',
-      coverFlowSpread: 'wide',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'vivid',
-      gravityScroll: false,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'spacious',
-      tileGap: 6,
-      showTileCaptions: false,
-      clockStyle: 'standby',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: false, highlightGlow: false, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'standby', clockShowSeconds: false,
     },
   },
   {
-    id: 'ktv-stage',
-    label: 'KTV 大字',
-    title: 'KTV 大字',
-    source: '参考 MusicFree KTV / 电台大字模式',
-    desc: '紧凑主卡宽幅展翼，宽缝矩阵带歌名，适合投屏大字。',
+    id: 'hologram-radio',
+    label: '全息电台',
+    title: '全息电台',
+    source: '参考 MoeKoeMusic 电台波形与 YesPlayMusic 极简时钟',
+    desc: '全息电台波形叠加极简大字时钟，暗底高光、秒钟跳动。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'compact',
-      coverFlowSpread: 'wide',
-      showVinyl: false,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: false,
-      gravityStrength: 'normal',
-      gravityScroll: false,
-      gravityScrollSensitivity: 'normal',
-      mosaicDensity: 'spacious',
-      tileGap: 6,
-      showTileCaptions: true,
-      clockStyle: 'standby',
-      clockShowSeconds: true,
+      coverFlowStyle: 'aurora', coverFlowScale: 'compact', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: false, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 0, showTileCaptions: false, clockStyle: 'minimal', clockShowSeconds: true,
     },
   },
   {
-    id: 'jazz-bar',
-    label: '爵士吧台',
-    title: '爵士吧台',
-    source: '参考 Folia Major 爵士暖光卡片',
-    desc: '标准卡紧凑堆叠，无光环柔对比，歌名底栏伴黑胶时钟。',
+    id: 'amber-hifi',
+    label: '琥珀 Hi-Fi',
+    title: '琥珀 Hi-Fi',
+    source: '参考 YesPlayMusic 暖色播放页与 MoeKoeMusic 复古器材',
+    desc: '琥珀暖光与复古功放刻度，柔和矩阵、歌名底栏、宽缝呼吸感。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'standard',
-      coverFlowSpread: 'compact',
-      showVinyl: true,
-      rimGlow: false,
-      highlightGlow: false,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'subtle',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'compact',
-      tileGap: 2,
-      showTileCaptions: true,
-      clockStyle: 'vinyl-desk',
-      clockShowSeconds: false,
+      coverFlowStyle: 'coda', coverFlowScale: 'standard', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: false, highlightGlow: false, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'subtle', gravityScroll: true, gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: true, clockStyle: 'vinyl-desk', clockShowSeconds: false,
     },
   },
   {
-    id: 'cyber-arcade',
-    label: '赛博街机',
-    title: '赛博街机',
-    source: '参考 MusicFree 霓虹街机高光',
-    desc: '小卡极致紧凑与无缝矩阵，高光翻转、极简秒钟时钟。',
+    id: 'cassette-rewind',
+    label: '磁带倒带',
+    title: '磁带倒带',
+    source: '参考 MusicFree 极简磁带与 MoeKoeMusic 复古卡带',
+    desc: '双卷盘磁带界面、无缝暗底矩阵、歌名底栏与柔和对比。',
     values: {
-      coverFlowStyle: 'aurora',
-      coverFlowScale: 'compact',
-      coverFlowSpread: 'compact',
-      showVinyl: true,
-      rimGlow: true,
-      highlightGlow: true,
-      contrast: 'high',
-      gravityParallax: true,
-      gravityStrength: 'vivid',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'brisk',
-      mosaicDensity: 'compact',
-      tileGap: 0,
-      showTileCaptions: false,
-      clockStyle: 'minimal',
-      clockShowSeconds: true,
+      coverFlowStyle: 'aurora', coverFlowScale: 'compact', coverFlowSpread: 'wide',
+      showVinyl: false, rimGlow: true, highlightGlow: false, contrast: 'soft',
+      gravityParallax: true, gravityStrength: 'normal', gravityScroll: true, gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto', tileGap: 0, showTileCaptions: true, clockStyle: 'minimal', clockShowSeconds: false,
     },
   },
   {
-    id: 'daylight-pocket',
-    label: '日光口袋',
-    title: '日光口袋',
-    source: '参考 Folia Major Daylight 便携小卡',
-    desc: '小卡宽幅无黑胶，柔对比与紧凑矩阵，轻盈省电。',
+    id: 'aurora-screening',
+    label: '极光放映厅',
+    title: '极光放映厅',
+    source: '参考 YesPlayMusic 沉浸放映页与 Folia Major 极光影院',
+    desc: '极光幕布大卡宽幅、强视差与高光扫光，像一场私人放映。',
     values: {
-      coverFlowStyle: 'coda',
-      coverFlowScale: 'compact',
-      coverFlowSpread: 'wide',
-      showVinyl: false,
-      rimGlow: false,
-      highlightGlow: false,
-      contrast: 'soft',
-      gravityParallax: true,
-      gravityStrength: 'normal',
-      gravityScroll: true,
-      gravityScrollSensitivity: 'gentle',
-      mosaicDensity: 'compact',
-      tileGap: 2,
-      showTileCaptions: true,
-      clockStyle: 'standby',
-      clockShowSeconds: false,
+      coverFlowStyle: 'aurora', coverFlowScale: 'large', coverFlowSpread: 'wide',
+      showVinyl: true, rimGlow: true, highlightGlow: true, contrast: 'high',
+      gravityParallax: true, gravityStrength: 'vivid', gravityScroll: true, gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'spacious', tileGap: 6, showTileCaptions: false, clockStyle: 'standby', clockShowSeconds: false,
     },
   },
 ];
 
-
-// 每套皮肤是一个真正的横屏舞台：按主视觉选择四类宿主引擎之一。
-// 14 个舞台全部注册，id 唯一；shortLabel 统一为「皮肤」，宿主右上角按钮据此显示皮肤入口。
+// 每套皮肤是一个真正的横屏舞台：全部使用新的 skin-* 专属舞台 id，按主视觉映射四类宿主引擎。
 const SKIN_ENGINE_BY_ID = {
-  'coda-gallery': 'landscape-studio',
-  'aurora-cinema': 'landscape-studio',
-  'midnight-vinyl': 'folia-vinyl-clock',
-  'daylight-paper': 'folia-canvas-mosaic',
-  'neon-pulse': 'coverflow-3d',
-  'studio-focus': 'landscape-studio',
-  'yesplay-amber': 'folia-canvas-mosaic',
-  'musicfree-tape': 'folia-canvas-mosaic',
-  'folia-noir': 'coverflow-3d',
-  'imax-silver': 'folia-canvas-mosaic',
-  'ktv-stage': 'landscape-studio',
-  'jazz-bar': 'folia-vinyl-clock',
-  'cyber-arcade': 'coverflow-3d',
-  'daylight-pocket': 'folia-canvas-mosaic',
+  'prism-stage': 'landscape-studio',
+  'velvet-dawn': 'landscape-studio',
+  'noir-frame': 'folia-canvas-mosaic',
+  'glass-orbit': 'coverflow-3d',
+  'mono-editorial': 'folia-canvas-mosaic',
+  'karaoke-bloom': 'landscape-studio',
+  'focus-pod': 'landscape-studio',
+  'midnight-jazz': 'folia-vinyl-clock',
+  'pixel-arcade': 'coverflow-3d',
+  'paper-bloom': 'folia-canvas-mosaic',
+  'hologram-radio': 'folia-vinyl-clock',
+  'amber-hifi': 'folia-canvas-mosaic',
+  'cassette-rewind': 'folia-canvas-mosaic',
+  'aurora-screening': 'landscape-studio',
 };
 
+// 左侧导航使用短词（精选 / 动效 / 脑洞 / 联名），右侧内容标题使用另一组名称，避免两边文字重复。
 const SKIN_CATEGORIES = [
-  { id: 'hot', label: '热门', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 3.2-1.7 5.2-3.4 7C6.8 10.9 6 12.7 6 14.5A6 6 0 0 0 18 14.5c0-2.3-1.2-4.1-2.5-5.6-.6.8-1.2 1.3-1.9 1.6.3-2.7-.3-6.1-1.6-8.5zm0 18a4 4 0 0 1-4-4c0-1.7 1-3.1 2.4-4.2.5 1.3 1.3 2.4 2.2 3.1.8-.9 1.6-1.8 2.1-2.9A4 4 0 0 1 16 16a4 4 0 0 1-4 4z"/></svg>' },
-  { id: 'lyric', label: '歌词动效', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.5 5.5L19 9l-5.5 1.5L12 16l-1.5-5.5L5 9l5.5-1.5L12 2zm7 11l.8 2.7L22 16.5l-2.2.8L19 20l-.8-2.7L16 16.5l2.2-.8L19 13zM5 14l.6 2.1L7.7 17l-2.1.9L5 20l-.6-2.1L2.3 17l2.1-.9L5 14z"/></svg>' },
-  { id: 'creative', label: '创意', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>' },
-  { id: 'collab', label: 'IP联名', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.3-9.2C1.3 8.3 3.4 5 6.7 5c2 0 3.7 1.1 5.3 3 1.6-1.9 3.3-3 5.3-3 3.3 0 5.4 3.3 4 6.8C19.5 16.4 12 21 12 21z"/></svg>' },
+  { id: 'hot', nav: '精选', title: '热门舞台', hint: '编辑精选 · 人气舞台', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 16.2 6.2 19.6l1.5-6.5-5-4.4 6.6-.6L12 2z"/></svg>' },
+  { id: 'lyric', nav: '动效', title: '歌词动效', hint: '大字歌词 · 律动氛围', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h2v4H4zm4-4h2v12H8zm4-2h2v16h-2zm4 4h2v8h-2zm4 2h2v4h-2z"/></svg>' },
+  { id: 'creative', nav: '脑洞', title: '创意空间', hint: '实验排版 · 脑洞界面', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>' },
+  { id: 'collab', nav: '联名', title: 'IP 联名', hint: '联名主题 · 复古器材', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4.5 4.5 0 006.4 0l2.1-2.1a4.5 4.5 0 00-6.4-6.4l-1.2 1.2 1.4 1.4 1.2-1.2a2.5 2.5 0 113.6 3.6l-2.1 2.1a2.5 2.5 0 01-3.6 0l-1.4-1.4-1.4 1.4 1.4 1.4zm2.8-2.8a4.5 4.5 0 00-6.4 0l-2.1 2.1a4.5 4.5 0 006.4 6.4l1.2-1.2-1.4-1.4-1.2 1.2a2.5 2.5 0 11-3.6-3.6l2.1-2.1a2.5 2.5 0 013.6 0l1.4 1.4 1.4-1.4-1.4-1.4z"/></svg>' },
 ];
 
+// 旧版 14 套皮肤 id → v3.6.2 全新 14 个专属舞台 id，用于老用户无缝迁移。
+const LEGACY_SKIN_MAP = {
+  'coda-gallery': 'prism-stage',
+  'aurora-cinema': 'aurora-screening',
+  'midnight-vinyl': 'midnight-jazz',
+  'daylight-paper': 'paper-bloom',
+  'neon-pulse': 'glass-orbit',
+  'studio-focus': 'focus-pod',
+  'yesplay-amber': 'amber-hifi',
+  'musicfree-tape': 'cassette-rewind',
+  'folia-noir': 'noir-frame',
+  'imax-silver': 'mono-editorial',
+  'ktv-stage': 'karaoke-bloom',
+  'jazz-bar': 'velvet-dawn',
+  'cyber-arcade': 'pixel-arcade',
+  'daylight-pocket': 'hologram-radio',
+};
+
 const SKIN_GALLERY_META = {
-  'coda-gallery': { category: 'hot', tag: '日白夜黑 · 镜面画廊', accent: '#34d399', bg: ['#17352b', '#07100d'], covers: ['#f2efe6', '#9dd9c5', '#263238', '#d7c7a3'] },
-  'aurora-cinema': { category: 'hot', tag: '暗底极光 · 影院宽幅', accent: '#38bdf8', bg: ['#0c2540', '#050b14'], covers: ['#0ea5e9', '#7c3aed', '#f472b6', '#1e293b'] },
-  'midnight-vinyl': { category: 'collab', tag: '黑胶唱片页 · 床头时钟', accent: '#c4b5fd', bg: ['#17122b', '#05040a'], covers: ['#312e81', '#111827', '#6d28d9', '#1f2937'] },
-  'daylight-paper': { category: 'hot', tag: '日光留白 · 安静柔和', accent: '#b45309', bg: ['#f6f1e7', '#d9d0bf'], covers: ['#e7dcc5', '#b45309', '#faf6ec', '#7c6f5a'] },
-  'neon-pulse': { category: 'hot', tag: '暗底高光 · 霓虹脉冲', accent: '#22d3ee', bg: ['#0b1b2a', '#020409'], covers: ['#06b6d4', '#ec4899', '#8b5cf6', '#0f172a'] },
-  'studio-focus': { category: 'lyric', tag: '专辑聚焦 · 纯净无黑胶', accent: '#f97316', bg: ['#2a170c', '#0a0503'], covers: ['#f59e0b', '#7c2d12', '#fed7aa', '#1c1917'] },
-  'yesplay-amber': { category: 'collab', tag: 'YesPlay 暖色 · 琥珀黑胶', accent: '#fbbf24', bg: ['#2b1d0f', '#0c0704'], covers: ['#d97706', '#78350f', '#fde68a', '#292524'] },
-  'musicfree-tape': { category: 'collab', tag: '极简磁带 · 歌名底栏', accent: '#a3a3a3', bg: ['#1c1c1e', '#08080a'], covers: ['#52525b', '#27272a', '#a1a1aa', '#18181b'] },
-  'folia-noir': { category: 'creative', tag: 'Noir 夜色 · 高对比', accent: '#e5e7eb', bg: ['#09090b', '#000000'], covers: ['#f4f4f5', '#27272a', '#a1a1aa', '#18181b'] },
-  'imax-silver': { category: 'hot', tag: '宽银幕 · 柔对比居中', accent: '#60a5fa', bg: ['#1e293b', '#060a12'], covers: ['#94a3b8', '#1d4ed8', '#e2e8f0', '#334155'] },
-  'ktv-stage': { category: 'lyric', tag: '投屏大字 · 歌词动效', accent: '#f43f5e', bg: ['#2a0a13', '#0a0204'], covers: ['#fb7185', '#be123c', '#fecdd3', '#1c1917'] },
-  'jazz-bar': { category: 'lyric', tag: '暖光卡片 · 爵士吧台', accent: '#f59e0b', bg: ['#2a1a10', '#0b0604'], covers: ['#b45309', '#451a03', '#fcd34d', '#1c1917'] },
-  'cyber-arcade': { category: 'creative', tag: '霓虹街机 · 极致紧凑', accent: '#a855f7', bg: ['#160b2d', '#030206'], covers: ['#a855f7', '#22d3ee', '#f472b6', '#111827'] },
-  'daylight-pocket': { category: 'creative', tag: '日光小卡 · 轻盈省电', accent: '#047857', bg: ['#e9f7f1', '#c8e6d9'], covers: ['#a7f3d0', '#047857', '#ffffff', '#6b7280'] },
+  'prism-stage': { category: 'hot', art: 'prism', tag: '棱镜折光 · 宽幅大卡', accent: '#34d399', bg: ['#12352c', '#060d0b'], covers: ['#f4f1e8', '#7dd3fc', '#1f2937', '#fbbf24'] },
+  'velvet-dawn': { category: 'hot', art: 'dawn', tag: '暖橙晨雾 · 柔和宽幅', accent: '#fb923c', bg: ['#3a1d10', '#0b0503'], covers: ['#fed7aa', '#f97316', '#7c2d12', '#fff7ed'] },
+  'noir-frame': { category: 'hot', art: 'film', tag: '黑白胶片 · 零缝矩阵', accent: '#e5e7eb', bg: ['#101012', '#020203'], covers: ['#f4f4f5', '#27272a', '#a1a1aa', '#18181b'] },
+  'glass-orbit': { category: 'hot', art: 'orbit', tag: '玻璃轨道 · 紧凑 3D', accent: '#38bdf8', bg: ['#0b2238', '#04070f'], covers: ['#7dd3fc', '#818cf8', '#e2e8f0', '#0f172a'] },
+  'mono-editorial': { category: 'hot', art: 'editorial', tag: '杂志留白 · 黑白社论', accent: '#d4d4d8', bg: ['#e8e6e0', '#c9c5bb'], covers: ['#18181b', '#fafaf9', '#71717a', '#e4e4e7'] },
+  'karaoke-bloom': { category: 'lyric', art: 'karaoke', tag: '投屏大字 · 流光高亮', accent: '#fb7185', bg: ['#340a1c', '#090205'], covers: ['#fecdd3', '#fb7185', '#be123c', '#1c1917'] },
+  'focus-pod': { category: 'lyric', art: 'pod', tag: '专辑聚焦 · 纯净无黑胶', accent: '#f97316', bg: ['#24140b', '#080403'], covers: ['#fdba74', '#f97316', '#7c2d12', '#fff7ed'] },
+  'midnight-jazz': { category: 'lyric', art: 'jazz', tag: '黑胶时钟 · 蓝调暖光', accent: '#f59e0b', bg: ['#17223d', '#060811'], covers: ['#fcd34d', '#b45309', '#1e293b', '#fde68a'] },
+  'pixel-arcade': { category: 'creative', art: 'arcade', tag: '像素霓虹 · 街机扇面', accent: '#c084fc', bg: ['#190b2e', '#040207'], covers: ['#a855f7', '#22d3ee', '#f472b6', '#111827'] },
+  'paper-bloom': { category: 'creative', art: 'paper', tag: '纸感花园 · 轻盈留白', accent: '#10b981', bg: ['#edf7f0', '#cfe7d8'], covers: ['#bbf7d0', '#34d399', '#ffffff', '#78716c'] },
+  'hologram-radio': { category: 'creative', art: 'holo', tag: '全息电台 · 波形时钟', accent: '#22d3ee', bg: ['#06202a', '#02070a'], covers: ['#67e8f9', '#0891b2', '#a5f3fc', '#0f172a'] },
+  'amber-hifi': { category: 'collab', art: 'hifi', tag: '琥珀暖光 · 复古功放', accent: '#fbbf24', bg: ['#2e1c0b', '#0b0603'], covers: ['#fde68a', '#d97706', '#78350f', '#292524'] },
+  'cassette-rewind': { category: 'collab', art: 'tape', tag: '磁带倒带 · 复古卡带', accent: '#a3a3a3', bg: ['#1c1c1e', '#070708'], covers: ['#a1a1aa', '#52525b', '#27272a', '#f4f4f5'] },
+  'aurora-screening': { category: 'collab', art: 'cinema', tag: '极光幕布 · 私人放映', accent: '#60a5fa', bg: ['#0b1b36', '#04060d'], covers: ['#60a5fa', '#a78bfa', '#f472b6', '#1e293b'] },
 };
 
 function skinMeta(skin) {
   const id = typeof skin === 'string' ? skin : skin && skin.id;
-  return SKIN_GALLERY_META[id] || SKIN_GALLERY_META['coda-gallery'];
+  return SKIN_GALLERY_META[id] || SKIN_GALLERY_META['prism-stage'];
+}
+
+function skinCategoryMeta(catId) {
+  return SKIN_CATEGORIES.find((c) => c.id === catId) || SKIN_CATEGORIES[0];
 }
 
 function skinCategoryLabel(catId) {
-  const found = SKIN_CATEGORIES.find((c) => c.id === catId);
-  return found ? found.label : '热门';
+  return skinCategoryMeta(catId).title;
 }
 
 function skinsInCategory(catId) {
   return SKIN_STAGES.filter((s) => skinMeta(s).category === catId);
 }
 
-function previewSvgDataUrl(skin) {
+function skinArtSvg(skin) {
   const meta = skinMeta(skin);
-  const engine = skinEngine(skin);
   const c = meta.covers;
-  const bg1 = meta.bg[0];
-  const bg2 = meta.bg[1];
-  const accent = meta.accent;
+  const a = meta.accent;
+  const id = skin && skin.id ? skin.id : 'prism-stage';
+  const gid = `bg-${id}`;
+  const grad = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${meta.bg[0]}"/><stop offset="1" stop-color="${meta.bg[1]}"/></linearGradient></defs><rect width="640" height="360" fill="url(#${gid})"/>`;
   let art = '';
-  if (engine === 'coverflow-3d') {
-    art = `<g transform="translate(240 130) rotate(-10 120 110)"><rect width="150" height="190" rx="16" fill="${c[2]}"/></g>`
-      + `<g transform="translate(280 120) rotate(-4 120 110)"><rect width="165" height="200" rx="16" fill="${c[1]}"/></g>`
-      + `<g transform="translate(220 110)"><rect width="190" height="220" rx="20" fill="${c[0]}" stroke="${accent}" stroke-width="4"/></g>`
-      + `<rect x="140" y="360" width="240" height="12" rx="6" fill="${accent}" opacity="0.85"/>`;
-  } else if (engine === 'folia-vinyl-clock') {
-    art = `<circle cx="360" cy="235" r="95" fill="#0b0b0f" stroke="${accent}" stroke-width="5" opacity="0.95"/>`
-      + `<circle cx="360" cy="235" r="36" fill="${c[0]}"/>`
-      + `<circle cx="360" cy="235" r="8" fill="${accent}"/>`
-      + `<text x="240" y="200" font-family="Arial, sans-serif" font-size="88" font-weight="800" fill="#ffffff" opacity="0.92">22:08</text>`
-      + `<rect x="250" y="332" width="160" height="10" rx="5" fill="${accent}" opacity="0.8"/>`;
-  } else if (engine === 'folia-canvas-mosaic') {
-    const fills = [c[0], c[1], c[2], c[3], c[1], c[2]];
-    for (let i = 0; i < 6; i += 1) {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      art += `<rect x="${132 + col * 126}" y="${150 + row * 126}" width="112" height="112" rx="14" fill="${fills[i]}" opacity="${i === 0 ? '1' : '0.92'}"/>`;
-    }
-    art += `<rect x="132" y="398" width="360" height="10" rx="5" fill="${accent}" opacity="0.8"/>`;
-  } else {
-    art = `<rect x="136" y="160" width="190" height="190" rx="20" fill="${c[0]}" stroke="${accent}" stroke-width="4"/>`
-      + `<circle cx="231" cy="255" r="58" fill="${c[1]}" opacity="0.9"/>`
-      + `<rect x="360" y="182" width="170" height="22" rx="11" fill="#ffffff" opacity="0.9"/>`
-      + `<rect x="360" y="228" width="220" height="14" rx="7" fill="${accent}" opacity="0.9"/>`
-      + `<rect x="360" y="262" width="150" height="14" rx="7" fill="#ffffff" opacity="0.45"/>`
-      + `<rect x="360" y="296" width="190" height="14" rx="7" fill="#ffffff" opacity="0.28"/>`
-      + `<circle cx="410" cy="372" r="18" fill="${accent}" opacity="0.9"/>`
-      + `<rect x="446" y="362" width="110" height="12" rx="6" fill="#ffffff" opacity="0.55"/>`;
+  switch (meta.art) {
+    case 'prism':
+      art = `<polygon points="0,250 380,40 460,0 180,360" fill="${a}" opacity=".2"/><polygon points="240,360 640,120 640,210 390,360" fill="${c[1]}" opacity=".18"/><rect x="238" y="76" width="164" height="164" rx="26" fill="${c[0]}" stroke="${a}" stroke-width="4" transform="rotate(-6 320 158)"/><rect x="252" y="90" width="136" height="136" rx="20" fill="${c[2]}" opacity=".92" transform="rotate(-6 320 158)"/><circle cx="320" cy="158" r="28" fill="${a}" opacity=".9"/><rect x="250" y="278" width="140" height="8" rx="4" fill="#fff" opacity=".65"/>`;
+      break;
+    case 'dawn':
+      art = `<circle cx="430" cy="108" r="86" fill="${c[1]}" opacity=".85"/><circle cx="430" cy="108" r="124" fill="${c[1]}" opacity=".16"/><rect x="0" y="238" width="640" height="122" fill="${meta.bg[1]}" opacity=".45"/><rect x="132" y="96" width="150" height="150" rx="28" fill="${c[0]}" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><rect x="164" y="128" width="86" height="86" rx="43" fill="${c[1]}"/><rect x="140" y="272" width="134" height="9" rx="5" fill="${c[3]}" opacity=".8"/><rect x="322" y="216" width="196" height="11" rx="6" fill="#fff" opacity=".7"/><rect x="322" y="244" width="140" height="9" rx="5" fill="#fff" opacity=".35"/>`;
+      break;
+    case 'film':
+      art = `<rect x="0" y="0" width="640" height="42" fill="#000" opacity=".65"/><rect x="0" y="318" width="640" height="42" fill="#000" opacity=".65"/>${[0,1,2,3].map((i)=>`<rect x="${28+i*156}" y="12" width="34" height="18" rx="4" fill="#fff" opacity=".45"/><rect x="${28+i*156}" y="330" width="34" height="18" rx="4" fill="#fff" opacity=".45"/>`).join('')}<rect x="86" y="74" width="136" height="212" rx="8" fill="${c[0]}"/><rect x="252" y="86" width="136" height="200" rx="8" fill="${c[1]}"/><rect x="418" y="74" width="136" height="212" rx="8" fill="${c[2]}"/><rect x="104" y="96" width="100" height="168" rx="4" fill="${c[3]}" opacity=".55"/><rect x="270" y="108" width="100" height="156" rx="4" fill="${c[0]}" opacity=".22"/><rect x="436" y="96" width="100" height="168" rx="4" fill="${c[3]}" opacity=".4"/>`;
+      break;
+    case 'orbit':
+      art = `<ellipse cx="320" cy="184" rx="262" ry="92" fill="none" stroke="${a}" stroke-opacity=".45" stroke-width="2" transform="rotate(-10 320 184)"/><ellipse cx="320" cy="184" rx="214" ry="64" fill="none" stroke="${c[1]}" stroke-opacity=".55" stroke-width="2" transform="rotate(14 320 184)"/><circle cx="548" cy="142" r="11" fill="${a}"/><circle cx="102" cy="220" r="8" fill="${c[1]}"/><g transform="rotate(-8 320 172)"><rect x="232" y="72" width="176" height="196" rx="26" fill="${c[0]}" opacity=".9"/><rect x="244" y="84" width="152" height="172" rx="18" fill="${c[3]}" opacity=".85"/><circle cx="320" cy="170" r="34" fill="${a}" opacity=".85"/></g><rect x="250" y="292" width="140" height="8" rx="4" fill="#fff" opacity=".55"/>`;
+      break;
+    case 'editorial':
+      art = `<rect x="62" y="56" width="220" height="248" rx="10" fill="${c[0]}"/><text x="96" y="186" font-family="Georgia, serif" font-size="104" font-weight="700" fill="${c[1]}">Aa</text><rect x="304" y="56" width="274" height="14" rx="7" fill="${c[0]}"/><rect x="304" y="92" width="206" height="14" rx="7" fill="${c[0]}" opacity=".72"/><rect x="304" y="128" width="236" height="14" rx="7" fill="${c[0]}" opacity=".42"/><rect x="304" y="186" width="126" height="118" rx="12" fill="${c[3]}"/><rect x="448" y="186" width="130" height="118" rx="12" fill="${c[2]}" opacity=".75"/><line x1="62" y1="318" x2="578" y2="318" stroke="${c[0]}" stroke-opacity=".5" stroke-width="2"/>`;
+      break;
+    case 'karaoke':
+      art = `<rect x="64" y="58" width="512" height="244" rx="28" fill="#000" opacity=".25"/><rect x="96" y="96" width="384" height="34" rx="17" fill="#fff" opacity=".25"/><rect x="96" y="156" width="448" height="48" rx="24" fill="${a}"/><rect x="126" y="170" width="352" height="20" rx="10" fill="#fff" opacity=".9"/><rect x="96" y="236" width="292" height="28" rx="14" fill="#fff" opacity=".22"/><circle cx="520" cy="268" r="28" fill="${c[1]}"/><rect x="506" y="252" width="28" height="32" rx="7" fill="#fff" opacity=".85"/>`;
+      break;
+    case 'pod':
+      art = `<circle cx="320" cy="168" r="126" fill="${a}" opacity=".12"/><circle cx="320" cy="168" r="94" fill="none" stroke="${a}" stroke-opacity=".5" stroke-width="3"/><rect x="242" y="90" width="156" height="156" rx="34" fill="${c[0]}"/><circle cx="320" cy="168" r="40" fill="${c[1]}" opacity=".9"/><rect x="232" y="286" width="176" height="8" rx="4" fill="#fff" opacity=".25"/><rect x="232" y="286" width="108" height="8" rx="4" fill="${a}"/><circle cx="196" cy="290" r="7" fill="#fff" opacity=".45"/><circle cx="222" cy="290" r="7" fill="${a}"/><circle cx="444" cy="290" r="7" fill="#fff" opacity=".45"/>`;
+      break;
+    case 'jazz':
+      art = `<text x="78" y="128" font-family="Arial, sans-serif" font-size="58" font-weight="800" fill="#fff" opacity=".9">00:42</text><rect x="82" y="152" width="168" height="7" rx="4" fill="${a}" opacity=".8"/><circle cx="446" cy="176" r="96" fill="#0a0a0d" stroke="${a}" stroke-width="3"/><circle cx="446" cy="176" r="68" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/><circle cx="446" cy="176" r="38" fill="${c[1]}"/><circle cx="446" cy="176" r="9" fill="${a}"/><rect x="78" y="256" width="512" height="58" rx="16" fill="#000" opacity=".3" stroke="${a}" stroke-opacity=".35"/><rect x="104" y="280" width="240" height="10" rx="5" fill="${a}" opacity=".8"/><rect x="360" y="280" width="200" height="10" rx="5" fill="#fff" opacity=".2"/>`;
+      break;
+    case 'arcade':
+      art = `${[0,1,2,3,4,5].map((i)=>`<rect x="${36+((i*97)%520)}" y="${30+((i*53)%260)}" width="${18+((i*13)%24)}" height="${18+((i*7)%24)}" fill="${c[i%4]}" opacity=".3"/>`).join('')}<rect x="0" y="168" width="640" height="4" fill="${a}" opacity=".55"/><rect x="0" y="196" width="640" height="4" fill="${a}" opacity=".35"/><rect x="196" y="70" width="248" height="220" rx="28" fill="${c[3]}" stroke="${a}" stroke-width="7"/><rect x="226" y="100" width="188" height="132" rx="16" fill="${c[0]}" opacity=".8"/><circle cx="320" cy="166" r="36" fill="${c[1]}" opacity=".9"/><rect x="246" y="250" width="148" height="12" rx="6" fill="#fff" opacity=".55"/>`;
+      break;
+    case 'paper':
+      art = `<circle cx="500" cy="96" r="106" fill="${a}" opacity=".18"/><rect x="92" y="70" width="164" height="204" rx="24" fill="${c[2]}" transform="rotate(-7 174 172)"/><rect x="264" y="86" width="164" height="188" rx="24" fill="${c[0]}" transform="rotate(4 346 180)"/><circle cx="346" cy="180" r="54" fill="${a}" opacity=".8"/><rect x="438" y="70" width="118" height="204" rx="24" fill="${c[1]}" opacity=".85" transform="rotate(8 497 172)"/><circle cx="174" cy="150" r="32" fill="${a}" opacity=".55"/><rect x="122" y="296" width="400" height="8" rx="4" fill="${c[3]}" opacity=".4"/>`;
+      break;
+    case 'holo':
+      art = `<circle cx="492" cy="180" r="120" fill="none" stroke="${a}" stroke-opacity=".45" stroke-width="3"/><circle cx="492" cy="180" r="84" fill="none" stroke="${a}" stroke-opacity=".3" stroke-width="3"/><circle cx="492" cy="180" r="48" fill="${a}" opacity=".25"/><text x="66" y="160" font-family="Arial, sans-serif" font-size="78" font-weight="800" fill="#fff" opacity=".95">22:08</text><rect x="70" y="188" width="150" height="7" rx="4" fill="${a}" opacity=".8"/>${[0,1,2,3,4,5,6,7,8,9].map((i)=>`<rect x="${70+i*38}" y="${246+((i%3)*14)}" width="14" height="${28+(i%4)*16}" rx="7" fill="${a}" opacity="${.35+(i%4)*.15}"/>`).join('')}`;
+      break;
+    case 'hifi':
+      art = `<rect x="62" y="70" width="516" height="220" rx="30" fill="${c[3]}" opacity=".8" stroke="${a}" stroke-opacity=".55" stroke-width="3"/><rect x="100" y="102" width="134" height="156" rx="22" fill="${c[0]}"/><circle cx="167" cy="180" r="42" fill="${c[1]}" opacity=".9"/><circle cx="272" cy="150" r="38" fill="#0b0908" stroke="${a}" stroke-width="4"/><circle cx="272" cy="150" r="10" fill="${a}"/><line x1="272" y1="150" x2="294" y2="128" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="372" cy="150" r="38" fill="#0b0908" stroke="${a}" stroke-width="4"/><circle cx="372" cy="150" r="10" fill="${a}"/><line x1="372" y1="150" x2="350" y2="128" stroke="#fff" stroke-width="4" stroke-linecap="round"/><rect x="440" y="112" width="106" height="18" rx="9" fill="${a}" opacity=".8"/><rect x="440" y="146" width="76" height="14" rx="7" fill="#fff" opacity=".35"/><rect x="440" y="178" width="96" height="14" rx="7" fill="#fff" opacity=".22"/><rect x="252" y="222" width="288" height="10" rx="5" fill="${a}" opacity=".55"/>`;
+      break;
+    case 'tape':
+      art = `<rect x="122" y="78" width="396" height="204" rx="30" fill="${c[2]}" stroke="#fff" stroke-opacity=".28" stroke-width="3"/><rect x="170" y="110" width="300" height="76" rx="18" fill="#0a0a0c" opacity=".65"/><circle cx="236" cy="148" r="26" fill="#111"/><circle cx="236" cy="148" r="10" fill="${a}"/><circle cx="404" cy="148" r="26" fill="#111"/><circle cx="404" cy="148" r="10" fill="${a}"/><rect x="270" y="144" width="100" height="8" rx="4" fill="${c[0]}" opacity=".7"/><rect x="190" y="206" width="260" height="18" rx="9" fill="${c[1]}" opacity=".7"/><rect x="206" y="240" width="228" height="8" rx="4" fill="#fff" opacity=".3"/><circle cx="196" cy="256" r="4" fill="#fff" opacity=".5"/><circle cx="444" cy="256" r="4" fill="#fff" opacity=".5"/>`;
+      break;
+    case 'cinema':
+      art = `<polygon points="0,0 128,0 90,360 0,360" fill="#000" opacity=".5"/><polygon points="640,0 512,0 550,360 640,360" fill="#000" opacity=".5"/><polygon points="320,30 96,340 544,340" fill="${a}" opacity=".12"/><rect x="180" y="62" width="280" height="210" rx="20" fill="${c[0]}" opacity=".92"/><rect x="202" y="84" width="236" height="166" rx="12" fill="${c[3]}" opacity=".85"/><circle cx="320" cy="167" r="48" fill="${a}" opacity=".82"/><rect x="156" y="304" width="328" height="10" rx="5" fill="#fff" opacity=".65"/>`;
+      break;
+    default:
+      art = `<rect x="220" y="80" width="200" height="200" rx="28" fill="${c[0]}" stroke="${a}" stroke-width="4"/><rect x="256" y="286" width="128" height="9" rx="5" fill="#fff" opacity=".6"/>`;
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">`
-    + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient></defs>`
-    + `<rect width="640" height="480" fill="url(#g)"/>`
-    + `<circle cx="590" cy="40" r="170" fill="${accent}" opacity="0.12"/>`
-    + `<circle cx="40" cy="450" r="160" fill="${accent}" opacity="0.08"/>`
-    + art + `</svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return `<svg class="art" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${grad}${art}</svg>`;
 }
 
 const ENGINE_LABELS = {
@@ -550,9 +409,9 @@ function engineLabel(engine) {
 
 const DEFAULT_PREFS = {
   activeUiTab: 'landscape', // 'portrait' | 'landscape' (setup falls back to portrait when host lacks stage API)
-  defaultStage: 'skin-coda-gallery', // 默认横屏入口：Coda 画廊皮肤舞台
+  defaultStage: 'skin-prism-stage', // 默认横屏入口：棱镜舞台
   activePanelTab: 'look', // look | audio | lyrics | system | about
-  selectedSkin: 'coda-gallery', // 当前皮肤舞台 id（14 套之一）
+  selectedSkin: 'prism-stage', // 当前皮肤舞台 id（14 套之一）
   portraitDefaultTab: 'albums',
   portraitGap: 8,
   portraitShowCaptions: false,
@@ -635,10 +494,12 @@ function sanitizePrefs(raw) {
     gravityScroll: src.gravityScroll !== false,
     gravityScrollSensitivity,
   };
-  let selectedSkin = String(src.selectedSkin || src.selectedPreset || '');
+  let rawSkin = String(src.selectedSkin || src.selectedPreset || '');
+  if (LEGACY_SKIN_MAP[rawSkin]) rawSkin = LEGACY_SKIN_MAP[rawSkin];
+  let selectedSkin = rawSkin;
   if (!SKIN_STAGES.some((p) => p.id === selectedSkin)) {
     const exact = SKIN_STAGES.find((p) => SKIN_FIELDS.every((k) => next[k] === p.values[k]));
-    selectedSkin = exact ? exact.id : 'coda-gallery';
+    selectedSkin = exact ? exact.id : SKIN_STAGES[0].id;
   }
   return { ...next, selectedSkin, defaultStage: skinStageId(selectedSkin) };
 }
@@ -664,7 +525,7 @@ function matchSkinId(prefs) {
 
 function resolveSkinState(prefs) {
   const exact = matchSkinId(prefs);
-  const stored = SKIN_STAGES.some((p) => p.id === prefs.selectedSkin) ? prefs.selectedSkin : 'coda-gallery';
+  const stored = SKIN_STAGES.some((p) => p.id === prefs.selectedSkin) ? prefs.selectedSkin : SKIN_STAGES[0].id;
   return { id: stored, customized: exact !== stored };
 }
 
@@ -721,8 +582,9 @@ module.exports = defineMelunePlugin({
     const isDesktop = Boolean(ctx.env && ctx.env.isDesktop);
     const platformLabel = isDesktop ? '电脑端' : '手机端';
     const hasLandscapeStage = typeof ctx.registerLandscapeStage === 'function';
-    const savedV8 = await ctx.storage.get(STORAGE_KEY, null);
-    const legacyV7 = savedV8 || (await ctx.storage.get(LEGACY_KEY_V7, null));
+    const savedV9 = await ctx.storage.get(STORAGE_KEY, null);
+    const legacyV8 = savedV9 || (await ctx.storage.get(LEGACY_KEY_V8, null));
+    const legacyV7 = legacyV8 || (await ctx.storage.get(LEGACY_KEY_V7, null));
     const legacyV6 = legacyV7 || (await ctx.storage.get(LEGACY_KEY_V6, null));
     const legacyV5 = legacyV6 || (await ctx.storage.get(LEGACY_KEY_V5, null));
     const legacyV4 = legacyV5 || (await ctx.storage.get(LEGACY_KEY_V4, null));
@@ -732,12 +594,12 @@ module.exports = defineMelunePlugin({
     const initialDefault = {
       ...DEFAULT_PREFS,
       activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-      defaultStage: 'skin-coda-gallery',
+      defaultStage: 'skin-prism-stage',
     };
     let prefs = sanitizePrefs(legacyV1 || initialDefault);
-    // v8 migration: 14 presets are promoted to real landscape stages. Old v7/v6/v5...
-    // selectedPreset values map to stage ids; defaultStage is derived from the selected skin.
-    if (!savedV8) {
+    // v9 migration: all 14 stages are rebuilt with new skin-* ids + dedicated art. Old v8/v7
+    // skin ids map through LEGACY_SKIN_MAP to the new stages; defaultStage is re-derived.
+    if (!savedV9) {
       prefs = {
         ...prefs,
         activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
@@ -757,7 +619,7 @@ module.exports = defineMelunePlugin({
         }
       } catch {}
     }
-    if (!savedV8) {
+    if (!savedV9) {
       await ctx.storage.set(STORAGE_KEY, prefs);
     }
     let pendingClockOpen = false;
@@ -869,155 +731,158 @@ module.exports = defineMelunePlugin({
     const PICKER_GLOBAL_KEY = '__meluneFoliaSkinPicker_v1__';
 
     function skinPreviewHtml(skin) {
-      const meta = skinMeta(skin);
-      const engine = skinEngine(skin);
-      const c = meta.covers;
-      const vars = `--accent:${meta.accent};--bg1:${meta.bg[0]};--bg2:${meta.bg[1]};--c0:${c[0]};--c1:${c[1]};--c2:${c[2]};--c3:${c[3]}`;
-      if (engine === 'coverflow-3d') {
-        return `<div class="pv pv-cover" style="${vars}"><i class="cf cf4"></i><i class="cf cf3"></i><i class="cf cf2"></i><i class="cf cf1"></i><span class="pv-line"></span></div>`;
-      }
-      if (engine === 'folia-vinyl-clock') {
-        return `<div class="pv pv-clock" style="${vars}"><div class="ck-time">22:08</div><div class="ck-vinyl"></div><div class="ck-song"></div></div>`;
-      }
-      if (engine === 'folia-canvas-mosaic') {
-        return `<div class="pv pv-mosaic" style="${vars}"><div class="mz-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="pv-line"></span></div>`;
-      }
-      return `<div class="pv pv-studio" style="${vars}"><div class="st-cover"></div><div class="st-lyrics"><b></b><b class="on"></b><b></b><b></b></div><div class="st-controls"><i></i><i class="play"></i><i></i></div></div>`;
+      return skinArtSvg(skin);
     }
 
     function pickerCss() {
       return `
         :host { all: initial; }
         * { box-sizing: border-box; }
-        .wrap { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
-          background: rgba(5,5,7,.9); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); padding: 22px;
+        .wrap { position: fixed; inset: 0; z-index: 2147483000; display: flex; padding: 18px;
+          background: #07080b; background-image: radial-gradient(900px 520px at 88% -10%, rgba(46,230,115,.14), transparent 62%),
+          radial-gradient(720px 460px at 6% 110%, rgba(96,165,250,.12), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.025), transparent 40%);
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #fff; }
-        .panel { width: min(1180px, 96vw); height: min(720px, 92vh); background: #0f0f12; border: 1px solid rgba(255,255,255,.08);
-          border-radius: 28px; display: flex; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.62); }
-        .rail { width: 118px; flex: 0 0 118px; padding: 28px 10px; display: flex; flex-direction: column; gap: 12px;
-          align-items: center; background: rgba(255,255,255,.025); }
-        .cat { width: 92px; padding: 13px 4px; border-radius: 16px; background: transparent; border: 0; color: rgba(255,255,255,.58);
-          display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer;
-          font-family: inherit; transition: color .16s ease, background .16s ease, transform .16s ease; }
-        .cat:hover { color: #fff; transform: translateY(-1px); }
-        .cat svg { width: 24px; height: 24px; fill: currentColor; display: block; }
-        .cat.active { color: #2ee673; background: rgba(46,230,115,.09); }
-        .main { flex: 1; min-width: 0; padding: 28px 30px 22px; display: flex; flex-direction: column; }
-        .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex: 0 0 auto; }
-        .title { font-size: 24px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; }
-        .hint { margin-top: 5px; font-size: 12.5px; color: rgba(255,255,255,.42); }
-        .close { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); color: #fff;
-          font-size: 26px; line-height: 40px; font-weight: 300; cursor: pointer; flex: 0 0 auto; font-family: inherit; transition: background .16s ease; }
-        .close:hover { background: rgba(255,255,255,.18); }
+        .shell { width: 100%; height: 100%; max-width: 1500px; margin: 0 auto; display: flex; gap: 16px; min-height: 0; }
+        .rail { width: 128px; flex: 0 0 128px; display: flex; flex-direction: column; gap: 12px; padding: 16px 10px;
+          border-radius: 28px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.075); min-height: 0; }
+        .brand { display: flex; align-items: center; gap: 9px; padding: 4px 4px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+        .brand-mark { width: 34px; height: 34px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+          font-size: 16px; font-weight: 800; color: #07110b; background: linear-gradient(145deg, #8ff0b4, #2ee673); flex: 0 0 auto; }
+        .brand b { display: block; font-size: 14px; line-height: 1.2; white-space: nowrap; }
+        .brand small { display: block; margin-top: 2px; font-size: 8px; letter-spacing: .12em; color: rgba(255,255,255,.36); white-space: nowrap; }
+        .cats { display: flex; flex-direction: column; gap: 8px; }
+        .cat { width: 100%; min-width: 0; padding: 12px 2px; border: 0; border-radius: 18px; background: transparent; color: rgba(255,255,255,.58);
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-family: inherit;
+          transition: background .16s ease, color .16s ease, transform .16s ease; }
+        .cat:hover { color: #fff; background: rgba(255,255,255,.06); transform: translateY(-1px); }
+        .cat.active { color: #07110b; background: linear-gradient(145deg, #8ff0b4, #2ee673); box-shadow: 0 8px 22px rgba(46,230,115,.22); }
+        .cat-ico { width: 22px; height: 22px; display: block; flex: 0 0 auto; }
+        .cat-ico svg { width: 22px; height: 22px; fill: currentColor; display: block; }
+        .cat-tx { display: block; font-size: 12.5px; line-height: 1; font-weight: 700; white-space: nowrap; }
+        .rail-foot { margin-top: auto; padding: 12px 4px 4px; border-top: 1px solid rgba(255,255,255,.08); text-align: center; }
+        .rail-foot b { display: block; font-size: 24px; line-height: 1; font-weight: 800; color: #2ee673; }
+        .rail-foot small { display: block; margin-top: 4px; font-size: 10px; color: rgba(255,255,255,.4); white-space: nowrap; }
+        .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 4px 0; }
+        .head { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 4px 6px 18px; }
+        .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; color: #2ee673; opacity: .9; }
+        .head h2 { margin: 7px 0 0; font-size: 30px; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; }
+        .head p { margin: 8px 0 0; font-size: 12.5px; color: rgba(255,255,255,.44); }
+        .close { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; border: 0; background: rgba(255,255,255,.09); color: #fff;
+          font-size: 26px; line-height: 40px; font-weight: 300; cursor: pointer; font-family: inherit; transition: background .16s ease, transform .16s ease; }
+        .close:hover { background: rgba(255,255,255,.17); transform: rotate(90deg); }
         .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 18px 20px; align-content: start; padding: 2px 6px 8px 2px; overscroll-behavior: contain; }
+          gap: 18px 18px; align-content: start; padding: 2px 6px 14px 2px; overscroll-behavior: contain; }
         .grid::-webkit-scrollbar { width: 6px; }
-        .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 99px; }
-        .card { position: relative; border: 0; background: transparent; color: inherit; padding: 0; text-align: left;
-          cursor: pointer; font-family: inherit; min-width: 0; }
-        .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden;
-          border: 2px solid rgba(255,255,255,.09); background: #17171b; box-shadow: 0 10px 28px rgba(0,0,0,.25);
+        .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
+        .card { position: relative; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
+          font-family: inherit; cursor: pointer; }
+        .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden; background: #121318;
+          border: 2px solid rgba(255,255,255,.08); box-shadow: 0 12px 30px rgba(0,0,0,.28);
           transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
-        .card:hover .thumb { transform: translateY(-2px); border-color: rgba(255,255,255,.22); }
-        .card.selected .thumb { border-color: #2ee673; box-shadow: 0 0 0 2px rgba(46,230,115,.22), 0 14px 40px rgba(46,230,115,.17); }
-        .check { position: absolute; right: 12px; bottom: 12px; z-index: 20; width: 34px; height: 34px; border-radius: 50%;
-          background: #18b85a; box-shadow: 0 5px 16px rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; }
+        .card:hover .thumb { transform: translateY(-3px); border-color: rgba(255,255,255,.22); }
+        .card.selected .thumb { border-color: #2ee673; box-shadow: 0 0 0 2px rgba(46,230,115,.2), 0 16px 42px rgba(46,230,115,.16); }
+        .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+        .no { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 4px 8px; border-radius: 99px; background: rgba(7,8,11,.58);
+          color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+        .tag { position: absolute; left: 12px; bottom: 12px; z-index: 3; max-width: calc(100% - 58px); padding: 5px 9px; border-radius: 99px;
+          background: rgba(7,8,11,.55); color: rgba(255,255,255,.86); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden;
+          text-overflow: ellipsis; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+        .check { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: 34px; height: 34px; border-radius: 50%;
+          background: #1ecf65; box-shadow: 0 6px 18px rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
         .card.selected .check { display: flex; }
         .check svg { width: 19px; height: 19px; stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-        .label { margin-top: 10px; padding: 0 2px; font-size: 16.5px; line-height: 1.25; font-weight: 750;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .sub { margin-top: 3px; padding: 0 2px; font-size: 12px; color: rgba(255,255,255,.42);
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .pv { position: absolute; inset: 0; background: linear-gradient(135deg, var(--bg1), var(--bg2)); overflow: hidden; }
-        .pv::after { content: ''; position: absolute; width: 58%; padding-top: 58%; right: -12%; top: -20%; border-radius: 50%;
-          background: var(--accent); opacity: .13; pointer-events: none; }
-        .pv-line { position: absolute; left: 40%; bottom: 9%; width: 20%; height: 3.2%; min-height: 4px; border-radius: 99px;
-          background: rgba(255,255,255,.82); }
-        .cf { position: absolute; display: block; border-radius: 12%; background: linear-gradient(145deg, var(--c1), #111);
-          border: 1px solid rgba(255,255,255,.18); box-shadow: 0 10px 22px rgba(0,0,0,.35); }
-        .cf1 { left: 28%; top: 18%; width: 28%; height: 54%; background: linear-gradient(145deg, var(--c0), #17171a);
-          border: 2px solid var(--accent); z-index: 4; }
-        .cf2 { left: 53%; top: 23%; width: 18%; height: 46%; transform: rotate(5deg); z-index: 3; background: linear-gradient(145deg, var(--c1), #111); }
-        .cf3 { left: 69%; top: 27%; width: 14%; height: 39%; transform: rotate(8deg); z-index: 2; background: linear-gradient(145deg, var(--c2), #111); }
-        .cf4 { left: 81%; top: 31%; width: 11%; height: 32%; transform: rotate(10deg); z-index: 1; opacity: .85; background: linear-gradient(145deg, var(--c3), #111); }
-        .st-cover { position: absolute; left: 10%; top: 18%; width: 25%; height: 62%; border-radius: 12%;
-          background: linear-gradient(145deg, var(--c0), var(--c1)); border: 2px solid rgba(255,255,255,.22);
-          box-shadow: 0 9px 22px rgba(0,0,0,.35); }
-        .st-lyrics { position: absolute; left: 43%; right: 8%; top: 22%; height: 58%; display: flex; flex-direction: column;
-          justify-content: center; gap: 8%; }
-        .st-lyrics b { display: block; height: 10%; border-radius: 99px; background: rgba(255,255,255,.3); width: 76%; }
-        .st-lyrics b.on { background: var(--accent); width: 94%; height: 13%; box-shadow: 0 0 18px var(--accent); }
-        .st-controls { position: absolute; left: 45%; bottom: 8%; display: flex; align-items: center; gap: 14px; }
-        .st-controls i { display: block; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.28); }
-        .st-controls i.play { width: 28px; height: 28px; background: var(--accent); box-shadow: 0 0 18px var(--accent); }
-        .mz-grid { position: absolute; left: 9%; right: 9%; top: 12%; bottom: 23%; display: grid;
-          grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 4%; }
-        .mz-grid i { display: block; border-radius: 14%; background: linear-gradient(145deg, var(--c0), #111); }
-        .mz-grid i:nth-child(2) { background: linear-gradient(145deg, var(--c1), #111); }
-        .mz-grid i:nth-child(3) { background: linear-gradient(145deg, var(--c2), #111); }
-        .mz-grid i:nth-child(4) { background: linear-gradient(145deg, var(--c3), #111); }
-        .mz-grid i:nth-child(5) { background: linear-gradient(145deg, var(--c1), #111); }
-        .mz-grid i:nth-child(6) { background: linear-gradient(145deg, var(--c2), #111); }
-        .ck-time { position: absolute; left: 0; right: 0; top: 20%; text-align: center; font-size: 42px; line-height: 1;
-          font-weight: 800; letter-spacing: .04em; color: #fff; opacity: .92; text-shadow: 0 2px 18px rgba(0,0,0,.4); }
-        .ck-vinyl { position: absolute; left: 11%; bottom: 10%; width: 20%; padding-top: 20%; border-radius: 50%;
-          background: radial-gradient(circle at 50% 50%, var(--c0) 0 21%, #0a0a0d 22% 100%);
-          border: 2px solid rgba(255,255,255,.2); box-shadow: 0 8px 20px rgba(0,0,0,.4); }
-        .ck-song { position: absolute; left: 38%; bottom: 14%; width: 42%; height: 5%; min-height: 5px; border-radius: 99px;
-          background: rgba(255,255,255,.52); }
+        .label { margin-top: 10px; padding: 0 3px; font-size: 16.5px; line-height: 1.25; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .sub { margin-top: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.35; color: rgba(255,255,255,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .foot { flex: 0 0 auto; padding: 10px 6px 2px; font-size: 11px; color: rgba(255,255,255,.32); text-align: center; }
         @media (max-width: 760px) {
-          .wrap { padding: 0; }
-          .panel { width: 100vw; height: 100vh; max-width: none; max-height: none; border-radius: 0; flex-direction: column; }
-          .rail { width: 100%; flex: 0 0 auto; flex-direction: row; padding: 10px 12px; gap: 6px; overflow-x: auto;
-            border-bottom: 1px solid rgba(255,255,255,.07); }
-          .cat { width: auto; flex: 0 0 auto; flex-direction: row; padding: 9px 13px; gap: 6px; font-size: 12px; }
-          .cat svg { width: 17px; height: 17px; }
-          .main { padding: 16px 16px 12px; }
-          .title { font-size: 21px; }
-          .close { width: 38px; height: 38px; font-size: 22px; line-height: 34px; }
-          .grid { grid-template-columns: 1fr; gap: 15px; }
-          .label { font-size: 15px; }
+          .wrap { padding: 10px; }
+          .shell { gap: 10px; }
+          .rail { width: 76px; flex: 0 0 76px; padding: 10px 6px; border-radius: 22px; gap: 8px; }
+          .brand { padding: 2px 0 10px; justify-content: center; border-bottom: 0; }
+          .brand-mark { width: 36px; height: 36px; border-radius: 13px; }
+          .brand b, .brand small, .rail-foot { display: none; }
+          .cats { gap: 6px; }
+          .cat { padding: 10px 2px; border-radius: 15px; gap: 5px; }
+          .cat-ico, .cat-ico svg { width: 20px; height: 20px; }
+          .cat-tx { font-size: 11px; }
+          .main { padding: 2px 0 0; }
+          .head { padding: 2px 2px 12px; gap: 8px; }
+          .eyebrow { font-size: 8px; letter-spacing: .1em; }
+          .head h2 { margin-top: 5px; font-size: 22px; }
+          .head p { margin-top: 5px; font-size: 10.5px; }
+          .close { width: 36px; height: 36px; font-size: 22px; line-height: 32px; }
+          .grid { gap: 12px 10px; padding: 2px 2px 10px 0; }
+          .thumb { border-radius: 15px; }
+          .no { left: 8px; top: 8px; padding: 3px 6px; font-size: 9px; }
+          .tag { display: none; }
+          .check { right: 7px; bottom: 7px; width: 26px; height: 26px; }
+          .check svg { width: 15px; height: 15px; }
+          .label { margin-top: 7px; font-size: 13.5px; }
+          .sub { font-size: 10px; }
+          .foot { display: none; }
+        }
+        @media (max-height: 520px) {
+          .brand, .rail-foot, .foot { display: none; }
+          .rail { padding-top: 8px; padding-bottom: 8px; }
+          .cat { padding: 7px 2px; gap: 3px; }
+          .head { padding-bottom: 8px; }
+          .head h2 { font-size: 21px; }
+          .head p { display: none; }
         }
       `;
-    }
-
-    function closePicker() {
-      pickerOpen = false;
-      if (pickerHost && pickerHost.style) pickerHost.style.display = 'none';
     }
 
     function renderPicker() {
       if (!pickerShadow) return;
       const curSkinId = resolveSkinState(prefs).id;
+      const catMeta = skinCategoryMeta(pickerCategory);
       const list = skinsInCategory(pickerCategory);
+      const allSkins = SKIN_STAGES;
       const cards = list.map((skin) => {
         const meta = skinMeta(skin);
         const selected = skin.id === curSkinId;
+        const serial = String(allSkins.findIndex((x) => x.id === skin.id) + 1).padStart(2, '0');
         return `<button type="button" class="card${selected ? ' selected' : ''}" data-skin-id="${skin.id}">
-          <div class="thumb">${skinPreviewHtml(skin)}<span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
+          <div class="thumb">
+            ${skinPreviewHtml(skin)}
+            <span class="no">${serial}</span>
+            <span class="tag">${meta.tag}</span>
+            <span class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          </div>
           <div class="label">${skin.label}</div>
           <div class="sub">${engineLabel(skinEngine(skin))} · ${meta.tag}</div>
         </button>`;
       }).join('');
       const cats = SKIN_CATEGORIES.map((cat) =>
-        `<button type="button" class="cat${cat.id === pickerCategory ? ' active' : ''}" data-cat="${cat.id}">${cat.icon}<span>${cat.label}</span></button>`
+        `<button type="button" class="cat${cat.id === pickerCategory ? ' active' : ''}" data-cat="${cat.id}" title="${cat.title}"><span class="cat-ico">${cat.icon}</span><span class="cat-tx">${cat.nav}</span></button>`
       ).join('');
       pickerShadow.innerHTML = `<style>${pickerCss()}</style>
         <div class="wrap" data-picker-backdrop="1">
-          <div class="panel" role="dialog" aria-modal="true" aria-label="镜面画廊皮肤舞台">
-            <div class="rail">${cats}</div>
-            <div class="main">
-              <div class="head">
+          <div class="shell">
+            <aside class="rail">
+              <div class="brand"><span class="brand-mark">镜</span><div><b>镜面画廊</b><small>SKIN STAGE</small></div></div>
+              <div class="cats">${cats}</div>
+              <div class="rail-foot"><b>${SKIN_STAGES.length}</b><small>专属舞台</small></div>
+            </aside>
+            <main class="main">
+              <header class="head">
                 <div>
-                  <div class="title">${skinCategoryLabel(pickerCategory)}</div>
-                  <div class="hint">镜面画廊 · ${SKIN_STAGES.length} 个独立皮肤舞台 · 当前 ${getSkin(curSkinId).label}</div>
+                  <div class="eyebrow">SKIN GALLERY · ${catMeta.nav}</div>
+                  <h2>${catMeta.title}</h2>
+                  <p>${catMeta.hint} · 当前 ${getSkin(curSkinId).label} · 共 ${list.length} 个舞台</p>
                 </div>
                 <button type="button" class="close" data-close-picker="1" aria-label="关闭">×</button>
-              </div>
+              </header>
               <div class="grid">${cards}</div>
-            </div>
+              <footer class="foot">点击任意卡片立即切换专属舞台并永久记住 · Esc / 点击遮罩关闭</footer>
+            </main>
           </div>
         </div>`;
+    }
+
+    function closePicker() {
+      pickerOpen = false;
+      if (pickerHost && pickerHost.style) pickerHost.style.display = 'none';
     }
 
     async function pickSkinFromOverlay(skin) {
@@ -1073,7 +938,7 @@ module.exports = defineMelunePlugin({
       }
       const skinEl = closest('[data-skin-id]');
       if (skinEl) {
-        const skin = getSkin(String(skinEl.getAttribute('data-skin-id') || 'coda-gallery'));
+        const skin = getSkin(String(skinEl.getAttribute('data-skin-id') || SKIN_STAGES[0].id));
         pickSkinFromOverlay(skin);
       }
     }
@@ -1203,10 +1068,11 @@ module.exports = defineMelunePlugin({
       const countByEngine = (engine) => SKIN_STAGES.filter((p) => skinEngine(p) === engine).length;
       const blocks = [
         {
-          // Clean hero: no badge / action buttons inside, avoiding narrow-screen text overlap.
+          // Clean compact hero: text + two stats only, so narrow screens never overlap.
           type: 'hero-banner',
+          compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `${SKIN_STAGES.length} 个独立皮肤舞台 · 当前：${curSkin.label} · ${platformLabel}`,
+          subtitle: `${SKIN_STAGES.length} 个专属皮肤舞台 · 当前：${curSkin.label} · ${platformLabel}`,
           tone: 'emerald',
           stats: [
             { label: '当前皮肤舞台', value: curSkin.label },
@@ -1214,61 +1080,22 @@ module.exports = defineMelunePlugin({
           ],
         },
         {
-          type: 'button-row',
-          buttons: [
-            {
-              id: 'open-skin-picker',
-              label: '皮肤舞台',
-              action: 'openSkinPicker',
-              variant: 'primary',
-              disabled: !hasLandscapeStage,
-            },
-            {
-              id: 'quick-current-skin',
-              label: '进入当前皮肤',
-              action: 'previewSelectedSkin',
-              variant: 'secondary',
-              disabled: !skinCategoryEnabled(prefs, curEngine) || !hasLandscapeStage,
-            },
-            {
-              id: 'quick-mosaic',
-              label: '矩阵引擎',
-              action: 'previewLandscapeMosaic',
-              variant: 'secondary',
-              disabled: !prefs.enableMosaic || !hasLandscapeStage,
-            },
-            {
-              id: 'quick-coverflow',
-              label: '3D 引擎',
-              action: 'previewLandscapeCoverFlow',
-              variant: 'secondary',
-              disabled: !prefs.enableCoverFlow || !hasLandscapeStage,
-            },
+          // Use filter-chips instead of button-row/media-grid so every host version renders
+          // the full panel without a blank section (older hosts omit newer block types).
+          type: 'filter-chips',
+          title: '皮肤画廊与快捷预览',
+          items: [
+            chip('open-picker', '打开全屏皮肤画廊', false, 'openSkinPicker'),
+            chip('preview-current', '进入当前皮肤', false, 'previewSelectedSkin'),
+            chip('preview-mosaic', '矩阵引擎', false, 'previewLandscapeMosaic'),
+            chip('preview-coverflow', '3D 引擎', false, 'previewLandscapeCoverFlow'),
           ],
         },
         {
           type: 'notice',
           tone: 'info',
-          title: `横屏皮肤舞台：${SKIN_STAGES.length} 个独立舞台`,
-          text: '进入横屏后点右上角「皮肤」按钮即可打开全屏皮肤舞台选择界面：左侧「热门 / 歌词动效 / 创意 / IP联名」分类，右侧双列带实时样式预览卡片，绿色描边与对勾标示当前舞台；14 套皮肤已全部注册为独立舞台（沉浸 / 矩阵 / 3D / 时钟四类引擎），点选任意皮肤会直接切换对应舞台并永久记住。',
-        },
-        {
-          type: 'media-grid',
-          title: '皮肤舞台 · 14 个独立舞台（点选即切换并永久记住）',
-          columns: 2,
-          items: SKIN_STAGES.map((p) => {
-            const meta = skinMeta(p);
-            return {
-              id: `skin-${p.id}`,
-              title: p.label,
-              subtitle: `${engineLabel(skinEngine(p))} · ${meta.tag}`,
-              badge: curSkinId === p.id ? '使用中' : skinCategoryLabel(meta.category),
-              coverUrl: previewSvgDataUrl(p),
-              placeholderColor: `linear-gradient(135deg, ${meta.bg[0]}, ${meta.bg[1]})`,
-              action: 'selectSkinStage',
-              payload: { id: p.id },
-            };
-          }),
+          title: `横屏皮肤舞台：${SKIN_STAGES.length} 个全新专属舞台`,
+          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧「精选 / 动效 / 脑洞 / 联名」四个入口，右侧「热门舞台 / 歌词动效 / 创意空间 / IP 联名」分类标题；14 个舞台全部推翻重做为新的专属舞台与专属插画封面（棱镜舞台、绒光晨曦、暗房胶片、玻璃轨道、黑白社论、流光 K 歌、专注舱、蓝调午夜、像素街机、纸感花园、全息电台、琥珀 Hi-Fi、磁带倒带、极光放映厅），当前舞台带绿色描边与对勾。',
         },
         ...(hasLandscapeStage
           ? []
@@ -1277,7 +1104,7 @@ module.exports = defineMelunePlugin({
                 type: 'notice',
                 tone: 'warning',
                 title: `当前${platformLabel}未开放横屏舞台`,
-                text: '仍可使用竖版视界、皮肤舞台参数与全部设置；横屏舞台按钮已自动收起，不影响已保存的皮肤舞台记录。',
+                text: '仍可使用竖版视界、皮肤舞台参数与全部设置；横屏舞台入口已自动收起，不影响已保存的皮肤舞台记录。',
               },
             ]),
         {
@@ -1288,11 +1115,18 @@ module.exports = defineMelunePlugin({
             : `当前皮肤舞台：${curSkin.title} · ${engineLabel(curEngine)}`,
           text: `${curSkin.desc} ${curSkin.source}。舞台 ID：${skinStageId(curSkin)}${skinCustomized ? ' · 参数已微调，当前舞台仍记住该皮肤。' : ' · 已记住该皮肤舞台。'}`,
         },
+        ...SKIN_CATEGORIES.map((cat) => ({
+          type: 'filter-chips',
+          title: `${cat.title} · ${cat.hint}`,
+          items: skinsInCategory(cat.id).map((p) =>
+            chip(`skin-${p.id}`, p.label, curSkinId === p.id, 'selectSkinStage', { id: p.id }),
+          ),
+        })),
         {
           type: 'toggle',
           id: 'stage-studio',
           label: '沉浸类皮肤舞台',
-          sub: `沉浸工作台引擎 · ${countByEngine('landscape-studio')} 个皮肤舞台`,
+          sub: `沉浸工作台引擎 · ${countByEngine('landscape-studio')} 个专属舞台`,
           value: prefs.enableStudio,
           action: 'toggleStageModule',
           payload: { key: 'enableStudio' },
@@ -1301,7 +1135,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'stage-mosaic',
           label: '矩阵类皮肤舞台',
-          sub: `封面矩阵引擎 · ${countByEngine('folia-canvas-mosaic')} 个皮肤舞台`,
+          sub: `封面矩阵引擎 · ${countByEngine('folia-canvas-mosaic')} 个专属舞台`,
           value: prefs.enableMosaic,
           action: 'toggleStageModule',
           payload: { key: 'enableMosaic' },
@@ -1309,8 +1143,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'toggle',
           id: 'stage-coverflow',
-          label: '3D 类皮肤舞台',
-          sub: `3D 封面墙引擎 · ${countByEngine('coverflow-3d')} 个皮肤舞台`,
+          label: '3D 封面类皮肤舞台',
+          sub: `3D 封面墙引擎 · ${countByEngine('coverflow-3d')} 个专属舞台`,
           value: prefs.enableCoverFlow,
           action: 'toggleStageModule',
           payload: { key: 'enableCoverFlow' },
@@ -1319,7 +1153,7 @@ module.exports = defineMelunePlugin({
           type: 'toggle',
           id: 'stage-clock',
           label: '时钟类皮肤舞台',
-          sub: `黑胶时钟引擎 · ${countByEngine('folia-vinyl-clock')} 个皮肤舞台`,
+          sub: `黑胶时钟引擎 · ${countByEngine('folia-vinyl-clock')} 个专属舞台`,
           value: prefs.enableClock,
           action: 'toggleStageModule',
           payload: { key: 'enableClock' },
@@ -1493,10 +1327,9 @@ module.exports = defineMelunePlugin({
           action: 'toggleClockSeconds',
         },
         {
-          type: 'button-row',
-          buttons: [
-            { id: 'preview-clock', label: '进入时钟屏保', action: 'previewLandscapeClock', variant: 'primary', disabled: !prefs.enableClock },
-          ],
+          type: 'filter-chips',
+          title: '黑胶时钟屏保',
+          items: [chip('preview-clock', '进入时钟屏保', false, 'previewLandscapeClock')],
         },
         {
           type: 'notice',
@@ -1541,10 +1374,9 @@ module.exports = defineMelunePlugin({
           action: 'togglePortraitCaptions',
         },
         {
-          type: 'button-row',
-          buttons: [
-            { id: 'open-portrait', label: '进入竖版视界', action: 'openPortraitCoverWall', variant: 'primary' },
-          ],
+          type: 'filter-chips',
+          title: '竖版封面视界',
+          items: [chip('open-portrait', '进入竖版视界', false, 'openPortraitCoverWall')],
         },
       ];
     }
@@ -1594,10 +1426,9 @@ module.exports = defineMelunePlugin({
           ],
         },
         {
-          type: 'button-row',
-          buttons: [
-            { id: 'reset-defaults', label: '恢复默认设置', action: 'resetPrefs', variant: 'secondary' },
-          ],
+          type: 'filter-chips',
+          title: '维护',
+          items: [chip('reset-defaults', '恢复默认设置', false, 'resetPrefs')],
         },
       ];
     }
@@ -1627,7 +1458,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重写',
-          text: '14 套皮肤全部注册为独立横屏皮肤舞台（registerLandscapeStage），参考 Folia Major / YesPlayMusic / MoeKoeMusic 设计；右上角「皮肤」按钮打开全屏舞台选择界面（热门 / 歌词动效 / 创意 / IP联名分类 + 双列预览卡片 + 绿色选中对勾）；默认选中 Coda 画廊舞台，存储升级 folia.prefs.v8 自动迁移旧参数。',
+          text: '14 套皮肤全部注册为独立横屏皮肤舞台（registerLandscapeStage），14 套皮肤全部推翻重做为新的专属舞台（棱镜舞台 / 绒光晨曦 / 暗房胶片 / 玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 / 全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅），参考 Folia Major / YesPlayMusic / MoeKoeMusic 设计；右上角「皮肤」按钮打开全屏皮肤画廊（左侧 精选 / 动效 / 脑洞 / 联名，右侧 14 张专属舞台插画卡片 + 绿色选中对勾）；默认选中棱镜舞台，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
         },
         {
           type: 'kv-grid',
@@ -1697,7 +1528,7 @@ module.exports = defineMelunePlugin({
           return;
         }
         if (action === 'selectSkinStage' || action === 'applyPreset') {
-          const skin = getSkin(String((payload && payload.id) || 'coda-gallery'));
+          const skin = getSkin(String((payload && payload.id) || SKIN_STAGES[0].id));
           if (!skinCategoryEnabled(prefs, skinEngine(skin))) {
             const keyByEngine = {
               'landscape-studio': 'enableStudio',
@@ -1966,7 +1797,7 @@ module.exports = defineMelunePlugin({
           await savePrefs({
             ...DEFAULT_PREFS,
             activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-            defaultStage: 'skin-coda-gallery',
+            defaultStage: 'skin-prism-stage',
             activePanelTab: 'look',
           });
           ctx.ui.toast('已恢复默认设置');

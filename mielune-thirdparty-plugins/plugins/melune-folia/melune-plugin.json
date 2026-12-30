@@ -2,11 +2,11 @@
   "protocol": "melune-ext/v1",
   "id": "melune-folia",
   "name": "镜面画廊",
-  "version": "3.6.1",
+  "version": "3.6.2",
   "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
   "license": "MIT",
-  "description": "v3.6.1 皮肤舞台选择界面：14 套皮肤全部作为独立横屏舞台，横屏右上角「皮肤」按钮弹出全屏画廊——左侧「热门 / 歌词动效 / 创意 / IP联名」分类，双列实时预览卡片，绿色描边与对勾标记当前舞台；参考 Folia Major、YesPlayMusic、MoeKoeMusic 视觉，面板外观页同步升级为预览卡片网格。",
-  "tagline": "全屏皮肤画廊 · 14 个独立横屏舞台 · 四类侧栏筛选 · 绿色选中对勾 · 全端适配",
+  "description": "v3.6.2 全量翻新：14 套旧皮肤全部推翻，重做为 14 个全新专属横屏舞台（棱镜舞台 / 绒光晨曦 / 暗房胶片 / 玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 / 全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅），每个舞台都有独立插画预览与专属参数；全屏皮肤画廊重做，左侧改为「精选 / 动效 / 脑洞 / 联名」短词入口并保证图标与文字完整显示，右侧分类标题改为「热门舞台 / 歌词动效 / 创意空间 / IP 联名」；修复面板外观页整页空白（移除旧宿主不支持的 media-grid / button-row，改用稳定 filter-chips 与紧凑 Hero），存储升级 folia.prefs.v9 并自动迁移旧皮肤。",
+  "tagline": "14 个全新专属舞台 · 专属插画预览 · 左侧短词分类 · 全屏皮肤画廊 · 面板空白修复",
   "featured": true,
   "icon": "layout-grid",
   "category": "lyrics",
@@ -17,7 +17,7 @@
     "desktop"
   ],
   "entry": "index.js",
-  "sha256": "07b4fd55ac17483ee2f8b3902eb563327f109b1625f0a18701b9de621be1fff2",
+  "sha256": "d3f6797c90518a4b425f4fd41d0574ff41027bfb3c1d9fb5c694ff2905d9d28b",
   "minAppVersion": "2.7.0-beta.3",
   "permissions": [
     "storage",

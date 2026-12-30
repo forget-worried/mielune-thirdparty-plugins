@@ -249,48 +249,50 @@
 
 ### 6.1 插件定位
 
-原「封面视界」（插件 ID `melune-folia` 保持不变）是面向横屏 / 竖版视觉的全舞台扩展。本版完成深度重写：**14 套皮肤不再是「设置预设」，而是 14 个独立横屏皮肤舞台**——每套皮肤都以唯一舞台 id（`skin-<皮肤 id>`）通过 `registerLandscapeStage` 注册到宿主，自带完整舞台参数、可读名称与「皮肤」短标签，覆盖沉浸工作台、封面矩阵、3D 封面墙、黑胶时钟四类宿主原生引擎；停用或卸载后恢复弥音纯极简竖版核心。
+原「封面视界」（插件 ID `melune-folia` 保持不变）是面向横屏 / 竖版视觉的全舞台扩展。**14 套旧皮肤已全部推翻重做**，升级为 14 个全新的专属横屏皮肤舞台：每套都以唯一舞台 id（`skin-<新舞台 id>`）通过 `registerLandscapeStage` 注册到宿主，自带专属插画预览、独立舞台参数、可读名称与「皮肤」短标签，覆盖沉浸工作台、封面矩阵、3D 封面墙、黑胶时钟四类宿主原生引擎；停用或卸载后恢复弥音纯极简竖版核心。
 
-默认选中 **Coda 画廊** 皮肤舞台（`skin-coda-gallery`），默认界面入口为横屏舞台；已全面适配电脑端与手机端，皮肤舞台选择会独立持久记住。右上角「皮肤」按钮用于打开全屏皮肤舞台选择界面：左侧「热门 / 歌词动效 / 创意 / IP联名」分类，右侧双列实时预览卡片，当前舞台绿色描边与绿色对勾；面板「外观」页同步提供双列预览卡片网格作为另一入口。
+默认选中 **棱镜舞台**（`skin-prism-stage`），默认界面入口为横屏舞台；已全面适配电脑端与手机端，舞台选择会独立持久记住。视觉参考 Folia Major、YesPlayMusic、MoeKoeMusic 的经典播放页与换肤布局。
+
+**全屏皮肤画廊**：横屏右上角「皮肤」按钮被点击时弹出全屏画廊，布局参考音乐 App 换肤中心：左侧竖排分类栏使用 **精选 / 动效 / 脑洞 / 联名** 四个短词入口（各配图标，手机端收窄为 76px 竖栏并保证图标与文字完整显示、不换行不裁切），右侧内容标题使用另一组名称 **热门舞台 / 歌词动效 / 创意空间 / IP 联名**，两边文字不重复；双列卡片展示 14 个新舞台各自的专属 SVG 插画（棱镜折光、晨曦、胶片、轨道、杂志排版、K 歌大字、专注舱、蓝调黑胶、像素街机、纸感花园、全息电台、复古功放、磁带卷盘、极光幕布），带编号与标签，当前舞台卡片带**绿色描边与右下角绿色对勾**，点击任意卡片立即切换并持久记住。浮层挂载 Shadow DOM 隔离样式，支持遮罩 / 圆形 X / Esc 关闭；插件在文档捕获阶段接管宿主 `[data-landscape-mode-switch]` 点击，即使宿主只支持四类引擎轮换也能选择全部 14 个舞台。
 
 ### 6.2 五类页签面板
 
-- **外观**：当前皮肤舞台摘要、14 个皮肤舞台双列预览卡片网格（每张卡片带实时舞台缩略图、引擎与分类副标题、当前「使用中」徽标，点击直接切换舞台并永久记住）、「皮肤舞台 / 进入当前皮肤 / 矩阵引擎 / 3D 引擎」四按钮行、四类皮肤舞台分类开关、黑胶时钟预览。Hero 只保留标题与两项摘要，不再内嵌徽标与预览按钮，按钮独立为双列按钮行，窄屏下文字与按钮互不遮挡。
-- **音频**：3D 主卡尺寸（紧凑 / 标准 / 大卡）、侧翼排布（宽幅 / 紧凑堆叠）、Coda 镜面 / 极光影院、重力倾斜翻阅与灵敏度、3D 视差强度、矩阵密度与间距、黑胶唱片、歌名底栏、主卡光环、高光扫光、画面对比度、切歌自动居中。
-- **歌词**：黑胶时钟屏保主题（黑胶摆台 / 床头大字 / 极简暗夜）、秒钟显示；竖版视界默认入口（专辑 / 歌单 / 歌手 / 队列）、瓦片间距、歌手蜂窝尺寸、标题底栏与进入入口。
+- **外观**：紧凑 Hero 摘要（当前舞台 / 启用数）、皮肤画廊与快捷预览入口（打开全屏皮肤画廊 / 进入当前皮肤 / 矩阵引擎 / 3D 引擎）、四类分区舞台切换列表（热门舞台 / 歌词动效 / 创意空间 / IP 联名，共 14 个新舞台，点击即切换并永久记住）、四类舞台开关。**修复旧版面板整页空白**：移除旧宿主不支持的 `media-grid` 与 `button-row` 区块，全部改为宿主稳定支持的 `hero-banner / filter-chips / notice / toggle / segmented / kv-grid`，外观、音频、歌词、系统、关于五个页签都能完整渲染。
+- **音频**：3D 主卡尺寸（紧凑 / 标准 / 大卡）、侧翼排布（宽幅 / 紧凑堆叠）、镜面 / 极光风格、重力倾斜翻阅与灵敏度、3D 视差强度、矩阵密度与间距、黑胶唱片、歌名底栏、主卡光环、高光扫光、画面对比度、切歌自动居中。
+- **歌词**：黑胶时钟屏保主题（黑胶摆台 / 床头大字 / 极简暗夜）、秒钟显示、进入时钟屏保；竖版视界默认入口（专辑 / 歌单 / 歌手 / 队列）、瓦片间距、歌手蜂窝尺寸、标题底栏与进入入口。
 - **系统**：界面入口模式（竖版视界 / 横屏舞台）、播放页快捷入口、当前皮肤舞台 / 当前引擎 / 启用舞台数 / 舞台 id、恢复默认设置。
 - **关于**：插件版本、维护者、许可、皮肤舞台套数、宿主要求。
 
-### 6.3 14 个独立皮肤舞台
+### 6.3 14 个全新专属舞台
 
-全屏画廊按四类分区：**热门**（Coda 画廊、极光影院、霓虹脉冲、日光留白、IMAX 银幕）、**歌词动效**（KTV 大字、录音棚、爵士吧台）、**创意**（赛博街机、Folia 夜幕、日光口袋）、**IP联名**（YesPlay 琥珀、MusicFree 磁带、午夜黑胶）。
+左侧导航与右侧内容标题使用不同文字：左侧 **精选 / 动效 / 脑洞 / 联名**，右侧对应 **热门舞台 / 歌词动效 / 创意空间 / IP 联名**。
 
-| 皮肤舞台 | 舞台 id | 宿主引擎 | 视觉特征 | 参考来源 |
+| 专属舞台 | 舞台 id | 宿主引擎 | 专属插画与视觉特征 | 参考来源 |
 |---|---|---|---|---|
-| Coda 画廊 | `skin-coda-gallery` | 沉浸工作台 `landscape-studio` | 日白夜黑镜面画廊、大卡宽幅、高对比高光 | Folia Major Midnight / Daylight |
-| 极光影院 | `skin-aurora-cinema` | 沉浸工作台 | 暗底极光、大卡宽幅、强视差敏捷倾斜 | YesPlayMusic 沉浸播放页 |
-| 午夜黑胶 | `skin-midnight-vinyl` | 黑胶时钟 `folia-vinyl-clock` | 标准卡紧凑堆叠、很低光、显示黑胶与秒钟 | YesPlayMusic 黑胶唱片页 |
-| 日光留白 | `skin-daylight-paper` | 封面矩阵 `folia-canvas-mosaic` | 柔和对比、关闭动态倾斜、显示歌名底栏 | Folia Major Daylight Default |
-| 霓虹脉冲 | `skin-neon-pulse` | 3D 封面墙 `coverflow-3d` | 紧凑主卡、无缝矩阵、高光光环 | MusicFree 沉浸暗底高光 |
-| 录音棚 | `skin-studio-focus` | 沉浸工作台 | 紧凑堆叠、无黑胶、聚焦封面与歌词 | YesPlayMusic 专辑聚焦 |
-| YesPlay 琥珀 | `skin-yesplay-amber` | 封面矩阵 | 暖色黑胶页、柔和对比 | YesPlayMusic 暖色播放页 |
-| MusicFree 磁带 | `skin-musicfree-tape` | 封面矩阵 | 极简磁带皮肤、无额外装饰 | MusicFree 极简播放页 |
-| Folia 夜幕 | `skin-folia-noir` | 3D 封面墙 | Noir 夜色、低光镜面 | Folia Major Noir |
-| IMAX 银幕 | `skin-imax-silver` | 封面矩阵 | 宽银幕柔对比、居中构图 | IMAX 影院银幕 |
-| KTV 大字 | `skin-ktv-stage` | 沉浸工作台 | 投屏大字、高对比高光 | KTV 投屏歌词 |
-| 爵士吧台 | `skin-jazz-bar` | 黑胶时钟 | 暖光卡片、标准主卡 | 爵士吧台暖光卡片 |
-| 赛博街机 | `skin-cyber-arcade` | 3D 封面墙 | 无缝霓虹街机、紧凑高光 | 赛博街机霓虹 |
-| 日光口袋 | `skin-daylight-pocket` | 封面矩阵 | 便携小卡、柔和对比 | 日光便携小卡 |
+| 棱镜舞台 | `skin-prism-stage` | 沉浸工作台 `landscape-studio` | 棱镜折光宽幅大卡、高对比高光、日夜翻转 | Folia Major 镜面光路 / YesPlayMusic 宽幅封面 |
+| 绒光晨曦 | `skin-velvet-dawn` | 沉浸工作台 | 暖橙晨雾与柔光太阳、标准宽幅轻倾斜 | MoeKoeMusic 暖阳渐变 / Folia Major Daylight |
+| 暗房胶片 | `skin-noir-frame` | 封面矩阵 `folia-canvas-mosaic` | 黑白胶片齿孔与三联底片、零缝紧凑矩阵 | Folia Major Noir / YesPlayMusic 暗色网格 |
+| 玻璃轨道 | `skin-glass-orbit` | 3D 封面墙 `coverflow-3d` | 玻璃轨道环绕卡片、紧凑扇面敏捷视差 | MusicFree 沉浸高光 / YesPlayMusic 3D 卡片 |
+| 黑白社论 | `skin-mono-editorial` | 封面矩阵 | 杂志 Aa 排版与黑白版心、宽松留白 | MoeKoeMusic 杂志排版 / Folia Major 留白网格 |
+| 流光 K 歌 | `skin-karaoke-bloom` | 沉浸工作台 | 超大歌词条与流光高亮扫过、投屏大字 | MusicFree 投屏大字 / MoeKoeMusic 歌词高亮 |
+| 专注舱 | `skin-focus-pod` | 沉浸工作台 | 居中封面光环与播放进度、纯净无黑胶 | YesPlayMusic 专辑聚焦 / MoeKoeMusic 极简播放页 |
+| 蓝调午夜 | `skin-midnight-jazz` | 黑胶时钟 `folia-vinyl-clock` | 蓝调大字时钟与黑胶唱片、暖光唱臂条 | YesPlayMusic 黑胶唱片页 / 爵士吧台暖光 |
+| 像素街机 | `skin-pixel-arcade` | 3D 封面墙 | 像素霓虹方块与扫描线卡片、极致紧凑 | MusicFree 霓虹街机 / Folia Major 暗夜高光 |
+| 纸感花园 | `skin-paper-bloom` | 封面矩阵 | 纸感叠卡与圆形花叶、柔和留白 | Folia Major Daylight 纸感 / MoeKoeMusic 柔和卡片 |
+| 全息电台 | `skin-hologram-radio` | 黑胶时钟 | 全息同心波形与频谱柱、极简大字时钟 | MoeKoeMusic 电台波形 / YesPlayMusic 极简时钟 |
+| 琥珀 Hi-Fi | `skin-amber-hifi` | 封面矩阵 | 复古功放旋钮、VU 刻度与琥珀暖光 | YesPlayMusic 暖色播放页 / MoeKoeMusic 复古器材 |
+| 磁带倒带 | `skin-cassette-rewind` | 封面矩阵 | 双卷盘磁带窗口与标签条、无缝暗底 | MusicFree 极简磁带 / MoeKoeMusic 复古卡带 |
+| 极光放映厅 | `skin-aurora-screening` | 沉浸工作台 | 极光幕布、聚光锥与宽银幕大卡 | YesPlayMusic 沉浸放映页 / Folia Major 极光影院 |
 
-每个皮肤舞台的选择会写入 `selectedSkin` 与默认舞台 `defaultStage = skin-<皮肤 id>`，并把该皮肤完整参数作为舞台 `options` 注册（`coverFlowStyle / coverFlowScale / coverFlowSpread / showVinyl / rimGlow / highlightGlow / contrast / gravity* / mosaicDensity / tileGap / showTileCaptions / clockStyle / clockShowSeconds` 等）；切换舞台后重启插件、切换页签或微调参数仍保留上次所选皮肤舞台（微调时界面标注「已微调」），不新造宿主无法识别的引擎。
+每个舞台的选择写入 `selectedSkin` 与默认舞台 `defaultStage = skin-<新舞台 id>`，并把该舞台完整参数作为 `options` 注册（`coverFlowStyle / coverFlowScale / coverFlowSpread / showVinyl / rimGlow / highlightGlow / contrast / gravity* / mosaicDensity / tileGap / showTileCaptions / clockStyle / clockShowSeconds` 等）；重启、切换页签或微调参数后仍保留上次所选舞台（微调时标注「已微调」），不新造宿主无法识别的引擎。
 
 ### 6.4 参数、迁移与权限
 
 - 旧版 `coverFlowSpread='balanced'` 归一为宿主识别的 `compact`；补齐宿主已支持的 `standard` 主卡、`contrast`、`highlightGlow`、`honeycombScale`、`showVinyl` 接入。
-- 偏好存储升级到新键并自动迁移 v7 / v6 / v5 / v4 / v3 / v2 / v1；旧版 `selectedPreset` 自动映射为 `selectedSkin` 并派生对应 `skin-*` 默认舞台；旧版保存的非沉浸台默认舞台统一落到当前选中皮肤舞台，原皮肤选择保留。点击快捷预览只临时进入对应引擎，不会改动当前所选皮肤舞台与默认入口。
-- 黑胶时钟皮肤无歌曲时点击「开始播放后自动进入」；宿主 `previewLandscapeStage` 不支持时钟的旧版本会安全回退。
-- 电脑端与手机端适配：默认均进入横屏舞台入口，默认选中 Coda 画廊；宿主未开放横屏舞台 API 时自动隐藏横屏预览并回退竖版视界，皮肤舞台与参数设置仍完整可用；旧宿主若以 `getLandscapeStage()` 返回 `skin-*` 舞台 id，启动时会反向同步为当前选中皮肤。
-- 申请权限：`storage`（隔离 KV）、`ui.panel`（面板）、`landscape.stage`（注册横屏皮肤舞台）、`player.control`（只在黑胶时钟入口读取当前曲目 / 监听开播，不切歌、不修改播放队列）；不申请网络或账号权限。最低宿主 `2.7.0-beta.3`。
+- 偏好存储升级到 `folia.prefs.v9` 并自动迁移 v8 / v7 / v6 / v5 / v4 / v3 / v2 / v1；旧版 14 个皮肤 id 通过映射表自动迁移到对应的新舞台（如 `coda-gallery → prism-stage`、`aurora-cinema → aurora-screening`、`neon-pulse → glass-orbit`、`cyber-arcade → pixel-arcade`），旧版 `selectedPreset` 同样映射为新 `selectedSkin` 并派生 `skin-*` 默认舞台。快捷预览只临时进入对应引擎，不改动当前舞台与默认入口。
+- 黑胶时钟舞台无歌曲时点击会提示「开始播放后自动进入」并在开播后自动进入；宿主 `previewLandscapeStage` 不支持时钟的旧版本会安全回退。
+- 电脑端与手机端适配：默认均进入横屏舞台入口，默认选中棱镜舞台；宿主未开放横屏舞台 API 时自动隐藏横屏入口并回退竖版视界，舞台与参数设置仍完整可用；若宿主以 `getLandscapeStage()` 返回 `skin-*` 舞台 id，启动时会反向同步为当前选中舞台。
+- 申请权限：`storage`（隔离 KV）、`ui.panel`（面板）、`landscape.stage`（注册横屏舞台）、`player.control`（只在黑胶时钟入口读取当前曲目 / 监听开播，不切歌、不修改播放队列）；不申请网络或账号权限。最低宿主 `2.7.0-beta.3`。
 
 ## 七、解灰引擎（melune-smart-unblock）
 
