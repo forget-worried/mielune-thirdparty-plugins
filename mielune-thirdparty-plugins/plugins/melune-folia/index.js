@@ -1,28 +1,25 @@
 /**
- * melune-folia (镜面画廊) — v3.5.5
+ * melune-folia (镜面画廊) — v3.6.0
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
- * 2) 横屏四大舞台: 沉浸工作台 (studio) + 封面矩阵 (mosaic)
- *    + 3D 封面墙 (coverflow) + 黑胶时钟屏保 (clock)
- * v3.5.5: default landscape entry stage always starts from Studio; register every
- *        stage with shortLabel "皮肤" so host top-right mode-switch button becomes a
- *        Skin button cycling Studio / Mosaic / CoverFlow / Clock; rebuild Look tab to
- *        avoid hero-banner overlap (badge/buttons removed, previews moved to button-row);
- *        storage v7 migrates all old prefs and resets defaultStage to Studio once.
- * v3.5.4: declare player.control permission so host grants player bridge instead of
- *        throwing "未获得权限：player.control" during setup; guard player hook with
- *        try/catch so the whole plugin still loads on permission-restricted hosts.
- * v3.5.3: mobile defaults to the landscape entry stage; defaultStage is persisted
- *        (including vinyl clock, which the host setLandscapeStage ignores) and clock
- *        opens immediately when a track is ready; 14 stored presets.
- * v3.5.2: desktop + mobile adaptation, persistent selectedPreset.
- * v3.5.1: 6 presets inspired by Folia Major / YesPlayMusic / MusicFree,
- *        5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
+ * 2) 14 个独立横屏皮肤舞台: 每套皮肤都通过 registerLandscapeStage 注册为真正的舞台
+ *    （沉浸工作台 / 封面矩阵 / 3D 封面墙 / 黑胶时钟四类引擎），不再只是设置里的预设参数。
+ * v3.6.0: dynamic rewrite — presets promoted to 14 registered landscape stages with unique
+ *        stage ids, host stage picker labels and options; selected skin persisted as the
+ *        active stage (v8 storage), re-registration puts selected skin first for legacy
+ *        hosts, and the look tab becomes a skin-stage selector instead of preset chips.
+ * v3.5.5: default landscape entry stage always starts from Studio; shortLabel "皮肤" so
+ *        host top-right mode-switch button becomes a Skin button; Look hero overlap fix.
+ * v3.5.4: declare player.control permission and guard player hook with try/catch.
+ * v3.5.3: mobile defaults to the landscape entry stage; persistence and clock auto-open.
+ * v3.5.1: 14 visual styles inspired by Folia Major / YesPlayMusic / MusicFree,
+ *       5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
  */
 
-const PLUGIN_VERSION = '3.5.5';
-const STORAGE_KEY = 'folia.prefs.v7';
+const PLUGIN_VERSION = '3.6.0';
+const STORAGE_KEY = 'folia.prefs.v8';
+const LEGACY_KEY_V7 = 'folia.prefs.v7';
 const LEGACY_KEY_V6 = 'folia.prefs.v6';
 const LEGACY_KEY_V5 = 'folia.prefs.v5';
 const LEGACY_KEY_V4 = 'folia.prefs.v4';
@@ -38,7 +35,7 @@ const PANEL_TABS = [
   { id: 'about', label: '关于' },
 ];
 
-const PRESET_FIELDS = [
+const SKIN_FIELDS = [
   'coverFlowStyle',
   'coverFlowScale',
   'coverFlowSpread',
@@ -57,7 +54,7 @@ const PRESET_FIELDS = [
   'clockShowSeconds',
 ];
 
-const STYLE_PRESETS = [
+const SKIN_STAGES = [
   {
     id: 'coda-gallery',
     label: 'Coda 画廊',
@@ -410,11 +407,63 @@ const STYLE_PRESETS = [
   },
 ];
 
+
+// 每套皮肤是一个真正的横屏舞台：按主视觉选择四类宿主引擎之一。
+// 14 个舞台全部注册，id 唯一；shortLabel 统一为「皮肤」，宿主右上角按钮据此显示皮肤入口。
+const SKIN_ENGINE_BY_ID = {
+  'coda-gallery': 'landscape-studio',
+  'aurora-cinema': 'landscape-studio',
+  'midnight-vinyl': 'folia-vinyl-clock',
+  'daylight-paper': 'folia-canvas-mosaic',
+  'neon-pulse': 'coverflow-3d',
+  'studio-focus': 'landscape-studio',
+  'yesplay-amber': 'folia-canvas-mosaic',
+  'musicfree-tape': 'folia-canvas-mosaic',
+  'folia-noir': 'coverflow-3d',
+  'imax-silver': 'folia-canvas-mosaic',
+  'ktv-stage': 'landscape-studio',
+  'jazz-bar': 'folia-vinyl-clock',
+  'cyber-arcade': 'coverflow-3d',
+  'daylight-pocket': 'folia-canvas-mosaic',
+};
+
+const ENGINE_LABELS = {
+  'landscape-studio': '沉浸工作台',
+  'folia-canvas-mosaic': '封面矩阵',
+  'coverflow-3d': '3D 封面墙',
+  'folia-vinyl-clock': '黑胶时钟',
+};
+
+const ENGINE_LEGACY_MODE = {
+  'landscape-studio': 'studio',
+  'folia-canvas-mosaic': 'mosaic',
+  'coverflow-3d': 'coverflow',
+  'folia-vinyl-clock': 'clock',
+};
+
+function skinEngine(skin) {
+  return SKIN_ENGINE_BY_ID[skin && skin.id] || 'landscape-studio';
+}
+
+function skinStageId(skinOrId) {
+  const id = typeof skinOrId === 'string' ? skinOrId : skinOrId && skinOrId.id;
+  return `skin-${id}`;
+}
+
+function skinIdFromStage(stageId) {
+  const raw = String(stageId || '');
+  return raw.startsWith('skin-') ? raw.slice(5) : raw;
+}
+
+function engineLabel(engine) {
+  return ENGINE_LABELS[engine] || '沉浸工作台';
+}
+
 const DEFAULT_PREFS = {
   activeUiTab: 'landscape', // 'portrait' | 'landscape' (setup falls back to portrait when host lacks stage API)
-  defaultStage: 'studio', // default landscape entry is always Studio; other stages switch via top-right Skin button
+  defaultStage: 'skin-coda-gallery', // 默认横屏入口：Coda 画廊皮肤舞台
   activePanelTab: 'look', // look | audio | lyrics | system | about
-  selectedPreset: 'coda-gallery', // preset id | custom
+  selectedSkin: 'coda-gallery', // 当前皮肤舞台 id（14 套之一）
   portraitDefaultTab: 'albums',
   portraitGap: 8,
   portraitShowCaptions: false,
@@ -449,10 +498,6 @@ function sanitizePrefs(raw) {
   const pGapNum = Number(src.portraitGap);
   const portraitGap = pGapNum === 0 || pGapNum === 8 || pGapNum === 12 ? pGapNum : 8;
   const activeUiTab = src.activeUiTab === 'landscape' ? 'landscape' : 'portrait';
-  const defaultStage =
-    src.defaultStage === 'mosaic' || src.defaultStage === 'coverflow' || src.defaultStage === 'clock'
-      ? src.defaultStage
-      : 'studio';
   const activePanelTab = PANEL_TABS.some((t) => t.id === src.activePanelTab) ? src.activePanelTab : 'look';
   const portraitDefaultTab =
     src.portraitDefaultTab === 'playlists' || src.portraitDefaultTab === 'artists' || src.portraitDefaultTab === 'queue'
@@ -474,7 +519,6 @@ function sanitizePrefs(raw) {
 
   const next = {
     activeUiTab,
-    defaultStage,
     activePanelTab,
     portraitDefaultTab,
     portraitGap,
@@ -502,12 +546,12 @@ function sanitizePrefs(raw) {
     gravityScroll: src.gravityScroll !== false,
     gravityScrollSensitivity,
   };
-  let selectedPreset = String(src.selectedPreset || '');
-  if (selectedPreset !== 'custom' && !STYLE_PRESETS.some((p) => p.id === selectedPreset)) {
-    const exact = STYLE_PRESETS.find((p) => PRESET_FIELDS.every((k) => next[k] === p.values[k]));
-    selectedPreset = exact ? exact.id : 'custom';
+  let selectedSkin = String(src.selectedSkin || src.selectedPreset || '');
+  if (!SKIN_STAGES.some((p) => p.id === selectedSkin)) {
+    const exact = SKIN_STAGES.find((p) => SKIN_FIELDS.every((k) => next[k] === p.values[k]));
+    selectedSkin = exact ? exact.id : 'coda-gallery';
   }
-  return { ...next, selectedPreset };
+  return { ...next, selectedSkin, defaultStage: skinStageId(selectedSkin) };
 }
 
 function stageLabel(stage) {
@@ -517,22 +561,66 @@ function stageLabel(stage) {
   return '沉浸台';
 }
 
-function getPreset(id) {
-  return STYLE_PRESETS.find((p) => p.id === id) || STYLE_PRESETS[0];
+function getSkin(id) {
+  const key = skinIdFromStage(id);
+  return SKIN_STAGES.find((p) => p.id === key) || SKIN_STAGES[0];
 }
 
-function matchPresetId(prefs) {
-  for (const preset of STYLE_PRESETS) {
-    if (PRESET_FIELDS.every((k) => prefs[k] === preset.values[k])) return preset.id;
+function matchSkinId(prefs) {
+  for (const skin of SKIN_STAGES) {
+    if (SKIN_FIELDS.every((k) => prefs[k] === skin.values[k])) return skin.id;
   }
   return 'custom';
 }
 
-function resolvePresetState(prefs) {
-  const exact = matchPresetId(prefs);
-  const stored = STYLE_PRESETS.some((p) => p.id === prefs.selectedPreset) ? prefs.selectedPreset : 'custom';
-  if (stored !== 'custom') return { id: stored, customized: exact !== stored };
-  return { id: exact, customized: false };
+function resolveSkinState(prefs) {
+  const exact = matchSkinId(prefs);
+  const stored = SKIN_STAGES.some((p) => p.id === prefs.selectedSkin) ? prefs.selectedSkin : 'coda-gallery';
+  return { id: stored, customized: exact !== stored };
+}
+
+function buildStageOptions(skin, prefs, isSelected) {
+  const v = isSelected ? prefs : skin.values;
+  return {
+    gap: v.tileGap,
+    showTileCaptions: Boolean(v.showTileCaptions),
+    rimGlow: Boolean(v.rimGlow),
+    autoRecenter: Boolean(v.autoRecenter),
+    contrast: v.contrast === 'soft' ? 'soft' : 'high',
+    highlightGlow: Boolean(v.highlightGlow),
+    showVinyl: Boolean(v.showVinyl),
+    mosaicDensity: v.mosaicDensity,
+    coverFlowScale: v.coverFlowScale,
+    coverFlowSpread: v.coverFlowSpread,
+    coverFlowStyle: v.coverFlowStyle,
+    gravityParallax: Boolean(v.gravityParallax),
+    gravityStrength: v.gravityStrength,
+    gravityScroll: Boolean(v.gravityScroll),
+    gravityScrollSensitivity: v.gravityScrollSensitivity,
+    clockStyle: v.clockStyle,
+    clockShowSeconds: Boolean(v.clockShowSeconds),
+    portraitGap: prefs.portraitGap,
+    portraitShowCaptions: Boolean(prefs.portraitShowCaptions),
+    portraitDefaultTab: prefs.portraitDefaultTab,
+    honeycombScale: prefs.honeycombScale,
+  };
+}
+
+function skinCategoryEnabled(prefs, engine) {
+  if (engine === 'landscape-studio') return prefs.enableStudio;
+  if (engine === 'folia-canvas-mosaic') return prefs.enableMosaic;
+  if (engine === 'coverflow-3d') return prefs.enableCoverFlow;
+  if (engine === 'folia-vinyl-clock') return prefs.enableClock;
+  return false;
+}
+
+function orderedSkins(prefs) {
+  const selected = getSkin(prefs.selectedSkin);
+  return [selected, ...SKIN_STAGES.filter((s) => s.id !== selected.id)];
+}
+
+function enabledSkinStages(prefs) {
+  return orderedSkins(prefs).filter((skin) => skinCategoryEnabled(prefs, skinEngine(skin)));
 }
 
 function chip(id, label, active, action, payload) {
@@ -544,8 +632,9 @@ module.exports = defineMelunePlugin({
     const isDesktop = Boolean(ctx.env && ctx.env.isDesktop);
     const platformLabel = isDesktop ? '电脑端' : '手机端';
     const hasLandscapeStage = typeof ctx.registerLandscapeStage === 'function';
-    const savedV7 = await ctx.storage.get(STORAGE_KEY, null);
-    const legacyV6 = savedV7 || (await ctx.storage.get(LEGACY_KEY_V6, null));
+    const savedV8 = await ctx.storage.get(STORAGE_KEY, null);
+    const legacyV7 = savedV8 || (await ctx.storage.get(LEGACY_KEY_V7, null));
+    const legacyV6 = legacyV7 || (await ctx.storage.get(LEGACY_KEY_V6, null));
     const legacyV5 = legacyV6 || (await ctx.storage.get(LEGACY_KEY_V5, null));
     const legacyV4 = legacyV5 || (await ctx.storage.get(LEGACY_KEY_V4, null));
     const legacyV3 = legacyV4 || (await ctx.storage.get(LEGACY_KEY_V3, null));
@@ -554,22 +643,32 @@ module.exports = defineMelunePlugin({
     const initialDefault = {
       ...DEFAULT_PREFS,
       activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-      defaultStage: 'studio',
+      defaultStage: 'skin-coda-gallery',
     };
     let prefs = sanitizePrefs(legacyV1 || initialDefault);
-    // v7 migration: default landscape entry is always Studio; other stages are switched
-    // at runtime from the host top-right Skin button (shortLabel "皮肤").
-    if (!savedV7) {
+    // v8 migration: 14 presets are promoted to real landscape stages. Old v7/v6/v5...
+    // selectedPreset values map to stage ids; defaultStage is derived from the selected skin.
+    if (!savedV8) {
       prefs = {
         ...prefs,
         activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-        defaultStage: 'studio',
       };
     }
     if (!hasLandscapeStage) {
       prefs = { ...prefs, activeUiTab: 'portrait' };
     }
-    if (!savedV7) {
+    // If a picker-capable host already stored one of our skin stage ids as default stage,
+    // adopt it as the selected skin on launch so picker choice survives restarts.
+    if (hasLandscapeStage && typeof ctx.ui.getLandscapeStage === 'function') {
+      try {
+        const hostStage = String(ctx.ui.getLandscapeStage() || '');
+        if (hostStage.startsWith('skin-')) {
+          const hostSkin = SKIN_STAGES.find((s) => skinStageId(s) === hostStage);
+          if (hostSkin) prefs = sanitizePrefs({ ...prefs, ...hostSkin.values, selectedSkin: hostSkin.id });
+        }
+      } catch {}
+    }
+    if (!savedV8) {
       await ctx.storage.set(STORAGE_KEY, prefs);
     }
     let pendingClockOpen = false;
@@ -580,14 +679,41 @@ module.exports = defineMelunePlugin({
         return false;
       }
     }
-    function openClockNow() {
+    function previewLegacyStage(engine) {
       if (!hasLandscapeStage || typeof ctx.ui.previewLandscapeStage !== 'function') return false;
       try {
-        ctx.ui.previewLandscapeStage('clock');
+        ctx.ui.previewLandscapeStage(ENGINE_LEGACY_MODE[engine] || 'studio');
         return true;
       } catch {
         return false;
       }
+    }
+    function openClockNow() {
+      return previewLegacyStage('folia-vinyl-clock');
+    }
+    function hostStageSnapshot() {
+      try {
+        return ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : null;
+      } catch {
+        return null;
+      }
+    }
+    function syncHostDefaultStage() {
+      if (!hasLandscapeStage || typeof ctx.ui.setLandscapeStage !== 'function') return false;
+      const skin = getSkin(prefs.selectedSkin);
+      const stageId = skinStageId(skin);
+      const engine = skinEngine(skin);
+      try {
+        ctx.ui.setLandscapeStage(stageId);
+      } catch {}
+      if (hostStageSnapshot() === stageId) return true;
+      // Legacy host setLandscapeStage only accepts studio / mosaic / coverflow.
+      if (ENGINE_LEGACY_MODE[engine] !== 'clock') {
+        try {
+          ctx.ui.setLandscapeStage(ENGINE_LEGACY_MODE[engine]);
+        } catch {}
+      }
+      return false;
     }
 
     function registerCapabilities() {
@@ -595,82 +721,21 @@ module.exports = defineMelunePlugin({
       if (typeof ctx.clearLandscapeStages === 'function') {
         ctx.clearLandscapeStages();
       }
-      if (prefs.enableStudio) {
+      // Register selected skin first, then other skins in preset order. This keeps every
+      // skin as a real stage entry for picker-capable hosts, while legacy 4-engine hosts
+      // resolve the selected skin first for its engine (find() picks first matching engine).
+      for (const skin of orderedSkins(prefs)) {
+        const engine = skinEngine(skin);
+        if (!skinCategoryEnabled(prefs, engine)) continue;
+        const isSelected = skin.id === prefs.selectedSkin;
         ctx.registerLandscapeStage({
-          id: 'studio',
-          label: '沉浸工作台',
+          id: skinStageId(skin),
+          label: skin.label,
           shortLabel: '皮肤',
-          engine: 'landscape-studio',
-          opaque: false,
-          supportsPortraitWall: true,
-          options: {
-            contrast: prefs.contrast,
-            highlightGlow: prefs.highlightGlow,
-          },
-        });
-      }
-      if (prefs.enableMosaic) {
-        ctx.registerLandscapeStage({
-          id: 'mosaic',
-          label: '镜面画廊 · 封面矩阵',
-          shortLabel: '皮肤',
-          engine: 'folia-canvas-mosaic',
-          opaque: true,
-          supportsPortraitWall: true,
-          options: {
-            gap: prefs.tileGap,
-            showTileCaptions: prefs.showTileCaptions,
-            rimGlow: prefs.rimGlow,
-            autoRecenter: prefs.autoRecenter,
-            contrast: prefs.contrast,
-            highlightGlow: prefs.highlightGlow,
-            showVinyl: prefs.showVinyl,
-            mosaicDensity: prefs.mosaicDensity,
-            portraitGap: prefs.portraitGap,
-            portraitShowCaptions: prefs.portraitShowCaptions,
-            portraitDefaultTab: prefs.portraitDefaultTab,
-            honeycombScale: prefs.honeycombScale,
-            gravityParallax: prefs.gravityParallax,
-            gravityStrength: prefs.gravityStrength,
-          },
-        });
-      }
-      if (prefs.enableCoverFlow) {
-        ctx.registerLandscapeStage({
-          id: 'coverflow',
-          label: '3D 封面墙',
-          shortLabel: '皮肤',
-          engine: 'coverflow-3d',
-          opaque: false,
-          supportsPortraitWall: true,
-          options: {
-            coverFlowScale: prefs.coverFlowScale,
-            coverFlowSpread: prefs.coverFlowSpread,
-            coverFlowStyle: prefs.coverFlowStyle,
-            showVinyl: prefs.showVinyl,
-            contrast: prefs.contrast,
-            highlightGlow: prefs.highlightGlow,
-            gravityParallax: prefs.gravityParallax,
-            gravityStrength: prefs.gravityStrength,
-            gravityScroll: prefs.gravityScroll,
-            gravityScrollSensitivity: prefs.gravityScrollSensitivity,
-          },
-        });
-      }
-      if (prefs.enableClock) {
-        ctx.registerLandscapeStage({
-          id: 'clock',
-          label: '黑胶时钟屏保',
-          shortLabel: '皮肤',
-          engine: 'folia-vinyl-clock',
-          opaque: true,
-          supportsPortraitWall: false,
-          options: {
-            clockStyle: prefs.clockStyle,
-            clockShowSeconds: prefs.clockShowSeconds,
-            contrast: prefs.contrast,
-            highlightGlow: prefs.highlightGlow,
-          },
+          engine,
+          opaque: engine === 'folia-canvas-mosaic' || engine === 'folia-vinyl-clock',
+          supportsPortraitWall: engine !== 'folia-vinyl-clock',
+          options: buildStageOptions(skin, prefs, isSelected),
         });
       }
     }
@@ -679,15 +744,28 @@ module.exports = defineMelunePlugin({
       prefs = sanitizePrefs({ ...prefs, ...nextPatch });
       await ctx.storage.set(STORAGE_KEY, prefs);
       registerCapabilities();
+      syncHostDefaultStage();
       ctx.ui.refreshPanel();
     }
 
-    registerCapabilities();
-    if (hasLandscapeStage && prefs.defaultStage !== 'clock' && typeof ctx.ui.setLandscapeStage === 'function') {
-      try {
-        ctx.ui.setLandscapeStage(prefs.defaultStage);
-      } catch {}
+    async function activateSkinStage(skin, preview) {
+      await savePrefs({ ...skin.values, selectedSkin: skin.id });
+      if (!hasLandscapeStage) return 'saved';
+      const engine = skinEngine(skin);
+      if (engine === 'folia-vinyl-clock' && !hasCurrentTrack()) {
+        pendingClockOpen = true;
+        return 'pending-clock';
+      }
+      if (preview && hasCurrentTrack()) {
+        previewLegacyStage(engine);
+        pendingClockOpen = false;
+        return 'preview';
+      }
+      return 'saved';
     }
+
+    registerCapabilities();
+    syncHostDefaultStage();
     try {
       if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
         ctx.player.onTrackChange((track) => {
@@ -705,43 +783,45 @@ module.exports = defineMelunePlugin({
     }
     ctx.log(
       'info',
-      `镜面画廊 v${PLUGIN_VERSION} 已就绪 (tab=${prefs.activePanelTab}, preset=${prefs.selectedPreset}, stage=${prefs.activeUiTab}, defaultStage=${prefs.defaultStage}, platform=${isDesktop ? 'desktop' : 'mobile'})`,
+      `镜面画廊 v${PLUGIN_VERSION} 已就绪 (tab=${prefs.activePanelTab}, skin=${prefs.selectedSkin}, stage=${prefs.activeUiTab}, defaultStage=${prefs.defaultStage}, platform=${isDesktop ? 'desktop' : 'mobile'})`,
     );
 
-    function renderLookTab(curStage, curPresetId, enabledStageCount, presetCustomized) {
-      const curPreset = getPreset(curPresetId);
+    function renderLookTab(curSkinId, enabledSkinCount, skinCustomized) {
+      const curSkin = getSkin(curSkinId);
+      const curEngine = skinEngine(curSkin);
+      const countByEngine = (engine) => SKIN_STAGES.filter((p) => skinEngine(p) === engine).length;
       const blocks = [
         {
           // Clean hero: no badge / action buttons inside, avoiding narrow-screen text overlap.
           type: 'hero-banner',
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `${STYLE_PRESETS.length} 套皮肤预设 · 默认横屏入口：沉浸台 · ${platformLabel}`,
+          subtitle: `${SKIN_STAGES.length} 个独立皮肤舞台 · 当前：${curSkin.label} · ${platformLabel}`,
           tone: 'emerald',
           stats: [
-            { label: '当前皮肤', value: curPresetId === 'custom' ? '自定义' : curPreset.label },
-            { label: '启用舞台', value: `${enabledStageCount}/4` },
+            { label: '当前皮肤舞台', value: curSkin.label },
+            { label: '启用舞台数', value: `${enabledSkinCount}/${SKIN_STAGES.length}` },
           ],
         },
         {
           type: 'button-row',
           buttons: [
             {
-              id: 'quick-studio',
-              label: '进入沉浸台',
-              action: 'previewLandscapeStudio',
+              id: 'quick-current-skin',
+              label: '进入当前皮肤',
+              action: 'previewSelectedSkin',
               variant: 'primary',
-              disabled: !prefs.enableStudio || !hasLandscapeStage,
+              disabled: !skinCategoryEnabled(prefs, curEngine) || !hasLandscapeStage,
             },
             {
               id: 'quick-mosaic',
-              label: '封面矩阵',
+              label: '矩阵引擎',
               action: 'previewLandscapeMosaic',
               variant: 'secondary',
               disabled: !prefs.enableMosaic || !hasLandscapeStage,
             },
             {
               id: 'quick-coverflow',
-              label: '3D 封面',
+              label: '3D 引擎',
               action: 'previewLandscapeCoverFlow',
               variant: 'secondary',
               disabled: !prefs.enableCoverFlow || !hasLandscapeStage,
@@ -751,14 +831,14 @@ module.exports = defineMelunePlugin({
         {
           type: 'notice',
           tone: 'info',
-          title: '默认横屏入口：沉浸台',
-          text: '进入横屏默认从沉浸台开始；右上角「皮肤」按钮点一下即可在 沉浸台 / 封面矩阵 / 3D 封面 / 黑胶时钟 间循环切换。',
+          title: `横屏皮肤舞台：${SKIN_STAGES.length} 个独立舞台`,
+          text: '进入横屏后点右上角「皮肤」按钮即可打开皮肤舞台选择界面；14 套皮肤已作为独立舞台注册（沉浸 / 矩阵 / 3D / 时钟四类引擎），点选任意皮肤会直接切换到对应舞台并永久记住。',
         },
         {
           type: 'filter-chips',
-          title: '皮肤预设（点击套用并永久记住）',
-          items: STYLE_PRESETS.map((p) =>
-            chip(`preset-${p.id}`, p.label, curPresetId === p.id, 'applyPreset', { id: p.id }),
+          title: '皮肤舞台（点击直接切换舞台并永久记住）',
+          items: SKIN_STAGES.map((p) =>
+            chip(`skin-${p.id}`, p.label, curSkinId === p.id, 'selectSkinStage', { id: p.id }),
           ),
         },
         ...(hasLandscapeStage
@@ -768,28 +848,22 @@ module.exports = defineMelunePlugin({
                 type: 'notice',
                 tone: 'warning',
                 title: `当前${platformLabel}未开放横屏舞台`,
-                text: '仍可使用竖版视界、皮肤预设与全部参数设置；横屏舞台按钮已自动收起，不影响已保存的预设记录。',
+                text: '仍可使用竖版视界、皮肤舞台参数与全部设置；横屏舞台按钮已自动收起，不影响已保存的皮肤舞台记录。',
               },
             ]),
         {
           type: 'notice',
           tone: 'info',
-          title:
-            curPresetId === 'custom'
-              ? '自定义皮肤'
-              : presetCustomized
-                ? `已选皮肤：${curPreset.title}（已微调）`
-                : `当前皮肤：${curPreset.title}`,
-          text:
-            curPresetId === 'custom'
-              ? '当前参数为自定义组合；可在「音频 / 歌词」页微调，或点选上方皮肤预设一键恢复。'
-              : `${curPreset.desc} ${curPreset.source}。${presetCustomized ? ' 最近选择的预设仍已记住。' : ' 已记住该预设，下次打开仍保持。'}`,
+          title: skinCustomized
+            ? `当前皮肤舞台：${curSkin.title}（已微调）`
+            : `当前皮肤舞台：${curSkin.title} · ${engineLabel(curEngine)}`,
+          text: `${curSkin.desc} ${curSkin.source}。舞台 ID：${skinStageId(curSkin)}${skinCustomized ? ' · 参数已微调，当前舞台仍记住该皮肤。' : ' · 已记住该皮肤舞台。'}`,
         },
         {
           type: 'toggle',
           id: 'stage-studio',
-          label: '沉浸工作台',
-          sub: '左封面转盘 + 右歌词播控',
+          label: '沉浸类皮肤舞台',
+          sub: `沉浸工作台引擎 · ${countByEngine('landscape-studio')} 个皮肤舞台`,
           value: prefs.enableStudio,
           action: 'toggleStageModule',
           payload: { key: 'enableStudio' },
@@ -797,8 +871,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'toggle',
           id: 'stage-mosaic',
-          label: '封面矩阵',
-          sub: '自适应密度 + 黑胶主卡 + 双指缩放',
+          label: '矩阵类皮肤舞台',
+          sub: `封面矩阵引擎 · ${countByEngine('folia-canvas-mosaic')} 个皮肤舞台`,
           value: prefs.enableMosaic,
           action: 'toggleStageModule',
           payload: { key: 'enableMosaic' },
@@ -806,8 +880,8 @@ module.exports = defineMelunePlugin({
         {
           type: 'toggle',
           id: 'stage-coverflow',
-          label: '3D 封面墙',
-          sub: 'Coda 镜面 / 极光影院 3D 画廊',
+          label: '3D 类皮肤舞台',
+          sub: `3D 封面墙引擎 · ${countByEngine('coverflow-3d')} 个皮肤舞台`,
           value: prefs.enableCoverFlow,
           action: 'toggleStageModule',
           payload: { key: 'enableCoverFlow' },
@@ -815,19 +889,11 @@ module.exports = defineMelunePlugin({
         {
           type: 'toggle',
           id: 'stage-clock',
-          label: '黑胶时钟屏保',
-          sub: '大时钟 + 旋转黑胶 + 实时歌词',
+          label: '时钟类皮肤舞台',
+          sub: `黑胶时钟引擎 · ${countByEngine('folia-vinyl-clock')} 个皮肤舞台`,
           value: prefs.enableClock,
           action: 'toggleStageModule',
           payload: { key: 'enableClock' },
-        },
-        {
-          type: 'button-row',
-          buttons: [
-            { id: 'quick-mosaic', label: '封面矩阵', action: 'previewLandscapeMosaic', variant: 'secondary', disabled: !prefs.enableMosaic || !hasLandscapeStage },
-            { id: 'quick-coverflow', label: '3D 封面', action: 'previewLandscapeCoverFlow', variant: 'primary', disabled: !prefs.enableCoverFlow || !hasLandscapeStage },
-            { id: 'quick-clock', label: '黑胶时钟', action: 'previewLandscapeClock', variant: 'secondary', disabled: !prefs.enableClock || !hasLandscapeStage },
-          ],
         },
       ];
       return blocks;
@@ -1054,7 +1120,8 @@ module.exports = defineMelunePlugin({
       ];
     }
 
-    function renderSystemTab(curStage, curPresetId, enabledStageCount, presetCustomized) {
+    function renderSystemTab(curSkinId, enabledSkinCount, skinCustomized) {
+      const curSkin = getSkin(curSkinId);
       return [
         {
           type: 'notice',
@@ -1062,9 +1129,9 @@ module.exports = defineMelunePlugin({
           title: '界面入口模式',
           text: isDesktop
             ? hasLandscapeStage
-              ? '电脑端已适配：横屏舞台与竖版视界可自由切换，桌面端选择会被永久记住；鼠标移动驱动 3D 视差。'
-              : '电脑端已适配：当前版本未开放横屏舞台，将自动使用竖版视界，预设与参数仍可正常保存。'
-            : '手机端已适配：竖版封面视界与横屏舞台可自由切换，重力倾斜与触控手势均已开启。',
+              ? '电脑端已适配：横屏皮肤舞台与竖版视界可自由切换，所选舞台会被永久记住；鼠标移动驱动 3D 视差。'
+              : '电脑端已适配：当前版本未开放横屏舞台，将自动使用竖版视界，皮肤舞台参数仍可正常保存。'
+            : '手机端已适配：竖版封面视界与横屏皮肤舞台可自由切换，重力倾斜与触控手势均已开启。',
         },
         {
           type: 'segmented',
@@ -1088,15 +1155,10 @@ module.exports = defineMelunePlugin({
           type: 'kv-grid',
           columns: 2,
           items: [
-            { label: '当前舞台', value: stageLabel(curStage) },
-            { label: '启用舞台', value: `${enabledStageCount}/4` },
-            {
-              label: '当前样式',
-              value:
-                curPresetId === 'custom'
-                  ? '自定义'
-                  : `${getPreset(curPresetId).label}${presetCustomized ? ' · 微调' : ''}`,
-            },
+            { label: '当前皮肤舞台', value: `${curSkin.label}${skinCustomized ? ' · 微调' : ''}` },
+            { label: '当前引擎', value: engineLabel(skinEngine(curSkin)) },
+            { label: '启用舞台数', value: `${enabledSkinCount}/${SKIN_STAGES.length}` },
+            { label: '舞台 ID', value: skinStageId(curSkin) },
             { label: '运行端', value: platformLabel },
             { label: '横屏舞台', value: hasLandscapeStage ? '可用' : '未开放' },
             { label: '插件版本', value: `v${PLUGIN_VERSION}` },
@@ -1111,8 +1173,8 @@ module.exports = defineMelunePlugin({
       ];
     }
 
-    function renderAboutTab(curPresetId, presetCustomized) {
-      const curPreset = curPresetId === 'custom' ? null : getPreset(curPresetId);
+    function renderAboutTab(curSkinId, skinCustomized) {
+      const curSkin = getSkin(curSkinId);
       return [
         {
           type: 'kv-grid',
@@ -1123,20 +1185,20 @@ module.exports = defineMelunePlugin({
             { label: '维护', value: '忘忧' },
             { label: '许可', value: 'MIT' },
             { label: '舞台引擎', value: '4 套' },
-            { label: '预设样式', value: `${STYLE_PRESETS.length} 套` },
+            { label: '皮肤舞台', value: `${SKIN_STAGES.length} 个` },
           ],
         },
         {
           type: 'notice',
           tone: 'success',
-          title: curPreset ? `当前预设：${curPreset.title}${presetCustomized ? '（已微调）' : ''}` : '当前为自定义样式',
-          text: curPreset ? `${curPreset.desc}（${curPreset.source}）· 已持久记住该预设，重启后仍保持。` : '可在「外观」页一键套用预设样式。',
+          title: `当前皮肤舞台：${curSkin.title}${skinCustomized ? '（已微调）' : ''}`,
+          text: `${curSkin.desc}（${curSkin.source}）· 引擎：${engineLabel(skinEngine(curSkin))} · 舞台 ID：${skinStageId(curSkin)} · 已持久记住。`,
         },
         {
           type: 'notice',
           tone: 'info',
-          title: '关于本次重做',
-          text: 'v3.5.3：手机端默认进入横屏舞台，默认舞台（含黑胶时钟）与所选预设写入独立持久记录；黑胶时钟会记住并直接进入横屏时钟屏保。',
+          title: '关于本次重写',
+          text: '14 套预设全部升级为独立横屏皮肤舞台（registerLandscapeStage），不再只是设置里的预设；右上角「皮肤」按钮用于打开舞台选择；默认选中 Coda 画廊舞台，存储升级 folia.prefs.v8 自动迁移旧参数。',
         },
         {
           type: 'kv-grid',
@@ -1152,36 +1214,30 @@ module.exports = defineMelunePlugin({
     ctx.registerPanel({
       getBadge() {
         if (!hasLandscapeStage) return { text: `v${PLUGIN_VERSION} 镜面画廊`, tone: 'success' };
-        const curStage = prefs.defaultStage || 'studio';
-        if (curStage === 'mosaic' && prefs.enableMosaic) return { text: '矩阵生效', tone: 'accent' };
-        if (curStage === 'coverflow' && prefs.enableCoverFlow) return { text: '3D 封面', tone: 'accent' };
-        if (curStage === 'clock' && prefs.enableClock) return { text: '黑胶时钟', tone: 'accent' };
+        const curSkin = getSkin(prefs.selectedSkin);
+        const engine = skinEngine(curSkin);
+        if (engine === 'folia-canvas-mosaic' && prefs.enableMosaic) return { text: curSkin.label, tone: 'accent' };
+        if (engine === 'coverflow-3d' && prefs.enableCoverFlow) return { text: curSkin.label, tone: 'accent' };
+        if (engine === 'folia-vinyl-clock' && prefs.enableClock) return { text: curSkin.label, tone: 'accent' };
         return { text: `v${PLUGIN_VERSION} 镜面画廊`, tone: 'success' };
       },
 
       render() {
-        const hostStage = ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : 'studio';
-        const activeStage = prefs.defaultStage || hostStage || 'studio';
-        const enabledStageCount = [
-          prefs.enableStudio,
-          prefs.enableMosaic,
-          prefs.enableCoverFlow,
-          prefs.enableClock,
-        ].filter(Boolean).length;
-        const presetState = resolvePresetState(prefs);
-        const curPresetId = presetState.id;
-        const presetCustomized = presetState.customized;
+        const enabledSkinCount = enabledSkinStages(prefs).length;
+        const skinState = resolveSkinState(prefs);
+        const curSkinId = skinState.id;
+        const skinCustomized = skinState.customized;
         const activeTab = prefs.activePanelTab || 'look';
 
         let bodyBlocks;
         if (activeTab === 'audio') bodyBlocks = renderAudioTab();
         else if (activeTab === 'lyrics') bodyBlocks = renderLyricsTab();
-        else if (activeTab === 'system') bodyBlocks = renderSystemTab(activeStage, curPresetId, enabledStageCount, presetCustomized);
-        else if (activeTab === 'about') bodyBlocks = renderAboutTab(curPresetId, presetCustomized);
-        else bodyBlocks = renderLookTab(activeStage, curPresetId, enabledStageCount, presetCustomized);
+        else if (activeTab === 'system') bodyBlocks = renderSystemTab(curSkinId, enabledSkinCount, skinCustomized);
+        else if (activeTab === 'about') bodyBlocks = renderAboutTab(curSkinId, skinCustomized);
+        else bodyBlocks = renderLookTab(curSkinId, enabledSkinCount, skinCustomized);
 
         return {
-          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · ${STYLE_PRESETS.length} 套预设样式 · 五类设置分区`,
+          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · ${SKIN_STAGES.length} 个皮肤舞台 · 五类设置分区`,
           sections: [
             {
               blocks: [
@@ -1207,10 +1263,48 @@ module.exports = defineMelunePlugin({
           await savePrefs({ activePanelTab: PANEL_TABS.some((t) => t.id === v) ? v : 'look' });
           return;
         }
-        if (action === 'applyPreset') {
-          const preset = getPreset(String((payload && payload.id) || 'coda-gallery'));
-          await savePrefs({ ...preset.values, selectedPreset: preset.id });
-          ctx.ui.toast(`已套用并记住预设：${preset.title}`);
+        if (action === 'selectSkinStage' || action === 'applyPreset') {
+          const skin = getSkin(String((payload && payload.id) || 'coda-gallery'));
+          if (!skinCategoryEnabled(prefs, skinEngine(skin))) {
+            const keyByEngine = {
+              'landscape-studio': 'enableStudio',
+              'folia-canvas-mosaic': 'enableMosaic',
+              'coverflow-3d': 'enableCoverFlow',
+              'folia-vinyl-clock': 'enableClock',
+            };
+            await savePrefs({ [keyByEngine[skinEngine(skin)]]: true });
+          }
+          const result = await activateSkinStage(skin, true);
+          if (!hasLandscapeStage) {
+            ctx.ui.toast(`已切换并记住皮肤舞台：${skin.title}（当前${platformLabel}未开放横屏舞台）`);
+          } else if (result === 'preview') {
+            ctx.ui.toast(`已切换到皮肤舞台：${skin.title}（${engineLabel(skinEngine(skin))}）`);
+          } else if (result === 'pending-clock') {
+            ctx.ui.toast(`已切换到皮肤舞台：${skin.title}，开始播放后自动进入黑胶时钟`);
+          } else {
+            ctx.ui.toast(`已切换到皮肤舞台：${skin.title}，播放歌曲后可预览`);
+          }
+          return;
+        }
+        if (action === 'previewSelectedSkin') {
+          if (!hasLandscapeStage) {
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留皮肤舞台设置`);
+            return;
+          }
+          const curSkin = getSkin(prefs.selectedSkin);
+          const engine = skinEngine(curSkin);
+          await savePrefs({ activeUiTab: 'landscape' });
+          if (engine === 'folia-vinyl-clock' && !hasCurrentTrack()) {
+            pendingClockOpen = true;
+            ctx.ui.toast('开始播放后自动进入黑胶时钟皮肤舞台');
+            return;
+          }
+          if (hasCurrentTrack() && previewLegacyStage(engine)) {
+            pendingClockOpen = false;
+            ctx.ui.toast(`正在进入皮肤舞台：${curSkin.label}`);
+          } else {
+            ctx.ui.toast(`已选中皮肤舞台：${curSkin.label}，播放歌曲后可进入`);
+          }
           return;
         }
         if (action === 'switchUiTab') {
@@ -1262,88 +1356,69 @@ module.exports = defineMelunePlugin({
           const key = String((payload && payload.key) || '');
           if (key === 'enableStudio' || key === 'enableMosaic' || key === 'enableCoverFlow' || key === 'enableClock') {
             await savePrefs({ [key]: !prefs[key] });
-            ctx.ui.toast(prefs[key] ? '已启用该舞台模块' : '已停用该舞台模块');
+            ctx.ui.toast(prefs[key] ? '已启用该类别皮肤舞台' : '已停用该类别皮肤舞台');
           }
           return;
         }
         if (action === 'setDefaultStage') {
           const rawStage = String((payload && payload.stage) || 'studio');
-          const stage = ['studio', 'mosaic', 'coverflow', 'clock'].includes(rawStage) ? rawStage : 'studio';
-          await savePrefs({ defaultStage: stage, activeUiTab: hasLandscapeStage ? 'landscape' : prefs.activeUiTab });
-          if (!hasLandscapeStage) {
-            ctx.ui.toast(`已记住默认横屏舞台：${stageLabel(stage)}（当前${platformLabel}未开放横屏舞台）`);
-            return;
-          }
-          if (stage === 'clock') {
-            if (hasCurrentTrack() && openClockNow()) {
-              pendingClockOpen = false;
-              ctx.ui.toast('已记住默认横屏舞台：黑胶时钟，正在进入时钟屏保');
-            } else {
-              pendingClockOpen = true;
-              ctx.ui.toast('已记住默认横屏舞台：黑胶时钟，播放歌曲后自动进入');
-            }
-            return;
-          }
-          try {
-            ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage(stage);
-          } catch {}
-          ctx.ui.toast(`已记住默认横屏舞台：${stageLabel(stage)}`);
+          const engine = rawStage === 'mosaic' ? 'folia-canvas-mosaic' : rawStage === 'coverflow' ? 'coverflow-3d' : rawStage === 'clock' ? 'folia-vinyl-clock' : 'landscape-studio';
+          const skin = SKIN_STAGES.find((p) => skinEngine(p) === engine) || SKIN_STAGES[0];
+          await savePrefs({ ...skin.values, selectedSkin: skin.id, activeUiTab: hasLandscapeStage ? 'landscape' : prefs.activeUiTab });
+          ctx.ui.toast(`已切换到皮肤舞台：${skin.title}`);
           return;
         }
         if (action === 'previewLandscapeStudio') {
           if (!hasLandscapeStage) {
-            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留皮肤舞台设置`);
             return;
           }
           await savePrefs({ enableStudio: true, activeUiTab: 'landscape' });
-          if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('studio');
+          if (typeof ctx.ui.previewLandscapeStage === 'function') previewLegacyStage('landscape-studio');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('studio');
-            ctx.ui.toast('旋转至横屏即可进入沉浸台');
+            ctx.ui.toast('旋转至横屏即可进入沉浸类皮肤舞台');
           }
           return;
         }
         if (action === 'previewLandscapeMosaic') {
           if (!hasLandscapeStage) {
-            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留皮肤舞台设置`);
             return;
           }
-          // Preview only: default entry stays Studio; the host top-right Skin button switches stages at runtime.
           await savePrefs({ enableMosaic: true, activeUiTab: 'landscape' });
-          if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('mosaic');
+          if (typeof ctx.ui.previewLandscapeStage === 'function') previewLegacyStage('folia-canvas-mosaic');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('mosaic');
-            ctx.ui.toast('旋转至横屏即可体验封面矩阵');
+            ctx.ui.toast('旋转至横屏即可体验矩阵类皮肤舞台');
           }
           return;
         }
         if (action === 'previewLandscapeCoverFlow') {
           if (!hasLandscapeStage) {
-            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留皮肤舞台设置`);
             return;
           }
-          // Preview only: do not overwrite defaultStage (default entry remains Studio).
           await savePrefs({ enableCoverFlow: true, activeUiTab: 'landscape' });
-          if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('coverflow');
+          if (typeof ctx.ui.previewLandscapeStage === 'function') previewLegacyStage('coverflow-3d');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('coverflow');
-            ctx.ui.toast('旋转至横屏即可体验 3D 封面墙');
+            ctx.ui.toast('旋转至横屏即可体验 3D 类皮肤舞台');
           }
           return;
         }
         if (action === 'previewLandscapeClock') {
           if (!hasLandscapeStage) {
-            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
+            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留皮肤舞台设置`);
             return;
           }
-          // Preview only: default entry stays Studio; clock opens via previewLandscapeStage immediately or on next play.
           await savePrefs({ enableClock: true, activeUiTab: 'landscape' });
           if (hasCurrentTrack() && openClockNow()) {
             pendingClockOpen = false;
-            ctx.ui.toast('正在进入黑胶时钟屏保');
+            ctx.ui.toast('正在进入黑胶时钟皮肤舞台');
           } else {
             pendingClockOpen = true;
-            ctx.ui.toast('开始播放后自动进入黑胶时钟屏保');
+            ctx.ui.toast('开始播放后自动进入黑胶时钟皮肤舞台');
           }
           return;
         }
@@ -1458,7 +1533,7 @@ module.exports = defineMelunePlugin({
           await savePrefs({
             ...DEFAULT_PREFS,
             activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
-            defaultStage: 'studio',
+            defaultStage: 'skin-coda-gallery',
             activePanelTab: 'look',
           });
           ctx.ui.toast('已恢复默认设置');

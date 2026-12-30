@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.5.5",
+      "version": "3.6.0",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.5.5 小版本更新：重做「外观」页布局，修复窄屏下标题/预设徽标与「预览 3D 封面 / 预览封面矩阵」按钮互相遮挡的问题（移除 hero 内徽标与按钮，预览入口改为独立三列按钮行）；默认横屏入口固定为沉浸台，进入横屏后在右上角点「皮肤」按钮即可在 沉浸台 / 封面矩阵 / 3D 封面 / 黑胶时钟 之间循环切换；各预设改称「皮肤预设」并继续一键套用永久记住；存储升级 folia.prefs.v7，自动迁移 v6/v5/v4/v3/v2/v1 并重置默认舞台为沉浸台；保留 player.control 权限声明与异常兜底。",
-      "tagline": "默认进入沉浸台 · 右上角「皮肤」按钮切换横屏舞台 · 14 套皮肤预设 · 外观页不遮挡",
+      "description": "v3.6.0 深度重写：14 套预设全部升级为独立横屏皮肤舞台（registerLandscapeStage 注册 skin-* 唯一舞台 id，覆盖沉浸 / 封面矩阵 / 3D 封面 / 黑胶时钟四类引擎），右上角「皮肤」按钮用于打开皮肤舞台选择界面；默认选中 Coda 画廊皮肤舞台，旧版选中皮肤在 folia.prefs.v8 自动迁移；面板「外观」页改为皮肤舞台选择器，不再把皮肤当设置预设。",
+      "tagline": "14 个独立横屏皮肤舞台 · 右上角「皮肤」选择切换 · 默认 Coda 画廊 · 全端适配",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,7 +56,7 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "cb324aa0ba0ae399ee3ff6e02ca13e1aa1e5f39690ade7f3621f3686ef912dc7",
+      "sha256": "cc8259f4b452f472cbd842ec92e7e19a9fce69d9bd4a7bf369ceec87b1346b76",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",
