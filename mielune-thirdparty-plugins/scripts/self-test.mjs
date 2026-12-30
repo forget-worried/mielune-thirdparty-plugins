@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.7.1';
+      const TAG = 'Folia 3.7.2';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -431,7 +431,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.7.1', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.2', `${TAG}：版本号正确`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
       assert.ok(Array.isArray(manifest.hostPermissions) && manifest.hostPermissions.includes('player.control'), `${TAG}：hostPermissions 同步声明 player.control`);
@@ -815,7 +815,7 @@ async function main() {
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
           assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.7.1') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.2') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
           assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
           assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
           const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
@@ -853,8 +853,38 @@ async function main() {
           assert.ok(code.includes('smoothEnergy') && code.includes('bassSlow') && code.includes('lastBeatAt') && code.includes('prevEnergy = energyRaw'), `${TAG}：真实响度 / 频谱通量 / 低频鼓点检测状态完整（修复 prevEnergy 未更新）`);
           assert.ok(code.includes('beatSkin === skinId && beatRoot === root') && code.includes('liveSkin !== beatSkin') && code.includes('FOLIA_SCENES[liveSkin]'), `${TAG}：切皮肤 / 重建舞台根时重启并切换场景，旧循环不再串画`);
           assert.ok(code.includes('errorFrames <= 12') && code.includes('contextlost') && code.includes('contextrestored') && code.includes('ResizeObserver') && code.includes('maxPixels'), `${TAG}：异常自动续帧 / 上下文丢失恢复 / ResizeObserver 与像素上限性能保护`);
+          assert.ok(code.includes('captureStream') && code.includes('createMediaStreamSource') && code.includes('readMediaSpectrum'), `${TAG}：频谱缺失时尝试 DOM 媒体 captureStream + WebAudio 实时分析`);
+          assert.ok(code.includes('readLyricFeatures') && code.includes('climaxRange') && code.includes('getInterpolatedTimeMs') && code.includes('wordHit') && code.includes('lineHit') && code.includes('chorusEnv'), `${TAG}：无频谱时读取歌词逐字/逐行时间戳、副歌高潮区间与插值播放进度构造旋律包络`);
+          assert.ok(code.includes('bandsTarget') && code.includes('melodyFlow') && code.includes('melodyRaw') && code.includes("source: hasSpectrum ? 'spectrum'"), `${TAG}：无频谱时生成 16 段动态频带目标并输出旋律/音高特征`);
+          assert.ok(code.includes('scrollPickerToSelected') && code.includes("card.classList.add('located')") && code.includes('card.scrollIntoView') && code.includes('scroll-margin: 28px') && code.includes('.card.located .thumb'), `${TAG}：重新打开画廊自动滚动定位并高亮上次选中的舞台卡片`);
+          assert.ok(String(code).includes('scrollPickerToSelected(resolveSkinState(prefs).id)'), `${TAG}：openPicker 渲染后调用定位逻辑`);
+          // 律动类 5 套皮肤加入旋律/逐字驱动的动态元素
+          assert.ok(code.includes('A.melody * 0.16 + A.wordHit * 0.10') && code.includes('中央随逐字节拍扩散的声波环'), `${TAG}：流光 K 歌加入旋律光晕与逐字声波环`);
+          assert.ok(code.includes('三道旋律轨道弧') && code.includes('A.t * (0.55 + A.melody * 0.55)'), `${TAG}：专注舱加入旋律轨道弧`);
+          assert.ok(code.includes('摇摆聚光灯') && code.includes('舞台中央的爵士光晕'), `${TAG}：午夜爵士加入摇摆聚光与光晕光圈`);
+          assert.ok(code.includes('旋律月晕环') && code.includes('一颗流星沿轨道掠过'), `${TAG}：月相表盘加入旋律月晕环与逐字流星`);
+          assert.ok(code.includes('多重涟漪') && code.includes('waveSpeed = 0.55 + layer * 0.28 + A.melody * 0.55'), `${TAG}：潮汐时钟加入旋律浪速与多重节拍涟漪`);
           assert.ok(!code.includes('rootNow.style.setProperty') && !code.includes("root.style.setProperty('--fs-b' + i"), `${TAG}：停止逐帧写 23 个 CSS 变量，消除样式重算抖动`);
           assert.ok(!code.includes("FOLIA_SCENES['prism-stage']") || code.includes('const scene = FOLIA_SCENES[skinId]'), `${TAG}：未匹配皮肤不再回退成棱镜场景`);
+          // v3.7.2：模拟无频谱平台（Android / Web 常量能量）：宿主不给 spectrum 时由歌词逐字 + 副歌区间 + 播放进度驱动
+          fakePlayerStore.audioSpectrum = Array.from({ length: 16 }, () => 0);
+          fakePlayerStore.currentTimeMs = 42000;
+          fakePlayerStore.durationMs = 200000;
+          fakePlayerStore.climaxRange = { startMs: 40000, endMs: 60000 };
+          fakePlayerStore.lyrics = { lines: [{ startMs: 41700, endMs: 43000, text: '律动测试', words: [{ startMs: 41700, endMs: 42000, word: '律' }, { startMs: 42000, endMs: 42500, word: '动' }] }] };
+          await new Promise((r) => setTimeout(r, 340));
+          assert.ok(typeof rafCb === 'function', `${TAG}：无频谱时循环仍正常启动`);
+          for (let i = 0; i < 16; i += 1) {
+            fakeNow += 40;
+            if (typeof rafCb === 'function') await rafCb(fakeNow);
+          }
+          const fx = lsRoot.__foliaFxState || {};
+          assert.strictEqual(fx.source, 'lyric', `${TAG}：无频谱时切换为歌词旋律驱动源（${fx.source}）`);
+          assert.ok(fx.melody > 0.2 && fx.wordHit > 0.5 && fx.pulse > 0.3, `${TAG}：歌词逐字触发脉冲与旋律强度（melody=${fx.melody && fx.melody.toFixed(2)}, word=${fx.wordHit && fx.wordHit.toFixed(2)}, pulse=${fx.pulse && fx.pulse.toFixed(2)}）`);
+          assert.ok(Array.isArray(fx.bands) && fx.bands.some((v) => v > 0.05), `${TAG}：无频谱时仍有非零 16 段律动频带`);
+          const framesBefore = canvasCalls.clearRect;
+          for (let i = 0; i < 6; i += 1) { fakeNow += 40; if (typeof rafCb === 'function') await rafCb(fakeNow); }
+          assert.ok(canvasCalls.clearRect > framesBefore, `${TAG}：无频谱歌词驱动下持续逐帧重绘舞台 Canvas`);
           await clockCtx.getPanel().onAction('selectSkinStage', { id: 'default' });
           assert.strictEqual(JSON.parse(clockCtx.store.get('folia.prefs.v9')).selectedSkin, 'default', `${TAG}：浮层/面板选择默认舞台写入持久化`);
           assert.ok(!('data-folia-skin' in htmlEl.attrs) && !('data-folia-skin' in lsRoot.attrs), `${TAG}：默认舞台移除页面与舞台根节点的皮肤主题标记，完全恢复宿主原生界面`);
@@ -885,7 +915,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 27, `${TAG}：player.control 被拒时仍正常注册 27 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.7.1：修复切舞台/异常导致动画卡没或串场 + Canvas 性能与场景细节优化');
+      ok('镜面画廊 v3.7.2：画廊自动定位上次舞台 + 律动类舞台补强 + 多源音频引擎(频谱/captureStream/歌词/副歌)');
       continue;
     }
 

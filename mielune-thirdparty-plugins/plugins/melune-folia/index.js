@@ -1,11 +1,15 @@
 /**
- * melune-folia (镜面画廊) — v3.7.1
+ * melune-folia (镜面画廊) — v3.7.2
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.2: 重新打开皮肤画廊自动定位并高亮上次选中的舞台；底层律动引擎升级为多源音频驱动——
+ *         宿主频谱 → DOM 媒体 captureStream 实时频谱 → 歌词逐字/逐行时间戳 + 副歌高潮区间 + 插值进度
+ *         构造旋律/音高/16 段动态频带包络（不伪造固定 BPM）；重做 5 套律动类舞台的旋律光环、
+ *         轨道弧、摇摆聚光、月晕流星与多重涟漪，让无频谱平台也能明显跟随音乐律动。
  * v3.7.1: 修复切换皮肤时旧动画循环继续运行导致串场 / 动画消失；音频循环异常自动续帧、
  *         上下文丢失恢复、ResizeObserver 尺寸监听与像素上限；移除逐帧 CSS 变量写入；
  *         修复 prevEnergy 未更新、樱花回廊拱门回跳、月相表盘渐变异常、爵士音符字体缺失；
@@ -54,7 +58,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.1';
+const PLUGIN_VERSION = '3.7.2';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -782,7 +786,7 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.1：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
+/* ===== 舞台动效系统 v3.7.2：每套舞台专属 Canvas 视觉场景 + 独立音频映射（无共享模板动画） ===== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
@@ -1126,15 +1130,28 @@ const FOLIA_SCENES = {
   // 03 流光 K 歌：双色聚光扫射 + 逐字歌词光条 + 四层观众荧光棒海
   'karaoke-bloom': (ctx, A) => {
     const topY = -A.h * 0.12;
+    // 歌词高潮底色：随旋律亮度与逐字触发一起起伏
+    const halo = ctx.createRadialGradient(A.w * 0.52, A.h * 0.48, 0, A.w * 0.52, A.h * 0.48, Math.min(A.w, A.h) * 0.78);
+    halo.addColorStop(0, foliaRgba('#fb7185', 0.10 + A.melody * 0.16 + A.wordHit * 0.10 + A.pulse * 0.12));
+    halo.addColorStop(0.55, foliaRgba('#7dd3fc', 0.03 + A.mid * 0.08));
+    halo.addColorStop(1, foliaRgba('#fb7185', 0));
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, A.w, A.h);
     for (let i = 0; i < 2; i += 1) {
       const originX = A.w * (i ? 0.86 : 0.14);
-      const ang = (i ? -1 : 1) * (0.28 + Math.sin(A.t * 0.8 + i * 2.2) * 0.26 + A.pulse * 0.12);
+      const ang = (i ? -1 : 1) * (0.28 + Math.sin(A.t * 0.8 + i * 2.2) * 0.26 + A.pulse * 0.12 + A.melody * 0.10 * (i ? -1 : 1));
       ctx.save(); ctx.translate(originX, topY); ctx.rotate((i ? Math.PI : 0) + ang);
       const g = ctx.createLinearGradient(0, 0, 0, A.h * 1.25);
-      g.addColorStop(0, foliaRgba(i ? '#7dd3fc' : '#fb7185', 0.32 + A.mid * 0.3));
+      g.addColorStop(0, foliaRgba(i ? '#7dd3fc' : '#fb7185', 0.30 + A.mid * 0.3 + A.wordHit * 0.14));
       g.addColorStop(1, foliaRgba(i ? '#7dd3fc' : '#fb7185', 0));
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-A.w * 0.17, A.h * 1.25); ctx.lineTo(A.w * 0.17, A.h * 1.25); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-A.w * (0.15 + A.pulse * 0.04), A.h * 1.25); ctx.lineTo(A.w * (0.15 + A.pulse * 0.04), A.h * 1.25); ctx.closePath(); ctx.fill();
       ctx.restore();
+    }
+    // 中央随逐字节拍扩散的声波环
+    for (let k = 0; k < 3; k += 1) {
+      const pr = A.w * (0.10 + k * 0.055 + (1 - A.pulse) * 0.10 + A.wordHit * 0.05);
+      ctx.beginPath(); ctx.arc(A.w * 0.52, A.h * 0.46, Math.max(4, pr), 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(k % 2 ? '#fda4af' : '#bae6fd', (0.05 + A.melody * 0.14) * (1 - k * 0.22) + A.pulse * 0.10);
+      ctx.lineWidth = 1.2 + A.pulse * 1.8; ctx.stroke();
     }
     for (let i = 0; i < 12; i += 1) {
       const band = A.bands[i % 16];
@@ -1173,9 +1190,20 @@ const FOLIA_SCENES = {
       ctx.strokeStyle = foliaRgba(i % 2 ? '#fdba74' : A.a, (0.34 - i * 0.045) + A.energy * 0.28 + A.pulse * 0.18);
       ctx.lineWidth = 1.5 + A.pulse * 2.4; ctx.stroke();
     }
+    // 三道旋律轨道弧：随亮度旋转并改变弧长，逐字触发起脉冲
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(A.t * (0.55 + A.melody * 0.55));
+    for (let k = 0; k < 3; k += 1) {
+      const or = base * (2.15 + k * 0.62 + A.pulse * 0.30);
+      const a0 = k * 2.1;
+      const arc = 0.55 + A.melody * 0.85 + A.pulse * 0.35;
+      ctx.beginPath(); ctx.arc(0, 0, or, a0, a0 + arc);
+      ctx.strokeStyle = foliaRgba(k % 2 ? '#fdba74' : A.a, 0.16 + A.melody * 0.24 + A.pulse * 0.20);
+      ctx.lineWidth = 1.4 + A.pulse * 1.4; ctx.lineCap = 'round'; ctx.stroke();
+    }
+    ctx.restore();
     for (let i = 0; i < 12; i += 1) {
-      const ang = A.t * 0.45 + i * (Math.PI / 6);
-      const rad = base * (2.6 + Math.sin(A.t * 0.9 + i) * 0.25 + A.bands[i % 16] * 0.9);
+      const ang = A.t * (0.45 + A.melody * 0.5) + i * (Math.PI / 6);
+      const rad = base * (2.6 + Math.sin(A.t * 0.9 + i) * 0.25 + A.bands[i % 16] * 0.9 + A.pulse * 0.35);
       const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad;
       foliaDrawStar(ctx, x, y, 1.6 + A.pulse * 2.4, 0.35 + A.high * 0.45, '#fdba74');
     }
@@ -1622,9 +1650,28 @@ const FOLIA_SCENES = {
   // 18 蓝调午夜：爵士烟雾团 + 漂浮音符 + 琥珀聚光灯
   'midnight-jazz': (ctx, A) => {
     ctx.globalCompositeOperation = 'screen';
-    const cone = ctx.createLinearGradient(A.w * 0.7, 0, A.w * 0.45, A.h);
-    cone.addColorStop(0, foliaRgba('#f59e0b', 0.18 + A.mid * 0.16)); cone.addColorStop(1, foliaRgba('#f59e0b', 0));
-    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(A.w * 0.76, 0); ctx.lineTo(A.w * 0.9, 0); ctx.lineTo(A.w * 0.7, A.h); ctx.lineTo(A.w * 0.25, A.h); ctx.closePath(); ctx.fill();
+    // 摇摆聚光灯：光束角度与亮度跟随旋律 / 歌词脉冲
+    ctx.save();
+    ctx.translate(A.w * 0.82, 0);
+    ctx.rotate(Math.sin(A.t * 0.62) * 0.09 + (A.melody - 0.5) * 0.10 + A.pulse * 0.04);
+    const cone = ctx.createLinearGradient(A.w * 0.0, 0, A.w * 0.1, A.h);
+    cone.addColorStop(0, foliaRgba('#f59e0b', 0.20 + A.mid * 0.18 + A.wordHit * 0.14));
+    cone.addColorStop(1, foliaRgba('#f59e0b', 0));
+    ctx.fillStyle = cone;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(A.w * 0.09, 0); ctx.lineTo(-A.w * 0.08, A.h); ctx.lineTo(-A.w * 0.60, A.h); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // 舞台中央的爵士光晕与扩散光圈
+    const jg = ctx.createRadialGradient(A.w * 0.5, A.h * 0.56, 0, A.w * 0.5, A.h * 0.56, Math.min(A.w, A.h) * 0.62);
+    jg.addColorStop(0, foliaRgba('#f59e0b', 0.06 + A.melody * 0.14 + A.pulse * 0.10));
+    jg.addColorStop(0.6, foliaRgba('#3b82f6', 0.03 + A.mid * 0.06));
+    jg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = jg; ctx.fillRect(0, 0, A.w, A.h);
+    for (let k = 0; k < 2; k += 1) {
+      const rr = Math.min(A.w, A.h) * (0.20 + k * 0.12 + (1 - A.pulse) * 0.10 + A.melody * 0.06);
+      ctx.beginPath(); ctx.ellipse(A.w * 0.5, A.h * 0.58, rr * 1.5, rr * 0.72, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba('#fbbf24', (0.10 + A.melody * 0.16 + A.pulse * 0.12) * (1 - k * 0.3));
+      ctx.lineWidth = 1.3 + A.pulse * 1.6; ctx.stroke();
+    }
     for (let i = 0; i < 10; i += 1) {
       const band = A.bands[i % 16];
       const x = A.w * (0.18 + i * 0.075) + Math.sin(A.t * 0.32 + i * 1.7) * 60;
@@ -1693,10 +1740,17 @@ const FOLIA_SCENES = {
   // 20 月相表盘：八相月轮椭圆公转 + 中央月面环形山 + 月晕随低频增强
   'lunar-dial': (ctx, A) => {
     const cx = A.w * 0.5, cy = A.h * 0.45;
-    const R = Math.min(A.w, A.h) * (0.13 + A.bass * 0.015), orbRx = A.w * 0.36, orbRy = A.h * 0.22;
-    const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.8);
-    halo.addColorStop(0, foliaRgba('#fde68a', 0.25 + A.energy * 0.2)); halo.addColorStop(1, foliaRgba('#fde68a', 0));
-    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R * 2.8, 0, Math.PI * 2); ctx.fill();
+    const R = Math.min(A.w, A.h) * (0.13 + A.bass * 0.022 + A.pulse * 0.020), orbRx = A.w * (0.36 + A.melody * 0.018), orbRy = A.h * (0.22 + A.melody * 0.012);
+    const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * (2.8 + A.melody * 0.8));
+    halo.addColorStop(0, foliaRgba('#fde68a', 0.25 + A.energy * 0.20 + A.melody * 0.14)); halo.addColorStop(1, foliaRgba('#fde68a', 0));
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R * (2.8 + A.melody * 0.8), 0, Math.PI * 2); ctx.fill();
+    // 旋律月晕环：随节拍外扩，逐字触发更亮
+    for (let k = 0; k < 3; k += 1) {
+      const pr = R * (1.35 + k * 0.42 + (1 - A.pulse) * 0.30 + A.wordHit * 0.12);
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, pr), 0, Math.PI * 2);
+      ctx.strokeStyle = foliaRgba(k % 2 ? '#fef3c7' : '#fde68a', (0.08 + A.melody * 0.18 + A.pulse * 0.10) * (1 - k * 0.22));
+      ctx.lineWidth = 1.2 + A.pulse * 1.8; ctx.stroke();
+    }
     const mg = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R);
     mg.addColorStop(0, '#fffbe8'); mg.addColorStop(0.7, '#f5d78e'); mg.addColorStop(1, '#c79b4a');
     ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
@@ -1708,10 +1762,10 @@ const FOLIA_SCENES = {
     ctx.beginPath(); ctx.ellipse(cx, cy, orbRx, orbRy, 0, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(253,230,138,.18)'; ctx.lineWidth = 1; ctx.stroke();
     for (let i = 0; i < 8; i += 1) {
-      const phase = i / 8, ang = phase * Math.PI * 2 + A.t * 0.16;
+      const phase = i / 8, ang = phase * Math.PI * 2 + A.t * (0.16 + A.melody * 0.22) + A.pulse * 0.12;
       const x = cx + Math.cos(ang) * orbRx, y = cy + Math.sin(ang) * orbRy;
-      const r = Math.max(4, (R * 0.28) * (0.82 + Math.sin(ang) * 0.16) + A.bands[i * 2] * 5);
-      const phaseAngle = phase * Math.PI * 2 + A.t * 0.42;
+      const r = Math.max(4, (R * 0.28) * (0.82 + Math.sin(ang) * 0.16) + A.bands[(i * 2) % 16] * 7 + A.pulse * 3);
+      const phaseAngle = phase * Math.PI * 2 + A.t * (0.42 + A.melody * 0.55);
       const lit = Math.cos(phaseAngle) * 0.5 + 0.5;
       const litDir = Math.sin(phaseAngle) >= 0 ? 1 : -1;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(16,22,40,.9)'; ctx.fill();
@@ -1722,22 +1776,41 @@ const FOLIA_SCENES = {
       ctx.restore();
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(253,230,138,' + (0.22 + lit * 0.36).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
     }
-    for (let i = 0; i < 24; i += 1) foliaDrawStar(ctx, (i * 173) % A.w, (i * 67) % A.h, 1 + A.high * 1.4, 0.16 + A.high * 0.35, '#ffffff');
+    for (let i = 0; i < 24; i += 1) {
+      const tw = 0.5 + 0.5 * Math.sin(A.t * (1.2 + (i % 4) * 0.35) + i * 1.9);
+      foliaDrawStar(ctx, (i * 173) % A.w, (i * 67) % A.h, 1 + A.high * 1.4 + tw * 0.8, 0.14 + A.high * 0.35 + tw * 0.12, '#ffffff');
+    }
+    // 逐字/逐行触发：一颗流星沿轨道掠过
+    if (A.wordHit > 0.05 || A.lineHit > 0.05) {
+      const sweep = 1 - Math.max(A.wordHit, A.lineHit * 0.8);
+      const mAng = Math.PI * (0.15 + sweep * 0.75);
+      const mx = cx + Math.cos(mAng) * orbRx * 1.18, my = cy + Math.sin(mAng) * orbRy * 1.18;
+      const tailAng = mAng - 0.22;
+      const tg = ctx.createLinearGradient(mx, my, cx + Math.cos(tailAng) * orbRx * 1.18, cy + Math.sin(tailAng) * orbRy * 1.18);
+      tg.addColorStop(0, foliaRgba('#fffbe8', 0.75)); tg.addColorStop(1, foliaRgba('#fde68a', 0));
+      ctx.strokeStyle = tg; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(cx + Math.cos(tailAng) * orbRx * 1.18, cy + Math.sin(tailAng) * orbRy * 1.18); ctx.stroke();
+      foliaDrawStar(ctx, mx, my, 2.6, 0.9, '#fffbe8');
+    }
   },
   // 21 潮汐时钟：四层海浪涨落 + 月光水面倒影 + 鼓点涟漪扩散
   'tide-clock': (ctx, A) => {
-    const moonX = A.w * 0.74, moonY = A.h * 0.25, mr = Math.min(A.w, A.h) * 0.09;
+    const moonX = A.w * 0.74, moonY = A.h * 0.25, mr = Math.min(A.w, A.h) * (0.09 + A.pulse * 0.010);
+    const moonHalo = ctx.createRadialGradient(moonX, moonY, mr * 0.8, moonX, moonY, mr * (3.4 + A.melody * 1.1));
+    moonHalo.addColorStop(0, foliaRgba('#99f6e4', 0.12 + A.melody * 0.14 + A.pulse * 0.10)); moonHalo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = moonHalo; ctx.beginPath(); ctx.arc(moonX, moonY, mr * (3.4 + A.melody * 1.1), 0, Math.PI * 2); ctx.fill();
     const mg = ctx.createRadialGradient(moonX, moonY, mr * 0.2, moonX, moonY, mr);
     mg.addColorStop(0, 'rgba(240,253,250,.9)'); mg.addColorStop(1, 'rgba(153,246,228,.15)');
     ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(moonX, moonY, mr, 0, Math.PI * 2); ctx.fill();
     const seaTop = A.h * 0.62;
     for (let layer = 0; layer < 4; layer += 1) {
       const base = seaTop + layer * A.h * 0.09;
-      const amp = A.h * (0.025 + layer * 0.008) * (0.6 + A.mid * 0.7 + (layer === 3 ? A.bass * 0.5 : 0));
+      const amp = A.h * (0.025 + layer * 0.008) * (0.62 + A.mid * 0.7 + A.melody * 0.38 + (layer === 3 ? A.bass * 0.5 : 0) + A.pulse * 0.22);
+      const waveSpeed = 0.55 + layer * 0.28 + A.melody * 0.55 + A.pulse * 0.25;
       ctx.beginPath(); ctx.moveTo(0, A.h);
       for (let x = 0; x <= A.w; x += 12) {
-        const y = base + Math.sin(x / A.w * (7 + layer * 2.1) + A.t * (0.7 + layer * 0.3) + layer * 1.6) * amp
-          + Math.sin(x / 52 + A.t * 1.1 + layer) * amp * 0.22;
+        const y = base + Math.sin(x / A.w * (7 + layer * 2.1) + A.t * waveSpeed + layer * 1.6) * amp
+          + Math.sin(x / 52 + A.t * (0.9 + A.melody * 0.7) + layer) * amp * 0.22;
         ctx.lineTo(x, y);
       }
       ctx.lineTo(A.w, A.h); ctx.closePath();
@@ -1760,9 +1833,13 @@ const FOLIA_SCENES = {
       const ww = mr * (0.4 + Math.sin(A.t * 2 + i) * 0.2 + (i % 3) * 0.1);
       ctx.fillRect(moonX - ww + Math.sin(A.t * 1.4 + i) * 8, seaTop + i * A.h * 0.03, ww * 2, 3);
     }
-    if (A.pulse > 0.04) {
-      ctx.beginPath(); ctx.ellipse(A.w * 0.5, seaTop, A.w * (0.1 + (1 - A.pulse) * 0.35), A.h * (0.02 + (1 - A.pulse) * 0.08), 0, 0, Math.PI * 2);
-      ctx.strokeStyle = foliaRgba('#99f6e4', A.pulse * 0.45); ctx.lineWidth = 2; ctx.stroke();
+    // 逐字/逐行节拍的多重涟漪：两圈错开扩散
+    for (let k = 0; k < 2; k += 1) {
+      const p = Math.max(0, A.pulse - k * 0.18);
+      if (p > 0.035) {
+        ctx.beginPath(); ctx.ellipse(A.w * 0.5, seaTop, A.w * (0.09 + k * 0.04 + (1 - p) * 0.36), A.h * (0.018 + k * 0.008 + (1 - p) * 0.08), 0, 0, Math.PI * 2);
+        ctx.strokeStyle = foliaRgba('#99f6e4', p * (0.48 - k * 0.12)); ctx.lineWidth = 2 - k * 0.5; ctx.stroke();
+      }
     }
   },
   // 22 余烬沙漏：黑金沙漏倾泻余烬 + 炉火随低频骤亮 + 向上火星
@@ -2114,6 +2191,9 @@ module.exports = defineMelunePlugin({
     let fxCanvasState = null;
     let fxResizeObserver = null;
     let fxMusicPhase = 0;
+    // v3.7.2 多源律动引擎：优先宿主频谱 → 其次 DOM 媒体 captureStream 实时频谱 → 再用歌词逐字/逐行、副歌高潮区间与播放进度构造可见的旋律包络。
+    let mediaAnalyser = null;
+    let mediaTapScanAt = 0;
     const fxBands = new Array(16).fill(0);
 
     function removeFxLayer(root) {
@@ -2206,13 +2286,14 @@ module.exports = defineMelunePlugin({
 
     function drawFoliaFx(root, frame) {
       const spect = frame.spectrum;
-      let hasBandData = false;
+      const fallbackBands = frame.bandsTarget;
       for (let i = 0; i < 16; i += 1) {
         let target = 0;
         if (frame.hasSpectrum && spect && spect.length) {
           const raw = spect[Math.min(i, spect.length - 1)];
           target = Math.max(0, Math.min(1, ((Number(raw) || 0) - 0.08) / 0.86));
-          hasBandData = true;
+        } else if (fallbackBands && fallbackBands.length >= 16) {
+          target = Math.max(0, Math.min(1, Number(fallbackBands[i]) || 0));
         } else {
           target = Math.max(0, Math.min(1, frame.energyRaw * (0.62 - i * 0.03)));
         }
@@ -2279,6 +2360,13 @@ module.exports = defineMelunePlugin({
           c: meta.covers || ['#ffffff', '#94a3b8', '#334155', '#0f172a'],
           bg: meta.bg || ['#0b0d12', '#030407'],
           real: Boolean(frame.realSignal),
+          melody: Math.max(0, Math.min(1, Number(frame.melody) || 0)),
+          pitch: Math.max(0, Math.min(1, Number(frame.pitch) || 0.5)),
+          flow: Math.max(0, Math.min(1, Number(frame.flow) || 0)),
+          wordHit: Math.max(0, Math.min(1, Number(frame.wordHit) || 0)),
+          lineHit: Math.max(0, Math.min(1, Number(frame.lineHit) || 0)),
+          chorus: Math.max(0, Math.min(1, Number(frame.chorus) || 0)),
+          source: frame.source || 'spectrum',
         };
         ctx.save();
         try {
@@ -2342,10 +2430,136 @@ module.exports = defineMelunePlugin({
       return null;
     }
 
-    function readHostAudioState() {
+    function ensureMediaAnalyser(now) {
+      if (mediaAnalyser && mediaAnalyser.ctx && mediaAnalyser.ctx.state === 'running') return mediaAnalyser;
+      if (now - mediaTapScanAt < 1500) return mediaAnalyser;
+      mediaTapScanAt = now;
+      try {
+        if (typeof window === 'undefined' || !window) return mediaAnalyser;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (typeof AC !== 'function' || typeof document === 'undefined' || !document || typeof document.querySelectorAll !== 'function') return mediaAnalyser;
+        const els = document.querySelectorAll('audio, video');
+        for (let i = 0; i < els.length; i += 1) {
+          const el = els[i];
+          if (!el || el.__foliaTap) continue;
+          const cap = typeof el.captureStream === 'function'
+            ? el.captureStream
+            : (typeof el.mozCaptureStream === 'function' ? el.mozCaptureStream : null);
+          if (!cap) continue;
+          try {
+            const stream = cap.call(el);
+            if (!stream || typeof stream.getAudioTracks !== 'function' || stream.getAudioTracks().length === 0) continue;
+            const ac = new AC();
+            const src = ac.createMediaStreamSource(stream);
+            const an = ac.createAnalyser();
+            an.fftSize = 128;
+            an.smoothingTimeConstant = 0.58;
+            src.connect(an);
+            el.__foliaTap = true;
+            if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+              try { const pr = ac.resume(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch {}
+            }
+            mediaAnalyser = { ctx: ac, analyser: an, data: new Uint8Array(an.frequencyBinCount), el, stream };
+            return mediaAnalyser;
+          } catch {}
+        }
+      } catch {}
+      return mediaAnalyser;
+    }
+
+    function readMediaSpectrum(now) {
+      const tap = ensureMediaAnalyser(now);
+      if (!tap) return null;
+      try {
+        if (!tap.el || tap.el.paused || tap.el.ended) return null;
+        if (tap.ctx.state !== 'running') {
+          try { const pr = tap.ctx.resume(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch {}
+          return null;
+        }
+        tap.analyser.getByteFrequencyData(tap.data);
+        const n = tap.data.length;
+        let maxV = 0;
+        for (let i = 0; i < n; i += 1) if (tap.data[i] > maxV) maxV = tap.data[i];
+        if (maxV < 4) return null;
+        const out = new Array(16);
+        for (let b = 0; b < 16; b += 1) {
+          const lo = Math.floor(Math.pow(b / 16, 1.55) * (n * 0.78));
+          const hi = Math.max(lo + 1, Math.floor(Math.pow((b + 1) / 16, 1.55) * (n * 0.78)));
+          let sum = 0;
+          let cnt = 0;
+          for (let k = lo; k < hi && k < n; k += 1) { sum += tap.data[k]; cnt += 1; }
+          out[b] = Math.max(0, Math.min(1, (cnt ? sum / cnt : 0) / 255));
+        }
+        return out;
+      } catch {
+        return null;
+      }
+    }
+
+    function readLyricFeatures(store, timeMs) {
+      const out = { hasLyrics: false, lineHit: 0, wordHit: 0, progress: 0, density: 0 };
+      try {
+        const lyricObj = unwrapRef(store.lyrics);
+        const lines = lyricObj && Array.isArray(lyricObj.lines) ? lyricObj.lines : null;
+        if (!lines || !lines.length) return out;
+        let lo = 0;
+        let hi = lines.length - 1;
+        let idx = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const l = lines[mid];
+          const s = Number(unwrapRef(l.startMs)) || 0;
+          let nextS = mid + 1 < lines.length ? Number(unwrapRef(lines[mid + 1].startMs)) || 0 : 0;
+          if (!nextS || nextS <= s) nextS = s + 3000;
+          if (timeMs >= s && timeMs < nextS) { idx = mid; break; }
+          if (timeMs < s) hi = mid - 1;
+          else lo = mid + 1;
+        }
+        if (idx < 0) idx = Math.max(0, Math.min(lines.length - 1, lo - 1));
+        const line = lines[idx];
+        const start = Number(unwrapRef(line.startMs)) || 0;
+        let end = Number(unwrapRef(line.endMs)) || 0;
+        const nextStart = idx + 1 < lines.length ? Number(unwrapRef(lines[idx + 1].startMs)) || 0 : 0;
+        if (!end || end <= start) end = nextStart > start ? nextStart : start + 4500;
+        if (nextStart > start && end > nextStart) end = nextStart;
+        const span = Math.max(260, end - start);
+        out.hasLyrics = true;
+        out.progress = Math.max(0, Math.min(1, (timeMs - start) / span));
+        const active = timeMs >= start - 180 && timeMs < end + 160;
+        if (!active) return out;
+        const age = timeMs - start;
+        out.lineHit = age >= -120 && age < 560 ? Math.max(0, 1 - Math.max(0, age) / 560) : 0;
+        const wordsRaw = unwrapRef(line.words);
+        const words = Array.isArray(wordsRaw) ? wordsRaw : null;
+        if (words && words.length) {
+          let wIdx = -1;
+          for (let wi = 0; wi < words.length; wi += 1) {
+            const ws = Number(unwrapRef(words[wi].startMs)) || 0;
+            if (ws <= timeMs + 25) wIdx = wi;
+            else break;
+          }
+          if (wIdx >= 0) {
+            const w = words[wIdx];
+            const ws = Number(unwrapRef(w.startMs)) || 0;
+            const wa = timeMs - ws;
+            out.wordHit = wa >= -40 && wa < 300 ? Math.max(0, 1 - Math.max(0, wa) / 300) : 0;
+          }
+          out.density = Math.max(0, Math.min(1, words.length / Math.max(0.6, span / 1000) / 4.2));
+        } else {
+          out.density = 0.22;
+        }
+      } catch {}
+      return out;
+    }
+
+    function readHostAudioState(nowAt) {
       let playing = isPlayerPlaying();
       let energy = 0;
       let spectrum = null;
+      let timeMs = 0;
+      let durationMs = 0;
+      let climaxRange = null;
+      let lyric = { hasLyrics: false, lineHit: 0, wordHit: 0, progress: 0, density: 0 };
       const store = getHostPlayerStore();
       if (store) {
         try {
@@ -2361,9 +2575,27 @@ module.exports = defineMelunePlugin({
               return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
             });
           }
+          if (!spectrum || !spectrum.some((v) => v > 0.02)) {
+            const tapped = readMediaSpectrum(nowAt);
+            if (tapped && tapped.some((v) => v > 0.015)) spectrum = tapped;
+          }
+          let t = 0;
+          if (typeof store.getInterpolatedTimeMs === 'function') {
+            try { t = Number(store.getInterpolatedTimeMs()); } catch {}
+          }
+          if (!Number.isFinite(t) || t <= 0) t = Number(unwrapRef(store.currentTimeMs)) || 0;
+          timeMs = Math.max(0, Number.isFinite(t) ? t : 0);
+          durationMs = Math.max(0, Number(unwrapRef(store.durationMs)) || 0);
+          const cr = unwrapRef(store.climaxRange);
+          if (cr && typeof cr === 'object') {
+            const cs = Number(unwrapRef(cr.startMs));
+            const ce = Number(unwrapRef(cr.endMs));
+            if (Number.isFinite(cs) && Number.isFinite(ce) && ce > cs) climaxRange = { startMs: cs, endMs: ce };
+          }
+          lyric = readLyricFeatures(store, timeMs);
         } catch {}
       }
-      return { playing, energy, spectrum };
+      return { playing, energy, spectrum, timeMs, durationMs, climaxRange, lyric };
     }
 
     function stopBeatLoop() {
@@ -2402,6 +2634,9 @@ module.exports = defineMelunePlugin({
       let lastSignalAt = 0;
       let lastBeatAt = 0;
       let errorFrames = 0;
+      let melodyFlow = 0;
+      let melodyPitch = 0.5;
+      const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(Number(v)) ? Number(v) : 0));
       const follow = (cur, target, attack, release, dt) => {
         const k = target > cur ? attack : release;
         return cur + (target - cur) * (1 - Math.exp(-dt * k));
@@ -2432,65 +2667,112 @@ module.exports = defineMelunePlugin({
             fxMusicPhase = 0;
             fxBands.fill(0);
           }
-          const audio = readHostAudioState();
+          const nowSafe = typeof now === 'number' ? now : performance.now();
+          const dt = Math.min(0.10, Math.max(0.008, (nowSafe - lastT) / 1000));
+          lastT = nowSafe;
+
+          const audio = readHostAudioState(nowSafe);
           if (!audio.playing) {
             zeroReactiveVars(rootNow);
             beatSkin = '';
             beatRoot = null;
             return;
           }
-          const nowSafe = typeof now === 'number' ? now : performance.now();
-          const dt = Math.min(0.10, Math.max(0.008, (nowSafe - lastT) / 1000));
-          lastT = nowSafe;
+          const timeMs = Math.max(0, Number(audio.timeMs) || 0);
+          const durationMs = Math.max(0, Number(audio.durationMs) || 0);
+          const lyric = audio.lyric || {};
+          const lyricHas = Boolean(lyric.hasLyrics);
+          const lineHit = clamp01(lyric.lineHit || 0);
+          const wordHit = clamp01(lyric.wordHit || 0);
+          const density = clamp01(lyric.density || 0);
+
+          // 副歌高潮区间包络：宿主识别到高潮段时，在进入/退出前后平滑起落
+          let chorusEnv = 0;
+          const cr = audio.climaxRange;
+          if (cr) {
+            const cs = Number(cr.startMs) || 0;
+            const ce = Number(cr.endMs) || 0;
+            if (ce > cs && timeMs >= cs - 600 && timeMs <= ce + 600) {
+              const rise = Math.min(1, Math.max(0, (timeMs - (cs - 600)) / 600));
+              const fall = Math.min(1, Math.max(0, ((ce + 600) - timeMs) / 600));
+              const breathe = 0.72 + 0.28 * Math.sin(timeMs / 1000 * 1.1);
+              chorusEnv = clamp01(Math.min(rise, fall) * breathe);
+            }
+          }
+          const progress = durationMs > 0 ? clamp01(timeMs / durationMs) : (timeMs > 0 ? ((timeMs / 1000) % 240) / 240 : 0);
+          // 无频谱时的连续旋律波：随真实播放时间推进，不依赖固定 BPM，也绝不是 CSS 定时器
+          const flowWave = 0.5 + 0.5 * (
+            0.62 * Math.sin(timeMs / 1000 * 0.72 + 0.4)
+            + 0.38 * Math.sin(timeMs / 1000 * 1.48 + 1.1)
+          );
 
           const spectrum = audio.spectrum;
           let hasSpectrum = false;
           let bassRaw = 0;
           let midRaw = 0;
           let highRaw = 0;
+          let pitchRaw = 0.5;
+          let melodyRaw = 0;
+          let peakV = 0;
+          let flux = 0;
           if (spectrum && spectrum.length >= 8) {
             hasSpectrum = spectrum.some((v) => v > 0.02);
             const n = spectrum.length;
             const norm = (v) => Math.max(0, Math.min(1, ((Number(v) || 0) - 0.08) / 0.86));
             const avg = (a, b) => {
               let sum = 0;
-              const s = Math.max(0, a);
-              const e = Math.min(b, n);
-              for (let i = s; i < e; i += 1) sum += norm(spectrum[i]);
-              return e > s ? sum / (e - s) : 0;
+              const st = Math.max(0, a);
+              const en = Math.min(b, n);
+              for (let i = st; i < en; i += 1) sum += norm(spectrum[i]);
+              return en > st ? sum / (en - st) : 0;
             };
-            bassRaw = Math.min(1, ((Number(spectrum[0]) || 0) * 0.45 + (Number(spectrum[1]) || 0) * 0.35 + (Number(spectrum[2]) || 0) * 0.20));
-            bassRaw = norm(bassRaw);
-            midRaw = avg(Math.min(3, n - 1), Math.min(9, n));
-            highRaw = avg(Math.min(9, n - 1), n);
-          }
-          let flux = 0;
-          if (hasSpectrum) {
-            const normB = (v) => Math.max(0, Math.min(1, ((Number(v) || 0) - 0.08) / 0.86));
-            for (let bi = 0; bi < 16; bi += 1) {
-              const cur = normB(spectrum[Math.min(bi, spectrum.length - 1)]);
-              flux += Math.max(0, cur - prevBands[bi]);
-              prevBands[bi] = cur;
+            if (hasSpectrum) {
+              bassRaw = norm((Number(spectrum[0]) || 0) * 0.45 + (Number(spectrum[1]) || 0) * 0.35 + (Number(spectrum[2]) || 0) * 0.20);
+              midRaw = avg(Math.min(3, n - 1), Math.min(9, n));
+              highRaw = avg(Math.min(9, n - 1), n);
+              let sumW = 0;
+              let sumIW = 0;
+              for (let si = 0; si < 16; si += 1) {
+                const cur = norm(spectrum[Math.min(si, n - 1)]);
+                flux += Math.max(0, cur - prevBands[si]);
+                prevBands[si] = cur;
+                const wi = norm(spectrum[Math.min(si, n - 1)]);
+                sumW += wi;
+                sumIW += wi * si;
+                if (wi > peakV) peakV = wi;
+              }
+              flux /= 16;
+              pitchRaw = sumW > 0.001 ? clamp01((sumIW / sumW) / 15) : 0.5;
+              melodyRaw = clamp01(midRaw * 0.55 + highRaw * 0.18 + bassRaw * 0.10 + peakV * 0.32);
             }
-            flux /= 16;
+          }
+          if (!hasSpectrum) {
+            // 多源兜底：有歌词就按逐字/逐行真实时间戳起脉冲；有副歌区间就随高潮起落；再叠加随时间流动的旋律波
+            const hostE = clamp01(audio.energy);
+            bassRaw = clamp01(0.30 + 0.20 * chorusEnv + 0.16 * lineHit + 0.10 * flowWave + 0.06 * hostE);
+            midRaw = clamp01(0.27 + 0.22 * flowWave + 0.18 * wordHit + 0.14 * chorusEnv + 0.10 * density + 0.05 * hostE);
+            highRaw = clamp01(0.20 + 0.22 * wordHit + 0.15 * lineHit + 0.14 * flowWave + 0.08 * chorusEnv);
+            melodyRaw = clamp01(0.32 + 0.26 * flowWave + 0.20 * wordHit + 0.12 * chorusEnv + 0.08 * density);
+            pitchRaw = clamp01(0.5 + 0.30 * Math.sin(timeMs / 1000 * 0.52 + 0.8) * (0.35 + 0.65 * flowWave));
+            flux = Math.max(wordHit * 0.55, lineHit * 0.32, chorusEnv * 0.10);
           }
           fluxSlow = follow(fluxSlow, flux, 3.0, 1.2, dt);
-          const energyRaw = audio.energy;
-          if (!hasSpectrum && energyRaw > 0) {
-            bassRaw = energyRaw;
-            midRaw = energyRaw * 0.75;
-            highRaw = energyRaw * 0.45;
-          }
+          const energyRaw = hasSpectrum
+            ? clamp01(Math.max(clamp01(audio.energy), bassRaw * 0.45 + midRaw * 0.35 + highRaw * 0.20))
+            : clamp01(0.28 + 0.24 * flowWave + 0.20 * chorusEnv + 0.14 * lineHit + 0.10 * wordHit + 0.08 * density);
           const delta = energyRaw - prevEnergy;
           prevEnergy = energyRaw;
-          if (hasSpectrum || Math.abs(delta) > 0.02) lastSignalAt = nowSafe;
-          const realSignal = (nowSafe - lastSignalAt) < 3200 && (hasSpectrum || energyRaw > 0.02);
+          const structured = !hasSpectrum && (lyricHas || Boolean(audio.climaxRange) || durationMs > 0);
+          if (hasSpectrum || (audio.energy > 0.02 && (nowSafe - lastSignalAt) < 3200)) lastSignalAt = nowSafe;
+          const realSignal = hasSpectrum || structured || ((nowSafe - lastSignalAt) < 3200 && audio.energy > 0.02);
 
-          smoothEnergy = follow(smoothEnergy, energyRaw, 10, 3.0, dt);
-          bass = follow(bass, bassRaw, 22, 4.2, dt);
-          mid = follow(mid, midRaw, 10, 3.6, dt);
+          smoothEnergy = follow(smoothEnergy, energyRaw, 9, 3.0, dt);
+          bass = follow(bass, bassRaw, 20, 4.2, dt);
+          mid = follow(mid, midRaw, 11, 3.6, dt);
           high = follow(high, highRaw, 16, 5.2, dt);
           bassSlow = follow(bassSlow, bassRaw, 2.0, 1.5, dt);
+          melodyFlow = follow(melodyFlow, melodyRaw, hasSpectrum ? 9 : 6.5, 2.6, dt);
+          melodyPitch = follow(melodyPitch, pitchRaw, 5.0, 2.2, dt);
           transient = Math.max(transient * Math.exp(-dt * 7.0), Math.min(1, Math.max(0, delta) * 8));
 
           let hit = false;
@@ -2504,9 +2786,24 @@ module.exports = defineMelunePlugin({
             beatPulse = 1;
             lastBeatAt = nowSafe;
           } else {
-            beatPulse *= Math.exp(-dt * 7.2);
+            if (!hasSpectrum && realSignal) {
+              // 歌词逐字/逐行起音 → 干脆的舞台脉冲（来自真实时间轴，不是假节拍）
+              if (wordHit > 0.86 && nowSafe - lastBeatAt > 95) {
+                beatPulse = 1;
+                lastBeatAt = nowSafe;
+              } else if (lineHit > 0.90 && nowSafe - lastBeatAt > 180) {
+                beatPulse = 1;
+                lastBeatAt = nowSafe;
+              }
+              const boost = Math.max(
+                lyricHas ? wordHit * 0.92 : 0,
+                lyricHas ? lineHit * 0.68 : 0,
+                chorusEnv * 0.44
+              );
+              if (boost > 0) beatPulse = Math.max(beatPulse, boost);
+            }
+            beatPulse *= Math.exp(-dt * (hasSpectrum ? 7.2 : 6.2));
           }
-          if (!hasSpectrum && realSignal) beatPulse = Math.max(beatPulse, transient);
 
           let energyVar;
           let bassVar;
@@ -2515,26 +2812,50 @@ module.exports = defineMelunePlugin({
           let beatVar;
           let pulseVar;
           let swayVar;
+          let bandsTarget = null;
           if (realSignal) {
-            pulseVar = Math.min(1.15, Math.max(beatPulse, transient * 0.85));
+            pulseVar = Math.min(1.15, Math.max(
+              beatPulse,
+              transient * 0.85,
+              !hasSpectrum ? Math.max(lineHit * 0.42, wordHit * 0.62) : 0
+            ));
             energyVar = Math.min(1, smoothEnergy);
             bassVar = Math.min(1.15, bass * 0.9 + pulseVar * 0.22);
             midVar = mid;
             highVar = high;
             beatVar = Math.min(1.2, Math.max(beatPulse * 0.92, bass * 0.68 + pulseVar * 0.28));
-            swayVar = 0.5 + 0.5 * Math.sin((nowSafe - fallbackStart) / 1000 * 0.9 + mid * 2.4);
+            swayVar = 0.5 + 0.5 * Math.sin(timeMs / 1000 * (0.80 + smoothEnergy * 0.80) + mid * 2.4 + progress * Math.PI * 2);
+            if (!hasSpectrum) {
+              const tSec = timeMs / 1000;
+              bandsTarget = new Array(16);
+              for (let bi = 0; bi < 16; bi += 1) {
+                let v;
+                if (bi < 4) {
+                  v = bassRaw * (0.74 + 0.26 * Math.sin(tSec * (0.95 + bi * 0.11) + bi * 0.7));
+                } else if (bi < 11) {
+                  v = midRaw * (0.50 + 0.26 * Math.sin(tSec * (1.25 + (bi - 4) * 0.10) + bi * 1.4) + 0.22 * wordHit + 0.14 * lineHit);
+                } else {
+                  v = highRaw * (0.46 + 0.28 * Math.sin(tSec * (1.9 + (bi - 11) * 0.15) + bi * 1.9) + 0.24 * wordHit + 0.18 * chorusEnv);
+                }
+                bandsTarget[bi] = clamp01(v * (0.86 + 0.20 * chorusEnv) + 0.06 * flowWave);
+              }
+            }
           } else {
-            const t = (nowSafe - fallbackStart) / 1000;
-            const ambient = 0.5 + 0.5 * Math.sin(t * Math.PI * 0.40);
+            const tSec = (nowSafe - fallbackStart) / 1000;
+            const ambient = 0.5 + 0.5 * Math.sin(tSec * Math.PI * 0.40);
             energyVar = 0.24 + ambient * 0.09;
             bassVar = 0.18 + ambient * 0.08;
             midVar = 0.16 + ambient * 0.07;
             highVar = 0.12 + ambient * 0.05;
             pulseVar = 0;
             beatVar = 0.14 + ambient * 0.08;
-            swayVar = 0.5 + 0.5 * Math.sin(t * 0.55);
+            swayVar = 0.5 + 0.5 * Math.sin(tSec * 0.55);
+            bandsTarget = new Array(16);
+            for (let bi = 0; bi < 16; bi += 1) bandsTarget[bi] = clamp01((0.10 + ambient * 0.08) * (0.75 - bi * 0.025));
           }
-          fxMusicPhase += dt * (realSignal ? (0.55 + smoothEnergy * 1.55 + beatPulse * 1.35) : 0.30);
+          fxMusicPhase += dt * (realSignal
+            ? (0.45 + smoothEnergy * 1.10 + mid * 0.85 + melodyFlow * 0.55 + beatPulse * 1.25)
+            : 0.30);
           // 只保留极轻量的内部状态快照，不再每帧写 23 个 CSS 变量触发样式重算；
           // 所有视觉都已由 Canvas 场景直接消费。
           const fxState = rootNow.__foliaFxState || (rootNow.__foliaFxState = {});
@@ -2546,6 +2867,12 @@ module.exports = defineMelunePlugin({
           fxState.beat = beatVar;
           fxState.pulse = pulseVar;
           fxState.sway = swayVar;
+          fxState.melody = melodyFlow;
+          fxState.pitch = melodyPitch;
+          fxState.wordHit = wordHit;
+          fxState.lineHit = lineHit;
+          fxState.chorus = chorusEnv;
+          fxState.source = hasSpectrum ? 'spectrum' : (lyricHas ? 'lyric' : (structured ? 'structure' : 'ambient'));
           if (!fxState.bands || fxState.bands.length !== 16) fxState.bands = new Array(16).fill(0);
           for (let bi = 0; bi < 16; bi += 1) fxState.bands[bi] = Number(fxBands[bi].toFixed(3));
           const frame = {
@@ -2563,6 +2890,14 @@ module.exports = defineMelunePlugin({
             phase: fxMusicPhase,
             flux,
             skinId: liveSkin,
+            bandsTarget,
+            melody: melodyFlow,
+            pitch: melodyPitch,
+            flow: melodyFlow,
+            wordHit,
+            lineHit,
+            chorus: chorusEnv,
+            source: hasSpectrum ? 'spectrum' : (lyricHas ? 'lyric' : (structured ? 'structure' : 'ambient')),
           };
           drawFoliaFx(rootNow, frame);
           errorFrames = 0;
@@ -3053,12 +3388,14 @@ module.exports = defineMelunePlugin({
         .grid::-webkit-scrollbar { width: 6px; }
         .grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
         .card { position: relative; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
-          font-family: inherit; cursor: pointer; contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 240px; }
+          font-family: inherit; cursor: pointer; contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 240px;
+          scroll-margin: 28px; }
         .thumb { position: relative; width: 100%; padding-top: 56.25%; border-radius: 20px; overflow: hidden; background: #121318;
           border: 2px solid rgba(255,255,255,.08); box-shadow: 0 12px 30px rgba(0,0,0,.28);
           transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; contain: paint; }
         @media (hover: hover) { .card:hover .thumb { transform: translateY(-3px); border-color: rgba(255,255,255,.22); } }
         .card.selected .thumb { border-color: var(--pk-a); box-shadow: 0 0 0 2px var(--pk-glow-soft), 0 16px 42px var(--pk-glow); }
+        .card.located .thumb { border-color: #fff; box-shadow: 0 0 0 3px var(--pk-a), 0 0 46px var(--pk-glow); }
         .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background-size: cover; background-position: center; background-repeat: no-repeat; pointer-events: none; transform: scale(1.001); }
         .face-glare { position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
           background: linear-gradient(122deg, rgba(255,255,255,.12) 0%, transparent 24% 72%, rgba(255,255,255,.07) 100%);
@@ -3307,6 +3644,47 @@ module.exports = defineMelunePlugin({
       return true;
     }
 
+    function scrollPickerToSelected(skinId) {
+      if (!pickerShadow || typeof pickerShadow.querySelector !== 'function') return;
+      const run = () => {
+        try {
+          const wrap = pickerShadow && pickerShadow.querySelector ? pickerShadow.querySelector('.wrap') : null;
+          if (!wrap || typeof wrap.querySelector !== 'function') return;
+          const id = skinId || resolveSkinState(prefs).id;
+          const card = wrap.querySelector(`[data-skin-id="${id}"]`);
+          if (!card) return;
+          if (card.classList && typeof card.classList.add === 'function') {
+            card.classList.add('located');
+            if (typeof setTimeout === 'function') {
+              setTimeout(() => { try { card.classList.remove('located'); } catch {} }, 1300);
+            }
+          }
+          if (typeof card.scrollIntoView === 'function') {
+            try { card.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); return; } catch {}
+          }
+          const grid = wrap.querySelector('.grid');
+          if (grid && typeof grid.scrollTop === 'number') {
+            const top = Number(card.offsetTop) || 0;
+            const ch = Number(card.clientHeight) || 0;
+            const gh = Number(grid.clientHeight) || 0;
+            grid.scrollTop = Math.max(0, top - gh / 2 + ch / 2);
+          }
+        } catch {}
+      };
+      try {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            run();
+            if (typeof setTimeout === 'function') setTimeout(run, 140);
+          });
+        } else if (typeof setTimeout === 'function') {
+          setTimeout(run, 30);
+        } else {
+          run();
+        }
+      } catch { run(); }
+    }
+
     function openPicker() {
       if (!hasLandscapeStage) {
         if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast(`当前${platformLabel}未开放横屏舞台`);
@@ -3327,6 +3705,8 @@ module.exports = defineMelunePlugin({
         : null;
       if (liveRoot) zeroReactiveVars(liveRoot);
       renderPicker();
+      // v3.7.2：再次进入画廊时自动滚动定位到上次选中的舞台卡片并短暂高亮
+      scrollPickerToSelected(resolveSkinState(prefs).id);
     }
 
     function cleanupPickerHooks() {
