@@ -1,23 +1,26 @@
 /**
- * melune-folia (镜面画廊) — v3.6.2
+ * melune-folia (镜面画廊) — v3.6.3
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
- * v3.6.2: full redesign — gallery overlay uses short left nav (精选 / 动效 / 脑洞 / 联名)
- *        distinct from content headings (热门舞台 / 歌词动效 / 创意空间 / IP 联名), compact
- *        left rail keeps icons + labels fully visible on phones; 14 brand-new skin-* stages with
- *        unique SVG art previews; panel look tab removes media-grid/button-row (which left older
- *        hosts with a blank panel) and uses only stable filter-chips/notice/toggle blocks; prefs v9
- *        migrates old v8 skin ids to the new stages.
+ * v3.6.3: clock stage persistence fix — syncHostDefaultStage now writes the clock legacy mode and
+ *        watches [data-orientation-stage][data-landscape-mode] to re-enter the chosen skin when the
+ *        host resets default mode after exiting landscape (host bridge refuses 'clock' in old builds);
+ *        every skin now has its own DOM/CSS theme layer (background, layout split, cover shape,
+ *        typography, HUD tint, canvas filter, art-style enforcement) instead of only changing options;
+ *        gallery left nav renamed to 经典 / 律动 / 趣玩 / 怀旧 and the picker chrome now follows the
+ *        currently selected skin (accent / background / selected ring / glow).
+ * v3.6.2: gallery overlay short left nav + 14 skin-* stages with dedicated SVG art previews; panel
+ *        removes media-grid/button-row (fixing blank panel on older hosts); prefs v9 migration.
  * v3.6.1: skin button opens full-screen stage gallery overlay; host click intercepted via capture.
  * v3.6.0: prefs promoted to 14 registered landscape stages with unique stage ids.
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.6.2';
+const PLUGIN_VERSION = '3.6.3';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -258,12 +261,12 @@ const SKIN_ENGINE_BY_ID = {
   'aurora-screening': 'landscape-studio',
 };
 
-// 左侧导航使用短词（精选 / 动效 / 脑洞 / 联名），右侧内容标题使用另一组名称，避免两边文字重复。
+// 左侧导航使用更贴切的短词（经典 / 律动 / 趣玩 / 怀旧），右侧内容标题使用另一组名称，避免两边文字重复。
 const SKIN_CATEGORIES = [
-  { id: 'hot', nav: '精选', title: '热门舞台', hint: '编辑精选 · 人气舞台', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 16.2 6.2 19.6l1.5-6.5-5-4.4 6.6-.6L12 2z"/></svg>' },
-  { id: 'lyric', nav: '动效', title: '歌词动效', hint: '大字歌词 · 律动氛围', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h2v4H4zm4-4h2v12H8zm4-2h2v16h-2zm4 4h2v8h-2zm4 2h2v4h-2z"/></svg>' },
-  { id: 'creative', nav: '脑洞', title: '创意空间', hint: '实验排版 · 脑洞界面', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>' },
-  { id: 'collab', nav: '联名', title: 'IP 联名', hint: '联名主题 · 复古器材', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4.5 4.5 0 006.4 0l2.1-2.1a4.5 4.5 0 00-6.4-6.4l-1.2 1.2 1.4 1.4 1.2-1.2a2.5 2.5 0 113.6 3.6l-2.1 2.1a2.5 2.5 0 01-3.6 0l-1.4-1.4-1.4 1.4 1.4 1.4zm2.8-2.8a4.5 4.5 0 00-6.4 0l-2.1 2.1a4.5 4.5 0 006.4 6.4l1.2-1.2-1.4-1.4-1.2 1.2a2.5 2.5 0 11-3.6-3.6l2.1-2.1a2.5 2.5 0 013.6 0l1.4 1.4 1.4-1.4-1.4-1.4z"/></svg>' },
+  { id: 'hot', nav: '经典', title: '热门舞台', hint: '经典主视觉 · 人气舞台', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 16.2 6.2 19.6l1.5-6.5-5-4.4 6.6-.6L12 2z"/></svg>' },
+  { id: 'lyric', nav: '律动', title: '歌词动效', hint: '大字歌词 · 律动氛围', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h2v4H4zm4-4h2v12H8zm4-2h2v16h-2zm4 4h2v8h-2zm4 2h2v4h-2z"/></svg>' },
+  { id: 'creative', nav: '趣玩', title: '创意空间', hint: '趣味排版 · 互动脑洞', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>' },
+  { id: 'collab', nav: '怀旧', title: '复古联名', hint: '复古器材 · 电影气质', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4.5 4.5 0 006.4 0l2.1-2.1a4.5 4.5 0 00-6.4-6.4l-1.2 1.2 1.4 1.4 1.2-1.2a2.5 2.5 0 113.6 3.6l-2.1 2.1a2.5 2.5 0 01-3.6 0l-1.4-1.4-1.4 1.4 1.4 1.4zm2.8-2.8a4.5 4.5 0 00-6.4 0l-2.1 2.1a4.5 4.5 0 006.4 6.4l1.2-1.2-1.4-1.4-1.2 1.2a2.5 2.5 0 11-3.6-3.6l2.1-2.1a2.5 2.5 0 013.6 0l1.4 1.4 1.4-1.4-1.4-1.4z"/></svg>' },
 ];
 
 // 旧版 14 套皮肤 id → v3.6.2 全新 14 个专属舞台 id，用于老用户无缝迁移。
@@ -304,6 +307,215 @@ const SKIN_GALLERY_META = {
 function skinMeta(skin) {
   const id = typeof skin === 'string' ? skin : skin && skin.id;
   return SKIN_GALLERY_META[id] || SKIN_GALLERY_META['prism-stage'];
+}
+
+// 每套皮肤在宿主四类渲染引擎之上拥有独立的视觉主题层（背景 / 分栏 / 封面形态 / 字体 / HUD /
+// 画布滤镜 / 封面与黑胶形态），不再只靠几个 options 参数换名。
+const SKIN_VISUALS = {
+  'prism-stage': {
+    art: 'cover', split: '44% 56%', artSize: 'min(54vh, 214px)', radius: '30px',
+    bg: 'linear-gradient(135deg, #0a2a22 0%, #12352c 46%, #050b09 100%)',
+    overlay: 'radial-gradient(circle at 18% 28%, rgba(52,211,153,.28), transparent 46%), radial-gradient(circle at 86% 72%, rgba(125,211,252,.18), transparent 50%)',
+    decor: 'repeating-linear-gradient(115deg, transparent 0 54px, rgba(52,211,153,.12) 54px 56px)',
+    decorOpacity: '.7', decorBlend: 'screen',
+    coverBorder: '1px solid rgba(52,211,153,.45)', coverShadow: '0 22px 50px rgba(0,0,0,.55), 0 0 34px rgba(52,211,153,.16)',
+    hudBg: 'rgba(8,34,27,.78)', hudBorder: 'rgba(52,211,153,.45)',
+  },
+  'velvet-dawn': {
+    art: 'cover', split: '40% 60%', artSize: 'min(52vh, 204px)', radius: '36px',
+    bg: 'linear-gradient(150deg, #3a1d10 0%, #1c0c06 55%, #070302 100%)',
+    overlay: 'radial-gradient(circle at 72% 20%, rgba(251,146,60,.40), transparent 48%), radial-gradient(circle at 14% 78%, rgba(254,215,170,.16), transparent 42%)',
+    decor: 'radial-gradient(ellipse 80% 45% at 50% 100%, rgba(251,146,60,.18), transparent 70%)',
+    decorOpacity: '.75', font: 'Georgia, "Songti SC", serif',
+    coverBorder: '1px solid rgba(254,215,170,.4)', coverShadow: '0 24px 58px rgba(0,0,0,.48), 0 0 42px rgba(251,146,60,.18)',
+    hudBg: 'rgba(45,20,10,.78)', hudBorder: 'rgba(253,186,116,.46)',
+  },
+  'noir-frame': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 196px)', radius: '5px',
+    bg: 'linear-gradient(180deg, #0b0b0d 0%, #121214 100%)',
+    overlay: 'radial-gradient(circle at 38% 45%, rgba(255,255,255,.10), transparent 48%)',
+    decor: 'linear-gradient(180deg, #000 0 7%, transparent 7% 93%, #000 93%), repeating-linear-gradient(90deg, transparent 0 76px, rgba(255,255,255,.08) 76px 78px)',
+    decorOpacity: '.85', canvas: 'grayscale(1) contrast(1.18) brightness(.96)',
+    coverFilter: 'grayscale(1) contrast(1.1)', coverBorder: '2px solid rgba(244,244,245,.55)', coverShadow: '0 18px 40px rgba(0,0,0,.7)',
+    hudBg: 'rgba(12,12,14,.86)', hudBorder: 'rgba(244,244,245,.48)',
+  },
+  'glass-orbit': {
+    art: 'cover', split: '42% 58%', artSize: 'min(52vh, 204px)', radius: '26px',
+    bg: 'linear-gradient(140deg, #081c30 0%, #0b2238 46%, #04070f 100%)',
+    overlay: 'radial-gradient(ellipse 72% 50% at 28% 42%, rgba(56,189,248,.26), transparent 62%), radial-gradient(ellipse 60% 46% at 82% 66%, rgba(129,140,248,.22), transparent 64%)',
+    decor: 'repeating-radial-gradient(ellipse 80% 55% at 25% 50%, transparent 0 58px, rgba(125,211,252,.12) 58px 60px)',
+    decorOpacity: '.75', decorBlend: 'screen',
+    coverBorder: '1px solid rgba(125,211,252,.45)', coverShadow: '0 22px 52px rgba(0,0,0,.5), 0 0 38px rgba(56,189,248,.18)',
+    hudBg: 'rgba(7,24,44,.78)', hudBorder: 'rgba(125,211,252,.45)',
+  },
+  'mono-editorial': {
+    art: 'cover', split: '38% 62%', artSize: 'min(48vh, 188px)', radius: '2px',
+    bg: 'linear-gradient(120deg, #18181b 0%, #111113 58%, #1f1f23 100%)',
+    overlay: 'linear-gradient(90deg, rgba(232,230,224,.10) 0 34%, transparent 34%), radial-gradient(circle at 80% 30%, rgba(232,230,224,.08), transparent 46%)',
+    decor: 'repeating-linear-gradient(180deg, transparent 0 61px, rgba(244,244,245,.10) 61px 62px)',
+    decorOpacity: '.65', font: 'Georgia, "Times New Roman", serif',
+    canvas: 'grayscale(.88) contrast(1.14) brightness(1.06)', coverFilter: 'contrast(1.08) saturate(.7)',
+    coverBorder: '1px solid rgba(244,244,245,.7)', coverShadow: '12px 14px 0 rgba(244,244,245,.16)',
+    hudBg: 'rgba(24,24,27,.84)', hudBorder: 'rgba(244,244,245,.5)',
+  },
+  'karaoke-bloom': {
+    art: 'cover', split: '34% 66%', artSize: 'min(46vh, 178px)', radius: '22px',
+    bg: 'linear-gradient(140deg, #340a1c 0%, #1b0510 52%, #090205 100%)',
+    overlay: 'radial-gradient(circle at 70% 38%, rgba(251,113,133,.34), transparent 52%), radial-gradient(circle at 14% 72%, rgba(190,18,60,.22), transparent 48%)',
+    decor: 'linear-gradient(180deg, transparent 27%, rgba(251,113,133,.16) 27% 34%, transparent 34%), linear-gradient(180deg, transparent 64%, rgba(254,205,211,.10) 64% 68%, transparent 68%)',
+    decorOpacity: '.8', font: '"Arial Black", "PingFang SC", sans-serif',
+    coverBorder: '1px solid rgba(251,113,133,.5)', coverShadow: '0 22px 54px rgba(0,0,0,.52), 0 0 40px rgba(251,113,133,.2)',
+    hudBg: 'rgba(42,8,22,.8)', hudBorder: 'rgba(251,113,133,.46)',
+  },
+  'focus-pod': {
+    art: 'cover', split: '40% 60%', artSize: 'min(52vh, 202px)', radius: '999px',
+    bg: 'radial-gradient(circle at 50% 46%, #1d120a 0%, #0d0805 58%, #050303 100%)',
+    overlay: 'radial-gradient(circle at 50% 46%, rgba(249,115,22,.18), transparent 42%)',
+    decor: 'repeating-radial-gradient(circle at 50% 46%, transparent 0 118px, rgba(249,115,22,.10) 118px 120px)',
+    decorOpacity: '.7', decorBlend: 'screen',
+    coverBorder: '2px solid rgba(253,186,116,.4)', coverShadow: '0 0 0 14px rgba(249,115,22,.08), 0 20px 50px rgba(0,0,0,.5)',
+    hudBg: 'rgba(18,10,5,.78)', hudBorder: 'rgba(253,186,116,.4)',
+  },
+  'midnight-jazz': {
+    split: '42% 58%',
+    bg: 'linear-gradient(150deg, #17223d 0%, #0b1020 48%, #060811 100%)',
+    overlay: 'radial-gradient(circle at 74% 42%, rgba(245,158,11,.26), transparent 52%), radial-gradient(circle at 14% 80%, rgba(180,83,9,.18), transparent 46%)',
+    decor: 'repeating-linear-gradient(90deg, transparent 0 96px, rgba(252,211,77,.06) 96px 97px)',
+    decorOpacity: '.75', canvas: 'sepia(.16) saturate(1.12) contrast(1.02)', artFilter: 'sepia(.18) saturate(1.1)',
+    hudBg: 'rgba(12,20,40,.82)', hudBorder: 'rgba(252,211,77,.45)',
+  },
+  'pixel-arcade': {
+    art: 'cover', split: '38% 62%', artSize: 'min(50vh, 196px)', radius: '6px',
+    bg: 'linear-gradient(140deg, #190b2e 0%, #0d0618 52%, #040207 100%)',
+    overlay: 'radial-gradient(circle at 76% 30%, rgba(192,132,252,.32), transparent 50%), radial-gradient(circle at 16% 74%, rgba(34,211,238,.24), transparent 48%)',
+    decor: 'repeating-linear-gradient(180deg, transparent 0 4px, rgba(192,132,252,.10) 4px 5px), linear-gradient(90deg, transparent 49.4%, rgba(34,211,238,.16) 49.4% 50.6%, transparent 50.6%)',
+    decorOpacity: '.85', decorBlend: 'screen',
+    canvas: 'saturate(1.55) contrast(1.16) hue-rotate(22deg)', coverFilter: 'saturate(1.35) contrast(1.1)',
+    coverBorder: '2px solid rgba(192,132,252,.55)', coverShadow: '0 16px 42px rgba(0,0,0,.58), 0 0 34px rgba(192,132,252,.22)',
+    hudBg: 'rgba(22,8,42,.82)', hudBorder: 'rgba(192,132,252,.5)',
+  },
+  'paper-bloom': {
+    art: 'cover', split: '42% 58%', artSize: 'min(52vh, 204px)', radius: '34px',
+    bg: 'linear-gradient(145deg, #153428 0%, #0f241b 55%, #07100c 100%)',
+    overlay: 'radial-gradient(circle at 78% 24%, rgba(16,185,129,.28), transparent 50%), radial-gradient(circle at 16% 76%, rgba(187,247,208,.16), transparent 46%)',
+    decor: 'radial-gradient(circle at 84% 78%, rgba(52,211,153,.14) 0 86px, transparent 88px), radial-gradient(circle at 12% 24%, rgba(255,255,255,.12) 0 54px, transparent 56px)',
+    decorOpacity: '.7', canvas: 'brightness(1.08) saturate(.9) sepia(.06)', coverFilter: 'brightness(1.05) saturate(.92)',
+    coverBorder: '1px solid rgba(187,247,208,.55)', coverShadow: '0 22px 50px rgba(0,0,0,.42), 0 0 38px rgba(16,185,129,.16)',
+    hudBg: 'rgba(10,34,24,.78)', hudBorder: 'rgba(187,247,208,.5)',
+  },
+  'hologram-radio': {
+    split: '44% 56%',
+    bg: 'linear-gradient(150deg, #06202a 0%, #04121a 52%, #02070a 100%)',
+    overlay: 'radial-gradient(circle at 68% 44%, rgba(34,211,238,.28), transparent 54%)',
+    decor: 'repeating-radial-gradient(circle at 78% 50%, transparent 0 54px, rgba(103,232,249,.12) 54px 56px)',
+    decorOpacity: '.8', decorBlend: 'screen',
+    canvas: 'hue-rotate(155deg) saturate(1.22) brightness(1.05)', artFilter: 'hue-rotate(12deg) saturate(1.15)',
+    hudBg: 'rgba(4,26,36,.82)', hudBorder: 'rgba(103,232,249,.46)',
+  },
+  'amber-hifi': {
+    art: 'cover', split: '40% 60%', artSize: 'min(50vh, 198px)', radius: '14px',
+    bg: 'linear-gradient(145deg, #2e1c0b 0%, #180d05 56%, #0b0603 100%)',
+    overlay: 'radial-gradient(circle at 76% 34%, rgba(251,191,36,.28), transparent 52%), radial-gradient(circle at 16% 78%, rgba(217,119,6,.20), transparent 48%)',
+    decor: 'repeating-linear-gradient(180deg, transparent 0 26px, rgba(253,230,138,.07) 26px 27px)',
+    decorOpacity: '.75', canvas: 'sepia(.38) saturate(1.24) brightness(1.04) hue-rotate(-8deg)', coverFilter: 'sepia(.24) saturate(1.1)',
+    coverBorder: '2px solid rgba(251,191,36,.45)', coverShadow: '0 20px 48px rgba(0,0,0,.52), 0 0 36px rgba(251,191,36,.16)',
+    hudBg: 'rgba(36,20,6,.8)', hudBorder: 'rgba(253,230,138,.46)',
+  },
+  'cassette-rewind': {
+    art: 'cover', split: '40% 60%', artSize: 'min(48vh, 190px)', radius: '12px',
+    bg: 'linear-gradient(145deg, #1c1c1e 0%, #111113 55%, #070708 100%)',
+    overlay: 'radial-gradient(circle at 50% 44%, rgba(255,255,255,.10), transparent 48%)',
+    decor: 'linear-gradient(180deg, transparent 21%, rgba(255,255,255,.10) 21% 23%, transparent 23%), linear-gradient(180deg, transparent 77%, rgba(255,255,255,.10) 77% 79%, transparent 79%)',
+    decorOpacity: '.75', canvas: 'grayscale(.5) contrast(1.1) brightness(.98)', coverFilter: 'grayscale(.35) contrast(1.06)',
+    coverBorder: '2px solid rgba(161,161,170,.5)', coverShadow: '0 18px 42px rgba(0,0,0,.58)',
+    hudBg: 'rgba(18,18,20,.82)', hudBorder: 'rgba(212,212,216,.42)',
+  },
+  'aurora-screening': {
+    art: 'cover', split: '46% 54%', artSize: 'min(56vh, 220px)', radius: '18px',
+    bg: 'linear-gradient(145deg, #0b1b36 0%, #0d1230 48%, #04060d 100%)',
+    overlay: 'radial-gradient(ellipse 72% 52% at 24% 36%, rgba(96,165,250,.28), transparent 62%), radial-gradient(ellipse 64% 48% at 82% 68%, rgba(244,114,182,.20), transparent 64%)',
+    decor: 'linear-gradient(100deg, rgba(96,165,250,.18), transparent 40%, rgba(244,114,182,.14)), linear-gradient(180deg, rgba(0,0,0,.34) 0 5%, transparent 5% 95%, rgba(0,0,0,.34) 95%)',
+    decorOpacity: '.75', canvas: 'saturate(1.18) contrast(1.06)', coverFilter: 'saturate(1.08) contrast(1.04)',
+    coverBorder: '1px solid rgba(96,165,250,.48)', coverShadow: '0 26px 60px rgba(0,0,0,.58), 0 0 46px rgba(96,165,250,.18)',
+    hudBg: 'rgba(8,14,30,.82)', hudBorder: 'rgba(96,165,250,.45)',
+  },
+};
+
+function skinHostThemeCss() {
+  const vars = SKIN_STAGES.map((skin) => {
+    const v = SKIN_VISUALS[skin.id] || {};
+    const meta = skinMeta(skin);
+    const decls = [
+      `--fs-accent:${meta.accent}`,
+      `--fs-bg:${v.bg || `linear-gradient(145deg, ${meta.bg[0]}, ${meta.bg[1]})`}`,
+      `--fs-overlay:${v.overlay || 'none'}`,
+      `--fs-overlay-opacity:${v.overlayOpacity || '.85'}`,
+      `--fs-decor:${v.decor || 'none'}`,
+      `--fs-decor-opacity:${v.decorOpacity || '.6'}`,
+      `--fs-decor-blend:${v.decorBlend || 'normal'}`,
+      `--fs-split:${v.split || '42% 58%'}`,
+      `--fs-art-size:${v.artSize || 'min(54vh, 210px)'}`,
+      `--fs-radius:${v.radius || '20px'}`,
+      `--fs-font:${v.font || 'inherit'}`,
+      `--fs-canvas:${v.canvas || 'none'}`,
+      `--fs-art-filter:${v.artFilter || 'none'}`,
+      `--fs-cover-filter:${v.coverFilter || 'none'}`,
+      `--fs-cover-border:${v.coverBorder || '0.75px solid rgba(255,255,255,.20)'}`,
+      `--fs-cover-shadow:${v.coverShadow || '0 20px 44px rgba(0,0,0,.50)'}`,
+      `--fs-hud-bg:${v.hudBg || 'rgba(10,12,22,.72)'}`,
+      `--fs-hud-border:${v.hudBorder || 'rgba(255,255,255,.28)'}`,
+    ];
+    return `html[data-folia-skin="${skin.id}"]{${decls.join(';')}}`;
+  }).join('\n');
+  return `${vars}
+html[data-folia-skin] .ls-root { background: var(--fs-bg) !important; }
+html[data-folia-skin] .ls-root::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--fs-overlay); opacity: var(--fs-overlay-opacity); }
+html[data-folia-skin] .ls-root::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--fs-decor); opacity: var(--fs-decor-opacity); mix-blend-mode: var(--fs-decor-blend); }
+html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 1; }
+html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
+html[data-folia-skin] .ls-root .ls-split-grid { grid-template-columns: var(--fs-split) !important; }
+html[data-folia-skin] .ls-root .ls-art-stage { width: var(--fs-art-size) !important; height: var(--fs-art-size) !important; }
+html[data-folia-skin] .ls-root .ls-cover-card { border-radius: var(--fs-radius) !important; border: var(--fs-cover-border) !important; box-shadow: var(--fs-cover-shadow) !important; }
+html[data-folia-skin] .ls-root .ls-cover-card img { filter: var(--fs-cover-filter); }
+html[data-folia-skin] .ls-root .ls-turntable-shell { filter: var(--fs-art-filter); }
+html[data-folia-skin] .ls-root .ls-compact-deck,
+html[data-folia-skin] .ls-root .ls-right-col { font-family: var(--fs-font); }
+html[data-folia-skin] .ls-root .ls-chip-pill,
+html[data-folia-skin] .ls-root .ls-chip-circle { background: var(--fs-hud-bg) !important; border-color: var(--fs-hud-border) !important; }
+html[data-folia-skin] .ls-root [data-landscape-mosaic] canvas,
+html[data-folia-skin] .ls-root [data-landscape-coverflow] canvas { filter: var(--fs-canvas) !important; }
+html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-art-filter); }
+`;
+}
+
+// 舞台画廊浮层主题：根据当前选中皮肤实时换色（背景 / 高亮 / 选中描边 / 光晕）。
+function skinPickerThemeVars(curSkinId) {
+  const meta = skinMeta(getSkin(curSkinId));
+  const hexToRgba = (hex, alpha) => {
+    const h = String(hex || '').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+    const n = parseInt(full || '2ee673', 16);
+    if (!Number.isFinite(n)) return `rgba(46,230,115,${alpha})`;
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+  };
+  // 黑白社论 / 纸感花园的插画底色偏浅，直接拿来铺满全屏会让白色文字不可读；
+  // 这两类改为深色底 + 同色系光晕，保证画廊文字清晰同时仍能一眼看出皮肤配色。
+  const lum = (hex) => {
+    const h = String(hex || '').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+    const n = parseInt(full || '000000', 16);
+    if (!Number.isFinite(n)) return 0;
+    return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  };
+  const lightBg = lum(meta.bg[0]) > 0.55 || lum(meta.bg[1]) > 0.55;
+  return [
+    `--pk-a:${meta.accent}`,
+    `--pk-glow:${hexToRgba(meta.accent, 0.24)}`,
+    `--pk-glow-soft:${hexToRgba(meta.accent, 0.14)}`,
+    `--pk-bg0:${lightBg ? '#17181b' : meta.bg[0]}`,
+    `--pk-bg1:${lightBg ? '#0b0c0e' : meta.bg[1]}`,
+    `--pk-rail:${hexToRgba(meta.accent, 0.08)}`,
+  ].join(';');
 }
 
 function skinCategoryMeta(catId) {
@@ -642,6 +854,155 @@ module.exports = defineMelunePlugin({
     function openClockNow() {
       return previewLegacyStage('folia-vinyl-clock');
     }
+    // ===================== 专属舞台主题层 + 时钟舞台默认模式恢复 =====================
+    const THEME_STYLE_ID = 'melune-folia-theme-v1';
+    let themeObserver = null;
+    let restoreTimer = null;
+    let restoreKey = '';
+    let lastArtRoot = null;
+    let artClickKey = '';
+
+    function ensureHostThemeStyle() {
+      try {
+        if (typeof document === 'undefined' || !document) return null;
+        const parent = document.head;
+        if (!parent || typeof parent.appendChild !== 'function') return null;
+        let el = null;
+        if (typeof document.getElementById === 'function') el = document.getElementById(THEME_STYLE_ID);
+        if (!el) {
+          el = document.createElement('style');
+          el.id = THEME_STYLE_ID;
+          parent.appendChild(el);
+        }
+        el.textContent = skinHostThemeCss();
+        return el;
+      } catch {
+        return null;
+      }
+    }
+
+    function applyHostSkinTheme(skinId) {
+      const skin = getSkin(skinId);
+      try {
+        ensureHostThemeStyle();
+        if (typeof document !== 'undefined' && document && document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+          document.documentElement.setAttribute('data-folia-skin', skin.id);
+        }
+        if (typeof document !== 'undefined' && document && typeof document.querySelector === 'function') {
+          const root = document.querySelector('.ls-root');
+          if (root && typeof root.setAttribute === 'function') root.setAttribute('data-folia-skin', skin.id);
+        }
+      } catch {}
+    }
+
+    function syncHostArtStyle(root) {
+      if (!root || typeof root.querySelector !== 'function') return;
+      if (root !== lastArtRoot) {
+        lastArtRoot = root;
+        artClickKey = '';
+      }
+      const skin = getSkin(prefs.selectedSkin);
+      const visual = SKIN_VISUALS[skin.id] || {};
+      const wantVinyl = visual.art ? visual.art === 'vinyl' : Boolean(skin.values.showVinyl);
+      const btn = root.querySelector('[data-ls-art-style-btn]');
+      const isVinyl = Boolean(root.querySelector('[data-ls-3d-vinyl]'));
+      const key = skin.id + '|' + prefs.selectedSkin;
+      if (btn && isVinyl !== wantVinyl && artClickKey !== key) {
+        artClickKey = key;
+        try {
+          btn.click();
+        } catch {}
+      }
+    }
+
+    // 旧宿主 setLandscapeStage 不接受 'clock'，退出横屏再进入时会回到 studio。
+    // 监听宿主横屏模式属性：当重新进入横屏且模式与当前所选皮肤引擎不一致时，自动用
+    // previewLandscapeStage 恢复到所选皮肤舞台；同一错配只尝试一次，避免死循环。
+    function restoreHostStageIfNeeded() {
+      try {
+        if (typeof document === 'undefined' || !document || typeof document.querySelector !== 'function') return;
+        const stageEl = document.querySelector('[data-orientation-stage]');
+        const root = document.querySelector('.ls-root');
+        if (root) {
+          if (typeof root.setAttribute === 'function' && root.getAttribute('data-folia-skin') !== prefs.selectedSkin) {
+            root.setAttribute('data-folia-skin', prefs.selectedSkin);
+          }
+          syncHostArtStyle(root);
+        } else {
+          lastArtRoot = null;
+          artClickKey = '';
+        }
+        const mode = stageEl ? String(stageEl.getAttribute('data-landscape-mode') || '') : '';
+        if (!mode) return;
+        const skin = getSkin(prefs.selectedSkin);
+        const desired = ENGINE_LEGACY_MODE[skinEngine(skin)] || 'studio';
+        if (mode === desired) {
+          restoreKey = '';
+          return;
+        }
+        if (!hasCurrentTrack()) return;
+        const key = skin.id + ':' + mode + '>' + desired;
+        if (restoreKey === key) return;
+        restoreKey = key;
+        if (restoreTimer) clearTimeout(restoreTimer);
+        restoreTimer = setTimeout(() => {
+          restoreTimer = null;
+          if (!hasCurrentTrack()) return;
+          const cur = getSkin(prefs.selectedSkin);
+          const curDesired = ENGINE_LEGACY_MODE[skinEngine(cur)] || 'studio';
+          const curEl = document.querySelector('[data-orientation-stage]');
+          const curMode = curEl && typeof curEl.getAttribute === 'function'
+            ? String(curEl.getAttribute('data-landscape-mode') || '')
+            : '';
+          if (curMode === curDesired) return;
+          previewLegacyStage(skinEngine(cur));
+        }, 140);
+      } catch {}
+    }
+
+    function installThemeObserver() {
+      try {
+        if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document && document.body) {
+          if (themeObserver) {
+            try { themeObserver.disconnect(); } catch {}
+          }
+          themeObserver = new MutationObserver(() => restoreHostStageIfNeeded());
+          themeObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-landscape-mode'],
+          });
+        }
+      } catch {
+        themeObserver = null;
+      }
+      restoreHostStageIfNeeded();
+    }
+
+    function cleanupThemeHooks() {
+      if (restoreTimer) {
+        clearTimeout(restoreTimer);
+        restoreTimer = null;
+      }
+      if (themeObserver) {
+        try { themeObserver.disconnect(); } catch {}
+        themeObserver = null;
+      }
+      restoreKey = '';
+      lastArtRoot = null;
+      artClickKey = '';
+      try {
+        if (typeof document !== 'undefined' && document && document.documentElement && typeof document.documentElement.removeAttribute === 'function') {
+          document.documentElement.removeAttribute('data-folia-skin');
+        }
+        const el = typeof document !== 'undefined' && document && typeof document.getElementById === 'function'
+          ? document.getElementById(THEME_STYLE_ID)
+          : null;
+        if (el && el.parentNode && typeof el.parentNode.removeChild === 'function') el.parentNode.removeChild(el);
+      } catch {}
+    }
+
     function hostStageSnapshot() {
       try {
         return ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : null;
@@ -654,17 +1015,17 @@ module.exports = defineMelunePlugin({
       const skin = getSkin(prefs.selectedSkin);
       const stageId = skinStageId(skin);
       const engine = skinEngine(skin);
+      const legacyMode = ENGINE_LEGACY_MODE[engine] || 'studio';
       try {
         ctx.ui.setLandscapeStage(stageId);
       } catch {}
       if (hostStageSnapshot() === stageId) return true;
-      // Legacy host setLandscapeStage only accepts studio / mosaic / coverflow.
-      if (ENGINE_LEGACY_MODE[engine] !== 'clock') {
-        try {
-          ctx.ui.setLandscapeStage(ENGINE_LEGACY_MODE[engine]);
-        } catch {}
-      }
-      return false;
+      // Legacy hosts accept studio / mosaic / coverflow / clock here; also try 'clock' so the
+      // chosen clock skin becomes the persisted landscape entry when the host bridge supports it.
+      try {
+        ctx.ui.setLandscapeStage(legacyMode);
+      } catch {}
+      return hostStageSnapshot() === legacyMode;
     }
 
     function registerCapabilities() {
@@ -696,6 +1057,8 @@ module.exports = defineMelunePlugin({
       await ctx.storage.set(STORAGE_KEY, prefs);
       registerCapabilities();
       syncHostDefaultStage();
+      applyHostSkinTheme(prefs.selectedSkin);
+      restoreHostStageIfNeeded();
       ctx.ui.refreshPanel();
     }
 
@@ -719,7 +1082,7 @@ module.exports = defineMelunePlugin({
     // The host 2.9.0 top-right "皮肤" button only cycles 4 engine slots (toggleMode).
     // Plugins share the WebView global scope, so we capture [data-landscape-mode-switch]
     // clicks in capture phase and open a full-screen two-column stage gallery with sidebar
-    // categories (热门 / 歌词动效 / 创意 / IP联名), live CSS previews, green selected border
+    // categories (经典 / 律动 / 趣玩 / 怀旧), themed live CSS previews matching the active skin
     // and a check badge. Selecting a card re-registers skin stages (selected first) and
     // calls the host preview API so the chosen skin stage is shown immediately.
     let pickerCategory = 'hot';
@@ -739,15 +1102,17 @@ module.exports = defineMelunePlugin({
         :host { all: initial; }
         * { box-sizing: border-box; }
         .wrap { position: fixed; inset: 0; z-index: 2147483000; display: flex; padding: 18px;
-          background: #07080b; background-image: radial-gradient(900px 520px at 88% -10%, rgba(46,230,115,.14), transparent 62%),
-          radial-gradient(720px 460px at 6% 110%, rgba(96,165,250,.12), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.025), transparent 40%);
+          background: #07080b; background-image: radial-gradient(900px 520px at 88% -10%, var(--pk-glow), transparent 62%),
+          radial-gradient(720px 460px at 6% 110%, var(--pk-glow-soft), transparent 60%),
+          linear-gradient(155deg, var(--pk-bg0) 0%, #07080b 56%, var(--pk-bg1) 100%);
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #fff; }
         .shell { width: 100%; height: 100%; max-width: 1500px; margin: 0 auto; display: flex; gap: 16px; min-height: 0; }
         .rail { width: 128px; flex: 0 0 128px; display: flex; flex-direction: column; gap: 12px; padding: 16px 10px;
-          border-radius: 28px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.075); min-height: 0; }
+          border-radius: 28px; background: linear-gradient(180deg, var(--pk-rail), rgba(255,255,255,.045));
+          border: 1px solid var(--pk-glow-soft); min-height: 0; }
         .brand { display: flex; align-items: center; gap: 9px; padding: 4px 4px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
         .brand-mark { width: 34px; height: 34px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-          font-size: 16px; font-weight: 800; color: #07110b; background: linear-gradient(145deg, #8ff0b4, #2ee673); flex: 0 0 auto; }
+          font-size: 16px; font-weight: 800; color: #07110b; background: linear-gradient(145deg, #fff, var(--pk-a)); box-shadow: 0 8px 22px var(--pk-glow); flex: 0 0 auto; }
         .brand b { display: block; font-size: 14px; line-height: 1.2; white-space: nowrap; }
         .brand small { display: block; margin-top: 2px; font-size: 8px; letter-spacing: .12em; color: rgba(255,255,255,.36); white-space: nowrap; }
         .cats { display: flex; flex-direction: column; gap: 8px; }
@@ -755,16 +1120,16 @@ module.exports = defineMelunePlugin({
           display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-family: inherit;
           transition: background .16s ease, color .16s ease, transform .16s ease; }
         .cat:hover { color: #fff; background: rgba(255,255,255,.06); transform: translateY(-1px); }
-        .cat.active { color: #07110b; background: linear-gradient(145deg, #8ff0b4, #2ee673); box-shadow: 0 8px 22px rgba(46,230,115,.22); }
+        .cat.active { color: #07110b; background: linear-gradient(145deg, #fff, var(--pk-a)); box-shadow: 0 8px 22px var(--pk-glow); }
         .cat-ico { width: 22px; height: 22px; display: block; flex: 0 0 auto; }
         .cat-ico svg { width: 22px; height: 22px; fill: currentColor; display: block; }
         .cat-tx { display: block; font-size: 12.5px; line-height: 1; font-weight: 700; white-space: nowrap; }
         .rail-foot { margin-top: auto; padding: 12px 4px 4px; border-top: 1px solid rgba(255,255,255,.08); text-align: center; }
-        .rail-foot b { display: block; font-size: 24px; line-height: 1; font-weight: 800; color: #2ee673; }
+        .rail-foot b { display: block; font-size: 24px; line-height: 1; font-weight: 800; color: var(--pk-a); }
         .rail-foot small { display: block; margin-top: 4px; font-size: 10px; color: rgba(255,255,255,.4); white-space: nowrap; }
         .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 4px 0; }
         .head { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 4px 6px 18px; }
-        .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; color: #2ee673; opacity: .9; }
+        .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; color: var(--pk-a); opacity: .95; }
         .head h2 { margin: 7px 0 0; font-size: 30px; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; }
         .head p { margin: 8px 0 0; font-size: 12.5px; color: rgba(255,255,255,.44); }
         .close { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; border: 0; background: rgba(255,255,255,.09); color: #fff;
@@ -780,7 +1145,7 @@ module.exports = defineMelunePlugin({
           border: 2px solid rgba(255,255,255,.08); box-shadow: 0 12px 30px rgba(0,0,0,.28);
           transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
         .card:hover .thumb { transform: translateY(-3px); border-color: rgba(255,255,255,.22); }
-        .card.selected .thumb { border-color: #2ee673; box-shadow: 0 0 0 2px rgba(46,230,115,.2), 0 16px 42px rgba(46,230,115,.16); }
+        .card.selected .thumb { border-color: var(--pk-a); box-shadow: 0 0 0 2px var(--pk-glow-soft), 0 16px 42px var(--pk-glow); }
         .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
         .no { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 4px 8px; border-radius: 99px; background: rgba(7,8,11,.58);
           color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
@@ -788,9 +1153,9 @@ module.exports = defineMelunePlugin({
           background: rgba(7,8,11,.55); color: rgba(255,255,255,.86); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden;
           text-overflow: ellipsis; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
         .check { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: 34px; height: 34px; border-radius: 50%;
-          background: #1ecf65; box-shadow: 0 6px 18px rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
+          background: var(--pk-a); box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 18px var(--pk-glow); display: none; align-items: center; justify-content: center; }
         .card.selected .check { display: flex; }
-        .check svg { width: 19px; height: 19px; stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+        .check svg { width: 19px; height: 19px; stroke: #07110b; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
         .label { margin-top: 10px; padding: 0 3px; font-size: 16.5px; line-height: 1.25; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .sub { margin-top: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.35; color: rgba(255,255,255,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .foot { flex: 0 0 auto; padding: 10px 6px 2px; font-size: 11px; color: rgba(255,255,255,.32); text-align: center; }
@@ -856,8 +1221,9 @@ module.exports = defineMelunePlugin({
       const cats = SKIN_CATEGORIES.map((cat) =>
         `<button type="button" class="cat${cat.id === pickerCategory ? ' active' : ''}" data-cat="${cat.id}" title="${cat.title}"><span class="cat-ico">${cat.icon}</span><span class="cat-tx">${cat.nav}</span></button>`
       ).join('');
+      const themeVars = skinPickerThemeVars(curSkinId);
       pickerShadow.innerHTML = `<style>${pickerCss()}</style>
-        <div class="wrap" data-picker-backdrop="1">
+        <div class="wrap" data-picker-backdrop="1" data-active-skin="${curSkinId}" style="${themeVars}">
           <div class="shell">
             <aside class="rail">
               <div class="brand"><span class="brand-mark">镜</span><div><b>镜面画廊</b><small>SKIN STAGE</small></div></div>
@@ -1001,6 +1367,11 @@ module.exports = defineMelunePlugin({
       pickerKeyDown = null;
     }
 
+    function cleanupAllHooks() {
+      try { cleanupThemeHooks(); } catch {}
+      cleanupPickerHooks();
+    }
+
     if (typeof document !== 'undefined' && document && typeof document.addEventListener === 'function') {
       try {
         if (typeof window !== 'undefined' && window && window[PICKER_GLOBAL_KEY] && typeof window[PICKER_GLOBAL_KEY].cleanup === 'function') {
@@ -1035,13 +1406,15 @@ module.exports = defineMelunePlugin({
         document.addEventListener('click', pickerDocClick, true);
         document.addEventListener('keydown', pickerKeyDown, true);
         if (typeof window !== 'undefined' && window) {
-          window[PICKER_GLOBAL_KEY] = { cleanup: cleanupPickerHooks, open: openPicker, close: closePicker };
+          window[PICKER_GLOBAL_KEY] = { cleanup: cleanupAllHooks, open: openPicker, close: closePicker };
         }
       } catch {}
     }
 
     registerCapabilities();
     syncHostDefaultStage();
+    applyHostSkinTheme(prefs.selectedSkin);
+    installThemeObserver();
     try {
       if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
         ctx.player.onTrackChange((track) => {
@@ -1095,7 +1468,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: `横屏皮肤舞台：${SKIN_STAGES.length} 个全新专属舞台`,
-          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧「精选 / 动效 / 脑洞 / 联名」四个入口，右侧「热门舞台 / 歌词动效 / 创意空间 / IP 联名」分类标题；14 个舞台全部推翻重做为新的专属舞台与专属插画封面（棱镜舞台、绒光晨曦、暗房胶片、玻璃轨道、黑白社论、流光 K 歌、专注舱、蓝调午夜、像素街机、纸感花园、全息电台、琥珀 Hi-Fi、磁带倒带、极光放映厅），当前舞台带绿色描边与对勾。',
+          text: '进入横屏后点右上角「皮肤」按钮打开全屏皮肤画廊：左侧「经典 / 律动 / 趣玩 / 怀旧」四个入口，右侧「热门舞台 / 歌词动效 / 创意空间 / 复古联名」分类标题；14 个舞台各有独立主题层（背景、分栏、封面/黑胶形态、字体、HUD 与画布滤镜）与专属插画，参考 Folia Major / YesPlayMusic / MoeKoeMusic 的播放页设计，当前舞台带主题色描边与对勾。',
         },
         ...(hasLandscapeStage
           ? []
@@ -1458,7 +1831,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重写',
-          text: '14 套皮肤全部注册为独立横屏皮肤舞台（registerLandscapeStage），14 套皮肤全部推翻重做为新的专属舞台（棱镜舞台 / 绒光晨曦 / 暗房胶片 / 玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 / 全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅），参考 Folia Major / YesPlayMusic / MoeKoeMusic 设计；右上角「皮肤」按钮打开全屏皮肤画廊（左侧 精选 / 动效 / 脑洞 / 联名，右侧 14 张专属舞台插画卡片 + 绿色选中对勾）；默认选中棱镜舞台，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
+          text: '14 套皮肤全部注册为独立横屏皮肤舞台（registerLandscapeStage），宿主当前只开放 4 类渲染引擎，本插件在每类引擎之上为 14 个舞台分别做了独立的主题层（背景 / 分栏比例 / 封面与黑胶形态 / 字体 / HUD / 画布滤镜）与完整舞台参数，参考 Folia Major / YesPlayMusic / MoeKoeMusic 的播放页设计；右上角「皮肤」按钮打开全屏皮肤画廊（左侧 经典 / 律动 / 趣玩 / 怀旧，右侧 14 张专属插画卡片 + 主题色选中对勾，画廊配色随当前皮肤联动）；默认选中棱镜舞台，黑胶时钟舞台在退出横屏再进入后自动恢复，存储升级 folia.prefs.v9 自动迁移旧皮肤。',
         },
         {
           type: 'kv-grid',
