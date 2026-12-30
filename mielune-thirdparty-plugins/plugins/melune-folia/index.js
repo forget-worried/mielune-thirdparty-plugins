@@ -1,19 +1,21 @@
 /**
- * melune-folia (镜面画廊) — v3.5.2
+ * melune-folia (镜面画廊) — v3.5.3
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 横屏四大舞台: 沉浸工作台 (studio) + 封面矩阵 (mosaic)
  *    + 3D 封面墙 (coverflow) + 黑胶时钟屏保 (clock)
- * v3.5.2: desktop + mobile adaptation (no forced desktop override; graceful
- *        fallback when landscape.stage API is unavailable), persistent selectedPreset
- *        so clicked presets are remembered across restarts and tweaks.
+ * v3.5.3: mobile defaults to the landscape entry stage; defaultStage is persisted
+ *        (including vinyl clock, which the host setLandscapeStage ignores) and clock
+ *        opens immediately when a track is ready; 14 stored presets.
+ * v3.5.2: desktop + mobile adaptation, persistent selectedPreset.
  * v3.5.1: 6 presets inspired by Folia Major / YesPlayMusic / MusicFree,
  *        5-tab panel (外观 / 音频 / 歌词 / 系统 / 关于), full host option wiring.
  */
 
-const PLUGIN_VERSION = '3.5.2';
-const STORAGE_KEY = 'folia.prefs.v5';
+const PLUGIN_VERSION = '3.5.3';
+const STORAGE_KEY = 'folia.prefs.v6';
+const LEGACY_KEY_V5 = 'folia.prefs.v5';
 const LEGACY_KEY_V4 = 'folia.prefs.v4';
 const LEGACY_KEY_V3 = 'folia.prefs.v3';
 const LEGACY_KEY_V2 = 'folia.prefs.v2';
@@ -197,10 +199,211 @@ const STYLE_PRESETS = [
       clockShowSeconds: false,
     },
   },
+  {
+    id: 'yesplay-amber',
+    label: 'YesPlay 琥珀',
+    title: 'YesPlay 琥珀',
+    source: '参考 YesPlayMusic 暖色黑胶页',
+    desc: '暖调紧凑堆叠，低光柔对比，留出黑胶与床头时钟。',
+    values: {
+      coverFlowStyle: 'coda',
+      coverFlowScale: 'large',
+      coverFlowSpread: 'compact',
+      showVinyl: true,
+      rimGlow: false,
+      highlightGlow: false,
+      contrast: 'soft',
+      gravityParallax: true,
+      gravityStrength: 'subtle',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious',
+      tileGap: 2,
+      showTileCaptions: true,
+      clockStyle: 'standby',
+      clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'musicfree-tape',
+    label: 'MusicFree 磁带',
+    title: 'MusicFree 磁带',
+    source: '参考 MusicFree 极简磁带皮肤',
+    desc: '无缝暗底与无黑胶，柔和对比、简洁歌名底栏。',
+    values: {
+      coverFlowStyle: 'aurora',
+      coverFlowScale: 'standard',
+      coverFlowSpread: 'wide',
+      showVinyl: false,
+      rimGlow: true,
+      highlightGlow: false,
+      contrast: 'soft',
+      gravityParallax: true,
+      gravityStrength: 'normal',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'auto',
+      tileGap: 0,
+      showTileCaptions: true,
+      clockStyle: 'minimal',
+      clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'folia-noir',
+    label: 'Folia 夜幕',
+    title: 'Folia 夜幕',
+    source: '参考 Folia Major Noir 夜色主题',
+    desc: '高对比大卡紧凑堆叠，强视差与无缝暗夜矩阵。',
+    values: {
+      coverFlowStyle: 'coda',
+      coverFlowScale: 'large',
+      coverFlowSpread: 'compact',
+      showVinyl: true,
+      rimGlow: true,
+      highlightGlow: true,
+      contrast: 'high',
+      gravityParallax: true,
+      gravityStrength: 'vivid',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'compact',
+      tileGap: 0,
+      showTileCaptions: false,
+      clockStyle: 'vinyl-desk',
+      clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'imax-silver',
+    label: 'IMAX 银幕',
+    title: 'IMAX 银幕',
+    source: '参考 YesPlayMusic 宽银幕沉浸布局',
+    desc: '极光宽幅大卡与宽松矩阵，银幕柔对比、关闭重力滚动。',
+    values: {
+      coverFlowStyle: 'aurora',
+      coverFlowScale: 'large',
+      coverFlowSpread: 'wide',
+      showVinyl: true,
+      rimGlow: true,
+      highlightGlow: true,
+      contrast: 'soft',
+      gravityParallax: true,
+      gravityStrength: 'vivid',
+      gravityScroll: false,
+      gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'spacious',
+      tileGap: 6,
+      showTileCaptions: false,
+      clockStyle: 'standby',
+      clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'ktv-stage',
+    label: 'KTV 大字',
+    title: 'KTV 大字',
+    source: '参考 MusicFree KTV / 电台大字模式',
+    desc: '紧凑主卡宽幅展翼，宽缝矩阵带歌名，适合投屏大字。',
+    values: {
+      coverFlowStyle: 'coda',
+      coverFlowScale: 'compact',
+      coverFlowSpread: 'wide',
+      showVinyl: false,
+      rimGlow: true,
+      highlightGlow: true,
+      contrast: 'high',
+      gravityParallax: false,
+      gravityStrength: 'normal',
+      gravityScroll: false,
+      gravityScrollSensitivity: 'normal',
+      mosaicDensity: 'spacious',
+      tileGap: 6,
+      showTileCaptions: true,
+      clockStyle: 'standby',
+      clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'jazz-bar',
+    label: '爵士吧台',
+    title: '爵士吧台',
+    source: '参考 Folia Major 爵士暖光卡片',
+    desc: '标准卡紧凑堆叠，无光环柔对比，歌名底栏伴黑胶时钟。',
+    values: {
+      coverFlowStyle: 'coda',
+      coverFlowScale: 'standard',
+      coverFlowSpread: 'compact',
+      showVinyl: true,
+      rimGlow: false,
+      highlightGlow: false,
+      contrast: 'soft',
+      gravityParallax: true,
+      gravityStrength: 'subtle',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'compact',
+      tileGap: 2,
+      showTileCaptions: true,
+      clockStyle: 'vinyl-desk',
+      clockShowSeconds: false,
+    },
+  },
+  {
+    id: 'cyber-arcade',
+    label: '赛博街机',
+    title: '赛博街机',
+    source: '参考 MusicFree 霓虹街机高光',
+    desc: '小卡极致紧凑与无缝矩阵，高光翻转、极简秒钟时钟。',
+    values: {
+      coverFlowStyle: 'aurora',
+      coverFlowScale: 'compact',
+      coverFlowSpread: 'compact',
+      showVinyl: true,
+      rimGlow: true,
+      highlightGlow: true,
+      contrast: 'high',
+      gravityParallax: true,
+      gravityStrength: 'vivid',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'brisk',
+      mosaicDensity: 'compact',
+      tileGap: 0,
+      showTileCaptions: false,
+      clockStyle: 'minimal',
+      clockShowSeconds: true,
+    },
+  },
+  {
+    id: 'daylight-pocket',
+    label: '日光口袋',
+    title: '日光口袋',
+    source: '参考 Folia Major Daylight 便携小卡',
+    desc: '小卡宽幅无黑胶，柔对比与紧凑矩阵，轻盈省电。',
+    values: {
+      coverFlowStyle: 'coda',
+      coverFlowScale: 'compact',
+      coverFlowSpread: 'wide',
+      showVinyl: false,
+      rimGlow: false,
+      highlightGlow: false,
+      contrast: 'soft',
+      gravityParallax: true,
+      gravityStrength: 'normal',
+      gravityScroll: true,
+      gravityScrollSensitivity: 'gentle',
+      mosaicDensity: 'compact',
+      tileGap: 2,
+      showTileCaptions: true,
+      clockStyle: 'standby',
+      clockShowSeconds: false,
+    },
+  },
 ];
 
 const DEFAULT_PREFS = {
-  activeUiTab: 'portrait', // 'portrait' | 'landscape'
+  activeUiTab: 'portrait', // 'portrait' | 'landscape' (setup upgrades mobile default to landscape)
+  defaultStage: 'studio', // studio | mosaic | coverflow | clock (persisted plugin-side)
   activePanelTab: 'look', // look | audio | lyrics | system | about
   selectedPreset: 'coda-gallery', // preset id | custom
   portraitDefaultTab: 'albums',
@@ -237,6 +440,10 @@ function sanitizePrefs(raw) {
   const pGapNum = Number(src.portraitGap);
   const portraitGap = pGapNum === 0 || pGapNum === 8 || pGapNum === 12 ? pGapNum : 8;
   const activeUiTab = src.activeUiTab === 'landscape' ? 'landscape' : 'portrait';
+  const defaultStage =
+    src.defaultStage === 'mosaic' || src.defaultStage === 'coverflow' || src.defaultStage === 'clock'
+      ? src.defaultStage
+      : 'studio';
   const activePanelTab = PANEL_TABS.some((t) => t.id === src.activePanelTab) ? src.activePanelTab : 'look';
   const portraitDefaultTab =
     src.portraitDefaultTab === 'playlists' || src.portraitDefaultTab === 'artists' || src.portraitDefaultTab === 'queue'
@@ -258,6 +465,7 @@ function sanitizePrefs(raw) {
 
   const next = {
     activeUiTab,
+    defaultStage,
     activePanelTab,
     portraitDefaultTab,
     portraitGap,
@@ -327,22 +535,51 @@ module.exports = defineMelunePlugin({
     const isDesktop = Boolean(ctx.env && ctx.env.isDesktop);
     const platformLabel = isDesktop ? '电脑端' : '手机端';
     const hasLandscapeStage = typeof ctx.registerLandscapeStage === 'function';
-    const savedV5 = await ctx.storage.get(STORAGE_KEY, null);
-    const legacyV4 = savedV5 || (await ctx.storage.get(LEGACY_KEY_V4, null));
+    const savedV6 = await ctx.storage.get(STORAGE_KEY, null);
+    const legacyV5 = savedV6 || (await ctx.storage.get(LEGACY_KEY_V5, null));
+    const legacyV4 = legacyV5 || (await ctx.storage.get(LEGACY_KEY_V4, null));
     const legacyV3 = legacyV4 || (await ctx.storage.get(LEGACY_KEY_V3, null));
     const legacyV2 = legacyV3 || (await ctx.storage.get(LEGACY_KEY_V2, null));
     const legacyV1 = legacyV2 || (await ctx.storage.get(LEGACY_KEY_V1, null));
+    const hostStage = ctx.ui && typeof ctx.ui.getLandscapeStage === 'function' ? ctx.ui.getLandscapeStage() : 'studio';
+    const safeHostStage = ['studio', 'mosaic', 'coverflow', 'clock'].includes(hostStage) ? hostStage : 'studio';
     const initialDefault = {
       ...DEFAULT_PREFS,
-      activeUiTab: isDesktop && hasLandscapeStage ? 'landscape' : 'portrait',
+      activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
+      defaultStage: safeHostStage,
     };
     let prefs = sanitizePrefs(legacyV1 || initialDefault);
-    if (!hasLandscapeStage && prefs.activeUiTab === 'landscape') {
+    // v5 and older had no defaultStage and stored portrait as the mobile default. Upgrade once:
+    // default to the landscape entry stage on both platforms when the host supports it.
+    if (!savedV6) {
+      prefs = {
+        ...prefs,
+        activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
+        defaultStage: legacyV5 && legacyV5.defaultStage ? prefs.defaultStage : safeHostStage,
+      };
+    }
+    if (!hasLandscapeStage) {
       prefs = { ...prefs, activeUiTab: 'portrait' };
     }
-    const persisted = Boolean(legacyV1);
-    if (!persisted || !savedV5) {
+    if (!savedV6) {
       await ctx.storage.set(STORAGE_KEY, prefs);
+    }
+    let pendingClockOpen = false;
+    function hasCurrentTrack() {
+      try {
+        return Boolean(ctx.player && typeof ctx.player.getCurrentTrack === 'function' && ctx.player.getCurrentTrack());
+      } catch {
+        return false;
+      }
+    }
+    function openClockNow() {
+      if (!hasLandscapeStage || typeof ctx.ui.previewLandscapeStage !== 'function') return false;
+      try {
+        ctx.ui.previewLandscapeStage('clock');
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     function registerCapabilities() {
@@ -438,9 +675,21 @@ module.exports = defineMelunePlugin({
     }
 
     registerCapabilities();
+    if (hasLandscapeStage && prefs.defaultStage !== 'clock' && typeof ctx.ui.setLandscapeStage === 'function') {
+      try {
+        ctx.ui.setLandscapeStage(prefs.defaultStage);
+      } catch {}
+    }
+    if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
+      ctx.player.onTrackChange((track) => {
+        if (!track || !pendingClockOpen || !hasLandscapeStage || prefs.defaultStage !== 'clock') return;
+        pendingClockOpen = false;
+        openClockNow();
+      });
+    }
     ctx.log(
       'info',
-      `镜面画廊 v${PLUGIN_VERSION} 已就绪 (tab=${prefs.activePanelTab}, preset=${prefs.selectedPreset}, stage=${prefs.activeUiTab}, platform=${isDesktop ? 'desktop' : 'mobile'})`,
+      `镜面画廊 v${PLUGIN_VERSION} 已就绪 (tab=${prefs.activePanelTab}, preset=${prefs.selectedPreset}, stage=${prefs.activeUiTab}, defaultStage=${prefs.defaultStage}, platform=${isDesktop ? 'desktop' : 'mobile'})`,
     );
 
     function renderLookTab(curStage, curPresetId, enabledStageCount, presetCustomized) {
@@ -450,7 +699,7 @@ module.exports = defineMelunePlugin({
           type: 'hero-banner',
           compact: true,
           title: `镜面画廊 v${PLUGIN_VERSION}`,
-          subtitle: `6 套预设播放样式 · 已适配${platformLabel} · 预设永久记住`,
+          subtitle: `${STYLE_PRESETS.length} 套预设播放样式 · 已适配${platformLabel} · 预设与默认舞台永久记住`,
           badge: curPresetId === 'custom' ? '自定义' : curPreset.label,
           tone: 'emerald',
           stats: [
@@ -501,13 +750,22 @@ module.exports = defineMelunePlugin({
         },
         {
           type: 'filter-chips',
-          title: '默认横屏入口舞台',
+          title: '默认横屏入口舞台（点击记住并生效）',
           items: [
             chip('def-studio', '沉浸台', curStage === 'studio', 'setDefaultStage', { stage: 'studio' }),
             chip('def-mosaic', '封面矩阵', curStage === 'mosaic', 'setDefaultStage', { stage: 'mosaic' }),
             chip('def-coverflow', '3D 封面', curStage === 'coverflow', 'setDefaultStage', { stage: 'coverflow' }),
             chip('def-clock', '黑胶时钟', curStage === 'clock', 'setDefaultStage', { stage: 'clock' }),
           ],
+        },
+        {
+          type: 'notice',
+          tone: 'info',
+          title: `默认横屏入口：${stageLabel(curStage)}`,
+          text:
+            curStage === 'clock'
+              ? '已记住黑胶时钟；点击上方或下方「黑胶时钟」会直接进入时钟屏保，当前无歌曲时会在开始播放后自动进入。'
+              : '已记住该默认舞台，下次横屏入口与面板均保持此选择；黑胶时钟同样会持久记录并直接进入。',
         },
         {
           type: 'toggle',
@@ -860,7 +1118,7 @@ module.exports = defineMelunePlugin({
           type: 'notice',
           tone: 'info',
           title: '关于本次重做',
-          text: 'v3.5.2：电脑端与手机端统一适配，不再强制覆盖桌面端竖版选择；点击预设会写入独立持久记录，重启、切页或微调后仍保留上次所选预设。',
+          text: 'v3.5.3：手机端默认进入横屏舞台，默认舞台（含黑胶时钟）与所选预设写入独立持久记录；黑胶时钟会记住并直接进入横屏时钟屏保。',
         },
         {
           type: 'kv-grid',
@@ -876,7 +1134,7 @@ module.exports = defineMelunePlugin({
     ctx.registerPanel({
       getBadge() {
         if (!hasLandscapeStage) return { text: `v${PLUGIN_VERSION} 镜面画廊`, tone: 'success' };
-        const curStage = ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : 'studio';
+        const curStage = prefs.defaultStage || 'studio';
         if (curStage === 'mosaic' && prefs.enableMosaic) return { text: '矩阵生效', tone: 'accent' };
         if (curStage === 'coverflow' && prefs.enableCoverFlow) return { text: '3D 封面', tone: 'accent' };
         if (curStage === 'clock' && prefs.enableClock) return { text: '黑胶时钟', tone: 'accent' };
@@ -884,7 +1142,8 @@ module.exports = defineMelunePlugin({
       },
 
       render() {
-        const activeStage = ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : 'studio';
+        const hostStage = ctx.ui.getLandscapeStage ? ctx.ui.getLandscapeStage() : 'studio';
+        const activeStage = prefs.defaultStage || hostStage || 'studio';
         const enabledStageCount = [
           prefs.enableStudio,
           prefs.enableMosaic,
@@ -904,7 +1163,7 @@ module.exports = defineMelunePlugin({
         else bodyBlocks = renderLookTab(activeStage, curPresetId, enabledStageCount, presetCustomized);
 
         return {
-          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · 6 套预设样式 · 五类设置分区`,
+          subtitle: `镜面画廊 v${PLUGIN_VERSION} · ${platformLabel}已适配 · ${STYLE_PRESETS.length} 套预设样式 · 五类设置分区`,
           sections: [
             {
               blocks: [
@@ -990,14 +1249,27 @@ module.exports = defineMelunePlugin({
           return;
         }
         if (action === 'setDefaultStage') {
+          const rawStage = String((payload && payload.stage) || 'studio');
+          const stage = ['studio', 'mosaic', 'coverflow', 'clock'].includes(rawStage) ? rawStage : 'studio';
+          await savePrefs({ defaultStage: stage, activeUiTab: hasLandscapeStage ? 'landscape' : prefs.activeUiTab });
           if (!hasLandscapeStage) {
-            ctx.ui.toast(`当前${platformLabel}未开放横屏舞台`);
+            ctx.ui.toast(`已记住默认横屏舞台：${stageLabel(stage)}（当前${platformLabel}未开放横屏舞台）`);
             return;
           }
-          const stage = String((payload && payload.stage) || 'studio');
-          ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage(stage);
-          ctx.ui.refreshPanel();
-          ctx.ui.toast(`默认横屏舞台：${stageLabel(stage)}`);
+          if (stage === 'clock') {
+            if (hasCurrentTrack() && openClockNow()) {
+              pendingClockOpen = false;
+              ctx.ui.toast('已记住默认横屏舞台：黑胶时钟，正在进入时钟屏保');
+            } else {
+              pendingClockOpen = true;
+              ctx.ui.toast('已记住默认横屏舞台：黑胶时钟，播放歌曲后自动进入');
+            }
+            return;
+          }
+          try {
+            ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage(stage);
+          } catch {}
+          ctx.ui.toast(`已记住默认横屏舞台：${stageLabel(stage)}`);
           return;
         }
         if (action === 'previewLandscapeMosaic') {
@@ -1005,11 +1277,11 @@ module.exports = defineMelunePlugin({
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          if (!prefs.enableMosaic) await savePrefs({ enableMosaic: true });
+          await savePrefs({ enableMosaic: true, defaultStage: 'mosaic', activeUiTab: 'landscape' });
           if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('mosaic');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('mosaic');
-            ctx.ui.toast('已设为默认封面矩阵，旋转至横屏即可体验');
+            ctx.ui.toast('已记住封面矩阵为默认舞台，旋转至横屏即可体验');
           }
           return;
         }
@@ -1018,11 +1290,11 @@ module.exports = defineMelunePlugin({
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          if (!prefs.enableCoverFlow) await savePrefs({ enableCoverFlow: true });
+          await savePrefs({ enableCoverFlow: true, defaultStage: 'coverflow', activeUiTab: 'landscape' });
           if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('coverflow');
           else {
             ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('coverflow');
-            ctx.ui.toast('已设为默认 3D 封面墙，旋转至横屏即可体验');
+            ctx.ui.toast('已记住 3D 封面墙为默认舞台，旋转至横屏即可体验');
           }
           return;
         }
@@ -1031,11 +1303,13 @@ module.exports = defineMelunePlugin({
             ctx.ui.toast(`当前${platformLabel}未开放横屏舞台，已保留预设设置`);
             return;
           }
-          if (!prefs.enableClock) await savePrefs({ enableClock: true });
-          if (typeof ctx.ui.previewLandscapeStage === 'function') ctx.ui.previewLandscapeStage('clock');
-          else {
-            ctx.ui.setLandscapeStage && ctx.ui.setLandscapeStage('clock');
-            ctx.ui.toast('已设为黑胶时钟屏保，旋转至横屏即可体验');
+          await savePrefs({ enableClock: true, defaultStage: 'clock', activeUiTab: 'landscape' });
+          if (hasCurrentTrack() && openClockNow()) {
+            pendingClockOpen = false;
+            ctx.ui.toast('已记住黑胶时钟为默认舞台，正在进入时钟屏保');
+          } else {
+            pendingClockOpen = true;
+            ctx.ui.toast('已记住黑胶时钟为默认舞台，播放歌曲后自动进入');
           }
           return;
         }
@@ -1147,7 +1421,12 @@ module.exports = defineMelunePlugin({
           }
         }
         if (action === 'resetPrefs') {
-          await savePrefs({ ...DEFAULT_PREFS, activeUiTab: isDesktop && hasLandscapeStage ? 'landscape' : 'portrait', activePanelTab: 'look' });
+          await savePrefs({
+            ...DEFAULT_PREFS,
+            activeUiTab: hasLandscapeStage ? 'landscape' : 'portrait',
+            defaultStage: 'studio',
+            activePanelTab: 'look',
+          });
           ctx.ui.toast('已恢复默认设置');
           return;
         }

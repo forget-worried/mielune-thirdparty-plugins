@@ -2,11 +2,11 @@
   "protocol": "melune-ext/v1",
   "id": "melune-folia",
   "name": "镜面画廊",
-  "version": "3.5.2",
+  "version": "3.5.3",
   "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
   "license": "MIT",
-  "description": "v3.5.2 小版本更新：电脑端与手机端统一适配，桌面端不再被强制改成横屏舞台、保留用户的竖版/横屏选择；宿主未开放横屏舞台 API 时自动回退竖版视界并隐藏横屏预览，预设与全部参数仍可用。点击任意预设样式后会写入独立 selectedPreset 持久记录，重启插件、切换页签或微调单项参数后仍记住上次所选预设（界面标注「已微调」）；旧版 v4/v3/v2/v1 偏好自动迁移到 folia.prefs.v5。保留 6 套预设播放样式（Coda 画廊、极光影院、午夜黑胶、日光留白、霓虹脉冲、录音棚）与 外观 / 音频 / 歌词 / 系统 / 关于 五类分区。",
-  "tagline": "电脑端 / 手机端双端适配 · 6 套预设永久记住 · 五类设置分区",
+  "description": "v3.5.3 小版本更新：手机端默认横屏入口舞台，点击「黑胶时钟」会写入独立 defaultStage 持久字段并直接进入时钟屏保（宿主 setLandscapeStage 不接受 clock，改由 previewLandscapeStage 立即打开，无歌曲时待开始播放自动进入）；存储升级 folia.prefs.v6，自动迁移 v5/v4/v3/v2/v1 旧偏好，且旧版手机端 portrait 默认只迁移一次。新增 YesPlay 琥珀、MusicFree 磁带、Folia 夜幕、IMAX 银幕、KTV 大字、爵士吧台、赛博街机、日光口袋 8 套预设，共 14 套预设播放样式；保留外观 / 音频 / 歌词 / 系统 / 关于五类分区。",
+  "tagline": "手机端默认横屏入口 · 14 套预设样式 · 黑胶时钟持久记住并直接进入",
   "featured": true,
   "icon": "layout-grid",
   "category": "lyrics",
@@ -17,7 +17,7 @@
     "desktop"
   ],
   "entry": "index.js",
-  "sha256": "c60386fa20bff3217253a4747cf6f2c59ddd5bf4a5d65b0386d27d8410e34cc2",
+  "sha256": "96fbb27c905e16331ec000d448e34b8d7e25290e59a63e4ebd4a3750ff7972a1",
   "minAppVersion": "2.7.0-beta.3",
   "permissions": [
     "storage",
