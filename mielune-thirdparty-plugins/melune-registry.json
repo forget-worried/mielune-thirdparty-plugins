@@ -41,11 +41,11 @@
       "protocol": "melune-ext/v1",
       "id": "melune-folia",
       "name": "镜面画廊",
-      "version": "3.7.5",
+      "version": "3.7.6",
       "author": "忘忧（基于 Hayden Xue @HaydenXue 原作，MIT）",
       "license": "MIT",
-      "description": "v3.7.5：修复皮肤画廊浮层被遮挡与文字截断——全屏浮层适配顶部 / 底部 / 左右安全区，左右两栏与关闭按钮不再互相挤压，左侧分类栏可滚动；舞台卡片取消固定行高裁切，名称与副标题允许自动换行完整显示，不再出现省略号；修正黑胶时钟类卡片重复显示引擎名。保留 v3.7.4 独立全屏简洁设置页（presentation: page）、40 套特效舞台、四类各 10 套与 120Hz 高刷自适应。",
-      "tagline": "画廊不遮挡 · 四类各10套",
+      "description": "v3.7.6：皮肤舞台读取当前歌曲封面主题色——从宿主播放器 / 当前曲目 / 舞台封面图解析封面，提取主色、辅色与强调色并渲染舞台背景光晕、氛围层与 Canvas 场景配色，切歌自动更新，取色不可用时自动回退封面模糊底图；同时复用场景音频 / 音频状态 / 歌词特征 / 频谱缓冲对象减少 120Hz GC，后台隐藏时暂停 Canvas 重绘。保留独立全屏简洁设置页、40 套特效舞台、四类各 10 套与 120Hz 高刷自适应。",
+      "tagline": "跟着封面上色 · 更顺滑",
       "featured": true,
       "icon": "layout-grid",
       "category": "lyrics",
@@ -56,7 +56,7 @@
         "desktop"
       ],
       "entry": "index.js",
-      "sha256": "3d86dd8622fc43061bc189ed2ca8b0685ed760a3f6556e358bbec8387dd3c84a",
+      "sha256": "c284f8d0f9785f007561608b51a270d2b4e59c5da44e103857345806624f2abe",
       "minAppVersion": "2.7.0-beta.3",
       "permissions": [
         "storage",

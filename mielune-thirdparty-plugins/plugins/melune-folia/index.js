@@ -1,11 +1,14 @@
 /**
- * melune-folia (镜面画廊) — v3.7.5
+ * melune-folia (镜面画廊) — v3.7.6
  *
  * Official melune-ext/v1 full visual stage package:
  * 1) 竖版封面视界 (歌单 | 专辑 | 歌手球面蜂窝 | 在播队列)
  * 2) 14 个全新专属横屏皮肤舞台：全部推翻重做为棱镜舞台 / 绒光晨曦 / 暗房胶片 /
  *    玻璃轨道 / 黑白社论 / 流光 K 歌 / 专注舱 / 蓝调午夜 / 像素街机 / 纸感花园 /
  *    全息电台 / 琥珀 Hi-Fi / 磁带倒带 / 极光放映厅，每套带独立插画与专属参数。
+ * v3.7.6: 皮肤舞台接入当前歌曲封面主题色——从宿主播放器 store / 当前曲目 / 舞台封面图提取主色、辅色、
+ *         强调色，写入舞台背景光晕、氛围层与 Canvas 场景配色，切歌自动更新、失败回退皮肤原色；
+ *         流畅度再优化——复用音频状态 / 歌词特征 / 频谱缓冲 / 场景配色对象，后台隐藏时暂停 Canvas 重绘。
  * v3.7.5: 修复皮肤画廊浮层被遮挡 / 文案截断——全屏安全区适配、网格取消固定行高裁切、
  *         卡片标题与副标题允许换行完整显示、右侧内容区不被关闭按钮挤压、左侧导航可滚动；
  *         修正黑胶时钟类卡片重复显示引擎名。
@@ -67,7 +70,7 @@
  * v3.5.4: player.control permission declared and guarded; mobile defaults to landscape entry.
  */
 
-const PLUGIN_VERSION = '3.7.5';
+const PLUGIN_VERSION = '3.7.6';
 const STORAGE_KEY = 'folia.prefs.v9';
 const LEGACY_KEY_V8 = 'folia.prefs.v8';
 const LEGACY_KEY_V7 = 'folia.prefs.v7';
@@ -996,7 +999,8 @@ function skinHostThemeCss() {
     return `html[data-folia-skin="${skin.id}"]{${decls.join(';')}}`;
   }).join('\n');
   return `${vars}
-html[data-folia-skin] .ls-root { background: var(--fs-bg) !important; }
+/* v3.7.6 歌曲主题色：舞台底色叠加封面主色 / 辅色光晕，未取到封面时自动回退皮肤原强调色 */
+html[data-folia-skin] .ls-root { background: radial-gradient(ellipse 92% 118% at 6% 0%, rgba(var(--fs-song-a, var(--fs-glow-rgb)), .36), transparent 60%), radial-gradient(ellipse 72% 88% at 100% 10%, rgba(var(--fs-song-b, var(--fs-glow-rgb)), .25), transparent 62%), var(--fs-bg) !important; }
 html[data-folia-skin] .ls-root::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--fs-overlay); opacity: var(--fs-overlay-opacity); }
 html[data-folia-skin] .ls-root::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--fs-decor); opacity: var(--fs-decor-opacity); mix-blend-mode: var(--fs-decor-blend); }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 1; }
@@ -1016,14 +1020,16 @@ html[data-folia-skin] .ls-root [data-landscape-clock-stage] { filter: var(--fs-a
 html[data-folia-skin] .ls-root .ls-stage-layer { isolation: isolate; }
 html[data-folia-skin] .ls-root [data-landscape-clock-stage] .fclk-stage { position: relative; z-index: 1; }
 
-/* ===== 舞台动效系统 v3.7.5：每套舞台专属 Canvas 视觉场景 + 独立音频映射 + 120Hz 高刷自适应 ====== */
+/* ===== 舞台动效系统 v3.7.6：每套舞台专属 Canvas 视觉场景 + 歌曲封面主题色 + 120Hz 高刷自适应 ====== */
 html[data-folia-picking="1"] .ls-root { visibility: hidden !important; }
 html[data-folia-skin] .ls-root .ls-stage-layer { z-index: 2; }
 html[data-folia-skin] .ls-root .ls-corner-hud { z-index: 50; }
 html[data-folia-skin] .ls-root > .fs-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: layout paint style; }
 html[data-folia-skin] .ls-root > .fs-back { z-index: 1; }
 html[data-folia-skin] .ls-root > .fs-front { z-index: 40; }
-.fs-back .fx-atmo { position: absolute; inset: 0; background: radial-gradient(ellipse 72% 60% at 26% 50%, rgba(var(--fs-glow-rgb), .22), transparent 66%), radial-gradient(ellipse 60% 50% at 82% 22%, rgba(255,255,255,.06), transparent 62%); opacity: .85; }
+.fs-back .fx-song-cover { position: absolute; inset: -7%; background-image: var(--fs-song-cover, none); background-position: center; background-size: cover; background-repeat: no-repeat; opacity: 0; filter: blur(38px) saturate(1.35) brightness(.62); transform: translateZ(0) scale(1.1); transition: opacity .55s ease; }
+html[data-folia-song-cover="1"] .fs-back .fx-song-cover { opacity: .58; }
+.fs-back .fx-atmo { position: absolute; inset: 0; background: radial-gradient(ellipse 72% 60% at 26% 50%, rgba(var(--fs-song-a, var(--fs-glow-rgb)), .32), transparent 66%), radial-gradient(ellipse 60% 50% at 82% 22%, rgba(var(--fs-song-b, var(--fs-glow-rgb)), .20), transparent 62%), radial-gradient(ellipse 46% 42% at 70% 84%, rgba(var(--fs-song-c, var(--fs-glow-rgb)), .14), transparent 64%); opacity: .94; }
 .fs-front .fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: .9; mix-blend-mode: screen; }
 html[data-folia-skin="mono-editorial"] .fx-canvas { opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .fs-front .fx-canvas { opacity: .45; } }
@@ -1290,7 +1296,7 @@ function hexRgbTriplet(hex) {
 function foliaFxHtml(skin) {
   void skin;
   return {
-    back: '<div class="fx-atmo"></div>',
+    back: '<div class="fx-song-cover"></div><div class="fx-atmo"></div>',
     front: '<canvas class="fx-canvas" aria-hidden="true"></canvas>',
   };
 }
@@ -1312,6 +1318,16 @@ function foliaRgba(hex, a) {
   // 避免每帧大量 toFixed 产生临时字符串；四舍五入到千分位即可，120Hz 下显著降低 GC
   const alpha = Math.round(Math.max(0, Math.min(1, a)) * 1000) / 1000;
   return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')';
+}
+function foliaMixHex(hexA, hexB, t) {
+  const a = foliaRgb(hexA);
+  const b = foliaRgb(hexB);
+  const k = Math.max(0, Math.min(1, Number(t) || 0));
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  const toHex = (n) => (n < 16 ? '0' : '') + n.toString(16);
+  return '#' + toHex(r) + toHex(g) + toHex(bl);
 }
 function foliaBezierCurve(ctx, w, h, fn) {
   ctx.beginPath();
@@ -2870,6 +2886,29 @@ module.exports = defineMelunePlugin({
     let mediaAnalyser = null;
     let mediaTapScanAt = 0;
     const fxBands = new Array(16).fill(0);
+    // v3.7.6 歌曲主题色 + 流畅度优化：缓存封面取色结果，复用音频状态 / 频谱 / 歌词特征 / 场景音频对象
+    const songPaletteCache = Object.create(null);
+    let songPalette = null;
+    let songPaletteVersion = 0;
+    let songPaletteTryingUrl = '';
+    let songPaletteTryAt = 0;
+    let songPaletteScanAt = 0;
+    let songVarsRoot = null;
+    let songVarsVersion = -1;
+    let songCoverFallbackUrl = '';
+    let songSceneCache = null;
+    const mediaSpectrumBuf = new Array(16).fill(0);
+    let hostSpectrumBuf = new Array(16);
+    const lyricFeaturesBuf = { hasLyrics: false, lineHit: 0, wordHit: 0, progress: 0, density: 0 };
+    const climaxRangeBuf = { startMs: 0, endMs: 0 };
+    const audioStateBuf = { playing: false, energy: 0, spectrum: null, timeMs: 0, durationMs: 0, climaxRange: null, lyric: lyricFeaturesBuf };
+    const fxAudio = {
+      w: 0, h: 0, t: 0, pulse: 0, energy: 0, bass: 0, mid: 0, high: 0,
+      bands: fxBands, lowBand: 0, midBand: 0, highBand: 0,
+      a: '#34d399', c: ['#ffffff', '#94a3b8', '#334155', '#0f172a'], bg: ['#0b0d12', '#030407'],
+      real: false, melody: 0, pitch: 0.5, flow: 0, wordHit: 0, lineHit: 0, chorus: 0,
+      source: 'spectrum', q: 1, hz: 60, song: null,
+    };
 
     function removeFxLayer(root) {
       try {
@@ -3030,30 +3069,31 @@ module.exports = defineMelunePlugin({
         for (let i = 0; i < 4; i += 1) low += fxBands[i];
         for (let i = 4; i < 11; i += 1) midB += fxBands[i];
         for (let i = 11; i < 16; i += 1) highB += fxBands[i];
-        const audio = {
-          w: cw, h: ch,
-          t: Number(frame.phase) || 0,
-          pulse: Math.max(0, Math.min(1, Number(frame.pulse) || 0)),
-          energy: Math.max(0, Math.min(1, Number(frame.energyVar) || 0)),
-          bass: Math.max(0, Math.min(1, Number(frame.bass) || 0)),
-          mid: Math.max(0, Math.min(1, Number(frame.mid) || 0)),
-          high: Math.max(0, Math.min(1, Number(frame.high) || 0)),
-          bands: fxBands,
-          lowBand: low / 4, midBand: midB / 7, highBand: highB / 5,
-          a: meta.accent || '#34d399',
-          c: meta.covers || ['#ffffff', '#94a3b8', '#334155', '#0f172a'],
-          bg: meta.bg || ['#0b0d12', '#030407'],
-          real: Boolean(frame.realSignal),
-          melody: Math.max(0, Math.min(1, Number(frame.melody) || 0)),
-          pitch: Math.max(0, Math.min(1, Number(frame.pitch) || 0.5)),
-          flow: Math.max(0, Math.min(1, Number(frame.flow) || 0)),
-          wordHit: Math.max(0, Math.min(1, Number(frame.wordHit) || 0)),
-          lineHit: Math.max(0, Math.min(1, Number(frame.lineHit) || 0)),
-          chorus: Math.max(0, Math.min(1, Number(frame.chorus) || 0)),
-          source: frame.source || 'spectrum',
-          q: st.scale || 1,
-          hz: frame.hz || 60,
-        };
+        // 复用同一个场景音频对象，避免 120Hz 下每帧创建几十个字段的新对象触发 GC
+        const audio = fxAudio;
+        audio.w = cw; audio.h = ch;
+        audio.t = Number(frame.phase) || 0;
+        audio.pulse = Math.max(0, Math.min(1, Number(frame.pulse) || 0));
+        audio.energy = Math.max(0, Math.min(1, Number(frame.energyVar) || 0));
+        audio.bass = Math.max(0, Math.min(1, Number(frame.bass) || 0));
+        audio.mid = Math.max(0, Math.min(1, Number(frame.mid) || 0));
+        audio.high = Math.max(0, Math.min(1, Number(frame.high) || 0));
+        audio.lowBand = low / 4; audio.midBand = midB / 7; audio.highBand = highB / 5;
+        const sc = getSongCanvasColors(skinId);
+        audio.a = sc ? sc.accent : (meta.accent || '#34d399');
+        audio.c = sc ? sc.covers : (meta.covers || ['#ffffff', '#94a3b8', '#334155', '#0f172a']);
+        audio.bg = meta.bg || ['#0b0d12', '#030407'];
+        audio.song = sc ? sc.song : null;
+        audio.real = Boolean(frame.realSignal);
+        audio.melody = Math.max(0, Math.min(1, Number(frame.melody) || 0));
+        audio.pitch = Math.max(0, Math.min(1, Number(frame.pitch) || 0.5));
+        audio.flow = Math.max(0, Math.min(1, Number(frame.flow) || 0));
+        audio.wordHit = Math.max(0, Math.min(1, Number(frame.wordHit) || 0));
+        audio.lineHit = Math.max(0, Math.min(1, Number(frame.lineHit) || 0));
+        audio.chorus = Math.max(0, Math.min(1, Number(frame.chorus) || 0));
+        audio.source = frame.source || 'spectrum';
+        audio.q = st.scale || 1;
+        audio.hz = frame.hz || 60;
         ctx.save();
         try {
           scene(ctx, audio);
@@ -3116,6 +3156,340 @@ module.exports = defineMelunePlugin({
       return null;
     }
 
+    // ===================== v3.7.6 当前歌曲主题色：封面取色 → 舞台背景 / Canvas 场景 =====================
+    function normalizeCoverUrl(raw) {
+      const str = String(raw || '').trim();
+      if (!str || str === 'cover' || str === 'none' || str === 'null' || str === 'undefined') return '';
+      if (/^(https?:|data:image\/|blob:|\/\/|\/|\.\/)/i.test(str)) return str;
+      return '';
+    }
+
+    function pickCoverFromObject(obj, depth) {
+      try {
+        if (!obj) return '';
+        if (typeof obj === 'string') return normalizeCoverUrl(obj);
+        if (depth > 2) return '';
+        const val = unwrapRef(obj);
+        if (!val || typeof val !== 'object') return '';
+        const directKeys = ['coverUrl', 'cover_url', 'cover', 'picUrl', 'pic_url', 'pic', 'artworkUrl', 'artwork_url', 'artwork', 'albumCover', 'album_cover', 'imgUrl', 'img_url', 'imageUrl', 'image_url', 'poster', 'thumbnail'];
+        for (let i = 0; i < directKeys.length; i += 1) {
+          const raw = unwrapRef(val[directKeys[i]]);
+          if (typeof raw === 'string') {
+            const url = normalizeCoverUrl(raw);
+            if (url) return url;
+          } else if (raw && typeof raw === 'object') {
+            const nestedUrl = normalizeCoverUrl(raw.url || raw.src || raw.href || raw.currentSrc);
+            if (nestedUrl) return nestedUrl;
+          }
+        }
+        const nestedKeys = ['currentSong', 'currentTrack', 'song', 'track', 'album', 'al', 'meta', 'info'];
+        for (let i = 0; i < nestedKeys.length; i += 1) {
+          const url = pickCoverFromObject(val[nestedKeys[i]], depth + 1);
+          if (url) return url;
+        }
+      } catch {}
+      return '';
+    }
+
+    function resolveSongCoverUrl(root) {
+      let url = '';
+      try {
+        const store = getHostPlayerStore();
+        if (store) {
+          url = pickCoverFromObject(unwrapRef(store.currentSong), 0)
+            || pickCoverFromObject(unwrapRef(store.currentTrack), 0)
+            || pickCoverFromObject(unwrapRef(store.song), 0)
+            || pickCoverFromObject(unwrapRef(store.current), 0);
+        }
+      } catch {}
+      if (!url && ctx.player && typeof ctx.player.getCurrentTrack === 'function') {
+        try { url = pickCoverFromObject(ctx.player.getCurrentTrack(), 0); } catch {}
+      }
+      if (!url && root && typeof root.querySelector === 'function') {
+        try {
+          const img = root.querySelector('.ls-cover-card img')
+            || root.querySelector('.ls-art-stage img')
+            || root.querySelector('.ls-right-col img')
+            || root.querySelector('img');
+          if (img) url = normalizeCoverUrl(img.currentSrc || img.src || (typeof img.getAttribute === 'function' ? img.getAttribute('src') : ''));
+        } catch {}
+      }
+      if (!url && root && typeof root.querySelector === 'function') {
+        try {
+          const nodes = [root.querySelector('.ls-cover-card'), root.querySelector('.ls-art-stage')];
+          for (let i = 0; i < nodes.length && !url; i += 1) {
+            const node = nodes[i];
+            const bg = node && (node.style && node.style.backgroundImage ? node.style.backgroundImage : '');
+            const m = bg && String(bg).match(/url\(["']?([^"')]+)["']?\)/i);
+            if (m && m[1]) url = normalizeCoverUrl(m[1]);
+          }
+        } catch {}
+      }
+      return url;
+    }
+
+    function paletteFromImageElement(img) {
+      try {
+        if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function') return null;
+        const nw = Number(img.naturalWidth || img.width) || 0;
+        const nh = Number(img.naturalHeight || img.height) || 0;
+        if (!nw || !nh) return null;
+        const size = 28;
+        const canvas = document.createElement('canvas');
+        if (!canvas || typeof canvas.getContext !== 'function') return null;
+        canvas.width = size;
+        canvas.height = size;
+        const c2d = canvas.getContext('2d', { willReadFrequently: true });
+        if (!c2d || typeof c2d.drawImage !== 'function' || typeof c2d.getImageData !== 'function') return null;
+        const side = Math.min(nw, nh);
+        const sx = (nw - side) / 2;
+        const sy = (nh - side) / 2;
+        c2d.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const data = c2d.getImageData(0, 0, size, size).data;
+        const buckets = new Map();
+        let colorPixels = 0;
+        let satSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const alpha = data[i + 3];
+          if (alpha < 150) continue;
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          const sat = max > 0 ? (max - min) / max : 0;
+          if (lum < 0.05 || lum > 0.97) continue;
+          const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+          let bk = buckets.get(key);
+          if (!bk) { bk = { n: 0, r: 0, g: 0, b: 0, sat: 0, lum: 0 }; buckets.set(key, bk); }
+          bk.n += 1;
+          bk.r += r;
+          bk.g += g;
+          bk.b += b;
+          bk.sat += sat;
+          bk.lum += lum;
+          colorPixels += 1;
+          satSum += sat;
+        }
+        if (colorPixels < 16) return null;
+        if (satSum / colorPixels < 0.075) return null;
+        const ranked = [];
+        buckets.forEach((bk) => {
+          const n = bk.n;
+          const r = bk.r / n;
+          const g = bk.g / n;
+          const b = bk.b / n;
+          const sat = bk.sat / n;
+          const lum = bk.lum / n;
+          const score = n * (0.35 + sat * 1.45) * (0.72 + Math.min(0.45, Math.abs(lum - 0.5) * 0.9));
+          ranked.push({ n, r, g, b, sat, lum, score });
+        });
+        if (!ranked.length) return null;
+        ranked.sort((a, b) => b.score - a.score);
+        const picked = [];
+        const dist = (p, q) => Math.sqrt((p.r - q.r) * (p.r - q.r) + (p.g - q.g) * (p.g - q.g) + (p.b - q.b) * (p.b - q.b));
+        for (let i = 0; i < ranked.length && picked.length < 4; i += 1) {
+          const cand = ranked[i];
+          let far = true;
+          for (let j = 0; j < picked.length; j += 1) {
+            if (dist(cand, picked[j]) < 72) { far = false; break; }
+          }
+          if (far) picked.push(cand);
+        }
+        if (!picked.length) return null;
+        const toHex = (c) => {
+          const h = (n) => {
+            const v = Math.max(0, Math.min(255, Math.round(n)));
+            return (v < 16 ? '0' : '') + v.toString(16);
+          };
+          return '#' + h(c.r) + h(c.g) + h(c.b);
+        };
+        let accentCand = picked[0];
+        const poolSize = Math.min(10, ranked.length);
+        for (let i = 0; i < poolSize; i += 1) {
+          const c = ranked[i];
+          const weight = c.sat * (0.7 + Math.min(1, c.n / 60));
+          const bestWeight = accentCand.sat * (0.7 + Math.min(1, accentCand.n / 60));
+          if (weight > bestWeight) accentCand = c;
+        }
+        const primary = toHex(picked[0]);
+        let accent = toHex(accentCand);
+        let secondary = picked[1] ? toHex(picked[1]) : '';
+        if (!secondary || secondary === primary) secondary = foliaMixHex(primary, accent !== primary ? accent : '#ffffff', 0.45);
+        return {
+          primary,
+          accent,
+          secondary,
+          light: foliaMixHex(primary, '#ffffff', 0.52),
+          dark: foliaMixHex(primary, '#05060a', 0.74),
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    function loadSongPalette(url, cb) {
+      try {
+        if (!url || typeof Image !== 'function' || typeof document === 'undefined' || !document) { cb(null); return; }
+        let done = false;
+        const img = new Image();
+        const finish = (palette) => {
+          if (done) return;
+          done = true;
+          try { clearTimeout(timer); } catch {}
+          cb(palette || null);
+        };
+        const timer = setTimeout(() => finish(null), 7000);
+        img.onload = () => {
+          try { finish(paletteFromImageElement(img)); } catch { finish(null); }
+        };
+        img.onerror = () => finish(null);
+        if (!/^(data:|blob:|\/|\.\/)/i.test(url)) {
+          try { img.crossOrigin = 'anonymous'; } catch {}
+        }
+        try { img.decoding = 'async'; } catch {}
+        img.src = url;
+      } catch {
+        cb(null);
+      }
+    }
+
+    function getSongCanvasColors(skinId) {
+      if (!songPalette || !songPalette.primary) return null;
+      const cached = songSceneCache;
+      if (cached && cached.skinId === skinId && cached.version === songPalette.version) return cached;
+      const meta = skinMeta(skinId);
+      const accent = foliaMixHex(meta.accent || '#34d399', songPalette.accent || songPalette.primary, 0.58);
+      const covers = [
+        songPalette.light || foliaMixHex(songPalette.primary, '#ffffff', 0.5),
+        songPalette.primary,
+        songPalette.secondary || (meta.covers && meta.covers[2]) || '#334155',
+        (meta.covers && meta.covers[3]) || '#0f172a',
+      ];
+      const song = {
+        a: songPalette.accent || songPalette.primary,
+        b: songPalette.primary,
+        c: songPalette.secondary || songPalette.primary,
+        dark: songPalette.dark || '#05060a',
+      };
+      songSceneCache = { skinId, version: songPalette.version, accent, covers, song };
+      return songSceneCache;
+    }
+
+    function clearCoverFallback(root) {
+      if (!root) return;
+      try {
+        if (root.style) root.style.removeProperty('--fs-song-cover');
+        if (typeof root.removeAttribute === 'function') root.removeAttribute('data-folia-song-cover');
+      } catch {}
+      songCoverFallbackUrl = '';
+    }
+
+    function applyCoverFallback(root, url) {
+      if (!root || !root.style || !url) return;
+      try {
+        const esc = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        root.style.setProperty('--fs-song-cover', `url("${esc}")`);
+        if (typeof root.setAttribute === 'function') root.setAttribute('data-folia-song-cover', '1');
+        songCoverFallbackUrl = url;
+      } catch {}
+    }
+
+    function applySongVars(root, palette) {
+      if (!root || !root.style || !palette || !palette.primary) return;
+      try {
+        clearCoverFallback(root);
+        root.style.setProperty('--fs-song-a', hexRgbTriplet(palette.accent || palette.primary));
+        root.style.setProperty('--fs-song-b', hexRgbTriplet(palette.secondary || palette.primary));
+        root.style.setProperty('--fs-song-c', hexRgbTriplet(palette.light || palette.primary));
+        if (typeof root.setAttribute === 'function') root.setAttribute('data-folia-song', '1');
+        songVarsRoot = root;
+        songVarsVersion = palette.version;
+      } catch {}
+    }
+
+    function clearSongVars(root) {
+      if (!root) return;
+      try {
+        if (root.style) {
+          root.style.removeProperty('--fs-song-a');
+          root.style.removeProperty('--fs-song-b');
+          root.style.removeProperty('--fs-song-c');
+        }
+        if (typeof root.removeAttribute === 'function') root.removeAttribute('data-folia-song');
+      } catch {}
+      clearCoverFallback(root);
+      if (songVarsRoot === root) {
+        songVarsRoot = null;
+        songVarsVersion = -1;
+      }
+    }
+
+    function syncSongPalette(root, force) {
+      try {
+        if (!root || typeof root.setAttribute !== 'function') return;
+        const skin = getSkin(prefs.selectedSkin);
+        if (isPlainStage(skin)) return;
+        if (songPalette && (songVarsRoot !== root || songVarsVersion !== songPalette.version)) {
+          applySongVars(root, songPalette);
+        }
+        const nowAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        if (!force && nowAt - songPaletteScanAt < 420) return;
+        songPaletteScanAt = nowAt;
+        const url = resolveSongCoverUrl(root);
+        if (!url) {
+          if (songPalette) {
+            songPalette = null;
+            songPaletteVersion += 1;
+            songSceneCache = null;
+          }
+          clearSongVars(root);
+          return;
+        }
+        if (songPalette && songPalette.url === url) return;
+        if (url === songPaletteTryingUrl && nowAt - songPaletteTryAt < 60000) {
+          if (!songPalette && songCoverFallbackUrl === url) applyCoverFallback(root, url);
+          return;
+        }
+        const cached = songPaletteCache[url];
+        if (cached && cached.primary) {
+          cached.url = url;
+          cached.version = ++songPaletteVersion;
+          songPalette = cached;
+          songPaletteTryingUrl = url;
+          songPaletteTryAt = nowAt;
+          songSceneCache = null;
+          applySongVars(root, cached);
+          return;
+        }
+        songPaletteTryingUrl = url;
+        songPaletteTryAt = nowAt;
+        loadSongPalette(url, (palette) => {
+          if (songPaletteTryingUrl !== url) return;
+          if (!palette) {
+            if (!songPalette || songPalette.url !== url) {
+              songPalette = null;
+              songPaletteVersion += 1;
+              songSceneCache = null;
+            }
+            const fallbackRoot = songVarsRoot || root;
+            clearSongVars(fallbackRoot);
+            // 封面 CDN 不允许 Canvas 读取像素时，直接用同一张封面做低透明模糊底图，同样随歌曲换色
+            applyCoverFallback(fallbackRoot, url);
+            return;
+          }
+          palette.url = url;
+          palette.version = ++songPaletteVersion;
+          songPaletteCache[url] = palette;
+          songPalette = palette;
+          songSceneCache = null;
+          const live = songVarsRoot && songVarsRoot.isConnected !== false ? songVarsRoot : root;
+          if (live && live.isConnected !== false) applySongVars(live, palette);
+        });
+      } catch {}
+    }
+
     function ensureMediaAnalyser(now) {
       if (mediaAnalyser && mediaAnalyser.ctx && mediaAnalyser.ctx.state === 'running') return mediaAnalyser;
       if (now - mediaTapScanAt < 1500) return mediaAnalyser;
@@ -3167,7 +3541,7 @@ module.exports = defineMelunePlugin({
         let maxV = 0;
         for (let i = 0; i < n; i += 1) if (tap.data[i] > maxV) maxV = tap.data[i];
         if (maxV < 4) return null;
-        const out = new Array(16);
+        const out = mediaSpectrumBuf;
         for (let b = 0; b < 16; b += 1) {
           const lo = Math.floor(Math.pow(b / 16, 1.55) * (n * 0.78));
           const hi = Math.max(lo + 1, Math.floor(Math.pow((b + 1) / 16, 1.55) * (n * 0.78)));
@@ -3183,7 +3557,13 @@ module.exports = defineMelunePlugin({
     }
 
     function readLyricFeatures(store, timeMs) {
-      const out = { hasLyrics: false, lineHit: 0, wordHit: 0, progress: 0, density: 0 };
+      // 复用同一个歌词特征对象，避免 120Hz 下每帧分配临时对象
+      const out = lyricFeaturesBuf;
+      out.hasLyrics = false;
+      out.lineHit = 0;
+      out.wordHit = 0;
+      out.progress = 0;
+      out.density = 0;
       try {
         const lyricObj = unwrapRef(store.lyrics);
         const lines = lyricObj && Array.isArray(lyricObj.lines) ? lyricObj.lines : null;
@@ -3239,13 +3619,18 @@ module.exports = defineMelunePlugin({
     }
 
     function readHostAudioState(nowAt) {
+      // 复用同一个状态对象 / 频谱缓冲，避免 120Hz 下每帧 map 新数组与对象
       let playing = isPlayerPlaying();
       let energy = 0;
       let spectrum = null;
       let timeMs = 0;
       let durationMs = 0;
       let climaxRange = null;
-      let lyric = { hasLyrics: false, lineHit: 0, wordHit: 0, progress: 0, density: 0 };
+      lyricFeaturesBuf.hasLyrics = false;
+      lyricFeaturesBuf.lineHit = 0;
+      lyricFeaturesBuf.wordHit = 0;
+      lyricFeaturesBuf.progress = 0;
+      lyricFeaturesBuf.density = 0;
       const store = getHostPlayerStore();
       if (store) {
         try {
@@ -3256,14 +3641,25 @@ module.exports = defineMelunePlugin({
           if (Number.isFinite(e)) energy = Math.max(0, Math.min(1, e));
           const sp = unwrapRef(store.audioSpectrum);
           if (Array.isArray(sp) && sp.length) {
-            spectrum = sp.map((v) => {
-              const n = Number(unwrapRef(v));
-              return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
-            });
+            if (hostSpectrumBuf.length !== sp.length) hostSpectrumBuf = new Array(sp.length);
+            let hostAny = false;
+            for (let i = 0; i < sp.length; i += 1) {
+              const n = Number(unwrapRef(sp[i]));
+              const v = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+              hostSpectrumBuf[i] = v;
+              if (v > 0.02) hostAny = true;
+            }
+            if (hostAny) spectrum = hostSpectrumBuf;
           }
-          if (!spectrum || !spectrum.some((v) => v > 0.02)) {
+          if (!spectrum) {
             const tapped = readMediaSpectrum(nowAt);
-            if (tapped && tapped.some((v) => v > 0.015)) spectrum = tapped;
+            if (tapped) {
+              let tappedAny = false;
+              for (let i = 0; i < tapped.length; i += 1) {
+                if (tapped[i] > 0.015) { tappedAny = true; break; }
+              }
+              if (tappedAny) spectrum = tapped;
+            }
           }
           let t = 0;
           if (typeof store.getInterpolatedTimeMs === 'function') {
@@ -3276,12 +3672,24 @@ module.exports = defineMelunePlugin({
           if (cr && typeof cr === 'object') {
             const cs = Number(unwrapRef(cr.startMs));
             const ce = Number(unwrapRef(cr.endMs));
-            if (Number.isFinite(cs) && Number.isFinite(ce) && ce > cs) climaxRange = { startMs: cs, endMs: ce };
+            if (Number.isFinite(cs) && Number.isFinite(ce) && ce > cs) {
+              climaxRangeBuf.startMs = cs;
+              climaxRangeBuf.endMs = ce;
+              climaxRange = climaxRangeBuf;
+            }
           }
-          lyric = readLyricFeatures(store, timeMs);
+          readLyricFeatures(store, timeMs);
         } catch {}
       }
-      return { playing, energy, spectrum, timeMs, durationMs, climaxRange, lyric };
+      const state = audioStateBuf;
+      state.playing = playing;
+      state.energy = energy;
+      state.spectrum = spectrum;
+      state.timeMs = timeMs;
+      state.durationMs = durationMs;
+      state.climaxRange = climaxRange;
+      state.lyric = lyricFeaturesBuf;
+      return state;
     }
 
     function stopBeatLoop() {
@@ -3340,6 +3748,12 @@ module.exports = defineMelunePlugin({
           if (!connected || !rootNow.style) {
             beatSkin = '';
             beatRoot = null;
+            return;
+          }
+          // 后台 / 熄屏时不再逐帧重绘 Canvas，回到前台立刻恢复，省电且避免无意义 GPU 占用
+          if (typeof document !== 'undefined' && document && document.hidden) {
+            lastT = typeof now === 'number' ? now : performance.now();
+            scheduleNext();
             return;
           }
           const liveSkin = (typeof rootNow.getAttribute === 'function' && rootNow.getAttribute('data-folia-skin')) || skinId;
@@ -3687,6 +4101,8 @@ module.exports = defineMelunePlugin({
         stopBeatLoop();
         removeFxLayer(root);
         clearReactiveVars(root);
+        clearSongVars(root);
+        songSceneCache = null;
         try {
           if (typeof root.removeAttribute === 'function') {
             root.removeAttribute('data-folia-skin');
@@ -3701,6 +4117,7 @@ module.exports = defineMelunePlugin({
           root.setAttribute('data-folia-skin', skin.id);
         }
       } catch {}
+      syncSongPalette(root);
       const visual = SKIN_VISUALS[skin.id] || {};
       const isReactive = visual.reactive !== false;
       const playing = isReactive && readHostAudioState().playing;
@@ -3779,7 +4196,11 @@ module.exports = defineMelunePlugin({
           }
           removeFxLayer(root);
           stopBeatLoop();
-          if (root) clearReactiveVars(root);
+          if (root) {
+            clearReactiveVars(root);
+            clearSongVars(root);
+          }
+          songSceneCache = null;
           return;
         }
         if (docEl && typeof docEl.setAttribute === 'function') docEl.setAttribute('data-folia-skin', skin.id);
@@ -4510,6 +4931,12 @@ module.exports = defineMelunePlugin({
     try {
       if (ctx.player && typeof ctx.player.onTrackChange === 'function') {
         ctx.player.onTrackChange((track) => {
+          try {
+            const liveRoot = typeof document !== 'undefined' && document && typeof document.querySelector === 'function'
+              ? document.querySelector('.ls-root')
+              : null;
+            if (liveRoot) syncSongPalette(liveRoot, true);
+          } catch {}
           if (!track || !pendingClockOpen || !hasLandscapeStage) return;
           pendingClockOpen = false;
           openClockNow();

@@ -416,7 +416,7 @@ async function main() {
     }
 
     if (manifest.id === 'melune-folia') {
-      const TAG = 'Folia 3.7.5';
+      const TAG = 'Folia 3.7.6';
       const SKIN_IDS = [
         'prism-stage', 'velvet-dawn', 'noir-frame', 'glass-orbit', 'mono-editorial',
         'karaoke-bloom', 'focus-pod', 'midnight-jazz', 'pixel-arcade', 'paper-bloom',
@@ -435,7 +435,7 @@ async function main() {
       ];
       const SAFE_TYPES = new Set(['hero-banner', 'filter-chips', 'notice', 'toggle', 'segmented', 'kv-grid']);
       assert.strictEqual(manifest.name, '镜面画廊', `${TAG}：名称保持「镜面画廊」`);
-      assert.strictEqual(manifest.version, '3.7.5', `${TAG}：版本号正确`);
+      assert.strictEqual(manifest.version, '3.7.6', `${TAG}：版本号正确`);
       assert.strictEqual(manifest.presentation, 'page', `${TAG}：清单声明独立全屏页面呈现`);
       assert.deepStrictEqual(manifest.platforms, ['android', 'ios', 'desktop'], `${TAG}：声明手机端与电脑端全平台`);
       assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('player.control'), `${TAG}：permissions 正式声明 player.control`);
@@ -841,7 +841,7 @@ async function main() {
           assert.ok(styleChildren.length === 1 && styleChildren[0].textContent.includes('html[data-folia-skin="midnight-jazz"]') && styleChildren[0].textContent.includes('.ls-root'), `${TAG}：向宿主注入皮肤独立主题层与动效 CSS`);
           const themeCss = styleChildren[0].textContent;
           assert.ok(!themeCss.includes('舞台动效系统 v3.6.9') && !themeCss.includes('@keyframes') && !themeCss.includes('animation:') && !themeCss.includes('.fx-shapes') && !themeCss.includes('.fx-floor-eq'), `${TAG}：旧版 DOM/CSS 动画与共享模板全部删除`);
-          assert.ok(themeCss.includes('舞台动效系统 v3.7.5') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
+          assert.ok(themeCss.includes('舞台动效系统 v3.7.6') && themeCss.includes('.fs-front .fx-canvas') && themeCss.includes('mix-blend-mode: screen'), `${TAG}：改为全屏 Canvas 场景渲染层`);
           assert.ok(code.includes('const FOLIA_SCENES') && code.includes('function foliaFxHtml') && code.includes('function drawFoliaFx') && code.includes('FOLIA_SCENES[skinId]') && code.includes('scene(ctx, audio)'), `${TAG}：每套舞台调用独立场景函数绘制`);
           assert.ok(!code.includes('updateFoliaMotion') && !code.includes('fxMotifsCache'), `${TAG}：旧逐帧 DOM 动画系统已移除`);
           const sceneKeys = [...code.matchAll(/^  '([a-z0-9-]+)': \(ctx, A\) => \{$/gm)].map((m) => m[1]);
@@ -882,8 +882,14 @@ async function main() {
           assert.ok(code.includes('captureStream') && code.includes('createMediaStreamSource') && code.includes('readMediaSpectrum'), `${TAG}：频谱缺失时尝试 DOM 媒体 captureStream + WebAudio 实时分析`);
           assert.ok(code.includes('readLyricFeatures') && code.includes('climaxRange') && code.includes('getInterpolatedTimeMs') && code.includes('wordHit') && code.includes('lineHit') && code.includes('chorusEnv'), `${TAG}：无频谱时读取歌词逐字/逐行时间戳、副歌高潮区间与插值播放进度构造旋律包络`);
           assert.ok(code.includes('bandsTarget') && code.includes('melodyFlow') && code.includes('melodyRaw') && code.includes("const sourceMode = hasSpectrum ? 'spectrum'"), `${TAG}：无频谱时生成 16 段动态频带目标并输出旋律/音高特征`);
-          assert.ok(code.includes('fxRenderScale') && code.includes('fxDisplayHz') && code.includes('fxFrameMsAvg') && code.includes('budgetMs') && code.includes('fxFrame.q = fxRenderScale') && code.includes('q: st.scale || 1') && code.includes('hz: frame.hz || 60'), `${TAG}：120Hz 高刷引擎按真实帧间隔估算刷新率并动态调整 Canvas 内部渲染倍率`);
+          assert.ok(code.includes('fxRenderScale') && code.includes('fxDisplayHz') && code.includes('fxFrameMsAvg') && code.includes('budgetMs') && code.includes('fxFrame.q = fxRenderScale') && code.includes('audio.q = st.scale || 1') && code.includes('audio.hz = frame.hz || 60'), `${TAG}：120Hz 高刷引擎按真实帧间隔估算刷新率并动态调整 Canvas 内部渲染倍率`);
           assert.ok(code.includes('fxBandsTarget') && code.includes('fxFrame.spectrum = spectrum') && code.includes("if ((frameCounter & 3) === 0)") && code.includes('FOLIA_RGB_CACHE') && code.includes('const alpha = Math.round'), `${TAG}：120Hz 优化：复用 frame/频带数组、降频写调试快照、缓存颜色解析与 Canvas 引用`);
+          assert.ok(themeCss.includes('--fs-song-a') && themeCss.includes('--fs-song-cover') && themeCss.includes('fx-song-cover') && themeCss.includes('data-folia-song-cover="1"'), `${TAG}：舞台背景接入歌曲主题色渐变光晕与封面模糊兜底层`);
+          assert.ok(code.includes('resolveSongCoverUrl') && code.includes('paletteFromImageElement') && code.includes('syncSongPalette') && code.includes('getSongCanvasColors') && code.includes('songPaletteCache'), `${TAG}：从宿主 store / 当前曲目 / 舞台封面图解析当前歌曲封面并提取主题配色（带缓存）`);
+          assert.ok(code.includes('audio.song = sc ? sc.song : null') && code.includes('audio.a = sc ? sc.accent :') && code.includes('audio.c = sc ? sc.covers :'), `${TAG}：Canvas 场景强调色与封面配色跟随当前歌曲主题色，回退皮肤原色`);
+          assert.ok(code.includes('const audio = fxAudio') && code.includes('const audioStateBuf') && code.includes('lyricFeaturesBuf') && code.includes('hostSpectrumBuf') && code.includes('mediaSpectrumBuf'), `${TAG}：流畅度优化：复用场景音频 / 音频状态 / 歌词特征 / 频谱缓冲对象，减少 120Hz 分配与 GC`);
+          assert.ok(code.includes('document.hidden') && code.includes('scheduleNext();\n            return;'), `${TAG}：后台 / 熄屏时跳过 Canvas 逐帧重绘，回前台自动恢复`);
+          assert.ok(code.includes('if (liveRoot) syncSongPalette(liveRoot, true)'), `${TAG}：onTrackChange 切歌立即重新读取当前歌曲主题色`);
           assert.ok(code.includes('ownerRoot: root') && code.includes('fxCanvasState.ownerRoot === root') && code.includes('maxPixels = 1800000'), `${TAG}：每帧不再 querySelector 并提升像素上限配合高刷`);
           assert.ok(code.includes('scrollPickerToSelected') && code.includes("card.classList.add('located')") && code.includes('card.scrollIntoView') && code.includes('scroll-margin: 28px') && code.includes('.card.located .thumb'), `${TAG}：重新打开画廊自动滚动定位并高亮上次选中的舞台卡片`);
           assert.ok(String(code).includes('scrollPickerToSelected(resolveSkinState(prefs).id)'), `${TAG}：openPicker 渲染后调用定位逻辑`);
@@ -914,10 +920,13 @@ async function main() {
           const framesBefore = canvasCalls.clearRect;
           for (let i = 0; i < 6; i += 1) { fakeNow += 40; if (typeof rafCb === 'function') await rafCb(fakeNow); }
           assert.ok(canvasCalls.clearRect > framesBefore, `${TAG}：无频谱歌词驱动下持续逐帧重绘舞台 Canvas`);
+          clockCtx.playerState.current = { id: 'song-theme-test', title: '主题色测试', artist: '测试歌手', coverUrl: 'https://example.invalid/cover.jpg' };
+          await new Promise((r) => setTimeout(r, 420));
+          assert.ok(String(lsStyle['--fs-song-cover'] || '').includes('https://example.invalid/cover.jpg') && lsRoot.attrs['data-folia-song-cover'] === '1', `${TAG}：封面取色不可用时回退真实封面模糊底图并随当前歌曲更新`);
           await clockCtx.getPanel().onAction('selectSkinStage', { id: 'default' });
           assert.strictEqual(JSON.parse(clockCtx.store.get('folia.prefs.v9')).selectedSkin, 'default', `${TAG}：浮层/面板选择默认舞台写入持久化`);
           assert.ok(!('data-folia-skin' in htmlEl.attrs) && !('data-folia-skin' in lsRoot.attrs), `${TAG}：默认舞台移除页面与舞台根节点的皮肤主题标记，完全恢复宿主原生界面`);
-          assert.ok(!('data-folia-playing' in lsRoot.attrs) && lsStyle['--fs-energy'] === undefined && fxLayers.length === 0, `${TAG}：默认舞台移除 FX 层且不加载任何律动变量与播放动效`);
+          assert.ok(!('data-folia-playing' in lsRoot.attrs) && lsStyle['--fs-energy'] === undefined && lsStyle['--fs-song-cover'] === undefined && !('data-folia-song-cover' in lsRoot.attrs) && fxLayers.length === 0, `${TAG}：默认舞台移除 FX 层、歌曲主题色变量且不加载任何律动变量与播放动效`);
           assert.strictEqual(clockCtx.stages[0].id, 'skin-default', `${TAG}：默认舞台注册排首位且使用宿主原生 studio 引擎`);
           assert.ok(clockCtx.uiStageCalls.preview.includes('clock'), `${TAG}：切换前退出横屏再进入处于 studio 时自动恢复所选黑胶时钟舞台`);
           if (globalThis.window.__meluneFoliaSkinPicker_v1__ && typeof globalThis.window.__meluneFoliaSkinPicker_v1__.cleanup === 'function') {
@@ -944,7 +953,7 @@ async function main() {
       assert.strictEqual(denied.stages.length, 44, `${TAG}：player.control 被拒时仍正常注册 44 个舞台，插件不被卸载`);
       assert.ok(denied.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('player.control')), `${TAG}：跳过播放钩子时写入 warn 日志而非抛出未捕获异常`);
       assert.ok(denied.getPanel().render().sections.length > 0, `${TAG}：播放桥接被拒时设置面板仍可打开`);
-      ok('镜面画廊 v3.7.5：皮肤画廊浮层安全区适配 / 卡片文字完整换行不遮挡 / 独立全屏简洁设置页 / 四分类各10套 / 40套独立场景 / 120Hz高刷');
+      ok('镜面画廊 v3.7.6：当前歌曲封面主题色渲染舞台背景与场景 / 封面模糊兜底 / 音频与场景对象复用降 GC / 后台暂停重绘 / 四分类各10套 / 40套独立场景 / 120Hz高刷');
       continue;
     }
 
