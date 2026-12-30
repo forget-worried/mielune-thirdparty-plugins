@@ -1,0 +1,32 @@
+name: sync-folia-v368
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch bundle
+        run: |
+          curl -L -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/hnkCeGPt15"
+          rm -rf /tmp/stage && mkdir -p /tmp/stage
+          unzip -q /tmp/pkg.zip -d /tmp/stage
+          ls /tmp/stage
+      - name: sync files
+        run: |
+          SRC=/tmp/stage/弥音插件整合包-2026-12-30
+          rsync -a --delete --exclude '.git' "$SRC/" mielune-thirdparty-plugins/
+          cp "$SRC/插件详细介绍.md" 插件详细介绍.md
+          cp "$SRC/插件详细介绍.md" README.md
+          cp "$SRC/更新日志.md" 更新日志.md
+          cp /tmp/pkg.zip bundle.zip
+      - name: commit and push
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -A
+          git commit -m "release: sync melune-folia v3.6.8 bundle and docs" || true
+          git push
